@@ -40,7 +40,7 @@ description: エージェントや人が同じミスを繰り返していると�
 
 ### 3. 承認確認・実装・実証（壊して落ちることを確かめる）
 
-- **承認が必要な対象**: `.agents/hooks/`（`secret_guard.py` などの安全ガードを含む）、`.github/workflows/`（CI）、`AGENTS.md`、`.agents/skills/`、リンター設定（`biome.json` / `.oxlintrc.json` / `eslint.config.*`）を変更するときは、**案と理由を示し、オーナーの承認を得てから実装する**
+- **承認が必要な対象**: `.agents/hooks/`（`secret_guard.py` などの安全ガードを含む）、hook の登録（`.agents/hooks.json`・`.claude/settings.json`）、`.github/workflows/`（CI）、`AGENTS.md`、`.agents/skills/`、リンター設定（`biome.json` / `.oxlintrc.json` / `eslint.config.*`）を変更するときは、**案と理由を示し、オーナーの承認を得てから実装する**
 - 選んだ手段を最小スコープで実装する（無関係なリファクタを混ぜない）
 - **必須**: 対象のミスを意図的に再現したとき、追加した仕組みが**分かりやすいエラーメッセージ付きで確実に止める**ことを実行して確かめる
   - テスト / CI ガード: [`mutation-test`](../mutation-test/SKILL.md) の `mutate.py` を使う

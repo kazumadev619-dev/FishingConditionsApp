@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: タスク完了後や週次の振り返りで、会話ログ・PR レビュー指摘・詰まった箇所から「次のエージェントの判断を変える学び」を抽出し、スキルやガイドの改善案を作るときに使う。振り返り、reflect、セッションの学びをスキルに反映したい、週次改善提案、といった場面。
+description: タスク完了後や複数 PR の振り返りで、会話ログ・PR レビュー指摘・詰まった箇所から「次のエージェントの判断を変える学び」を抽出し、スキルやガイドの改善案を作るときに使う。振り返り、reflect、セッションの学びをスキルに反映したい、改善提案、といった場面。
 ---
 
 # reflect
@@ -24,7 +24,7 @@ description: タスク完了後や週次の振り返りで、会話ログ・PR �
 - **会話ログ（セッション直後の振り返り）**:
   - Antigravity: `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`truncated_fields` がある行だけ `transcript_full.jsonl`）
   - Claude Code / Orca: 該当セッションの履歴・作業記録
-- **GitHub の記録（週次・複数 PR の振り返り）**:
+- **GitHub の記録（複数 PR の振り返り）**:
   - `git log --oneline -20`
   - 直近の PR レビューコメント・`pr-verifier` / `test-review` / `merge-readiness` の指摘
   - 途中で前提がズレていた Issue のコメント（`issue-delivery` ステップ0 の記録）

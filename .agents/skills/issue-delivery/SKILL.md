@@ -42,7 +42,7 @@ gh pr view <N> --json files --jq '.files[].path'
 複数のセッションやエージェントが同じ待ち Issue を同時に拾うと、同じ作業のブランチ・worktree が 2 つ立つ。**着手する直前に「この Issue で作業を始めた」印を残す。**
 
 1. 既に開いている PR（`gh pr list --search "#<N>"`）や直近の作業開始コメントが無いかを確かめる
-2. **主な目印として、Issue の作業開始コメントにブランチ名を書く。** Claim 手順自体は [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md)（`gh issue edit <N> --add-assignee @me`）を参照して併用してよいが、どのエージェントも同じ GitHub アカウントで `gh` を使うため、**assignee だけではオーナーが事前に付けた担当や別セッションと区別できない**
+2. **主な目印として、Issue の作業開始コメントにブランチ名を書く。** `/wayfinder` を使うときの Claim 手順（`gh issue edit <N> --add-assignee @me`）は [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md) を参照する。ただし、どのエージェントも同じ GitHub アカウントで `gh` を使うため、**assignee だけではオーナーが事前に付けた担当や別セッションと区別できない**
 3. 別セッションの作業や、Orca bot が整理した issue から引き継ぐときは、先に [`recall`](../recall/SKILL.md) で現在地を復元する
 
 優先の考え方:
