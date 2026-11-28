@@ -5,7 +5,7 @@ description: 性能計測を行うとき、応答時間・キャッシュ効果�
 
 # benchmark-checklist
 
-> **参考元:** [pstack `benchmark-checklist`](https://github.com/cursor/plugins/tree/main/pstack/skills/benchmark-checklist)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`benchmark-checklist`](https://github.com/cursor/plugins/tree/main/pstack/skills/benchmark-checklist)
 
 「速くなった」「重くなった」という主張を、**再現可能で偏りのない実測証拠**で裏打ちするための検証チェックリスト。計測スクリプトの配置は `scripts/perf/`、記録の決まりは [`docs/perf/README.md`](../../../docs/perf/README.md) に従う。
 
@@ -23,11 +23,9 @@ description: 性能計測を行うとき、応答時間・キャッシュ効果�
 | **6** | **実利用に即したワークロードか？** | 同時接続数、リクエストの偏り（同一地点への同時アクセスなど）、認証 Cookie の有無が実際の利用条件と合っているか |
 | **7** | **ベースラインとの比較は公正か？** | 同じマシン・同じ負荷状態・同じデータとスタブ条件・明記した commit（`git rev-parse --short HEAD`）同士で比べているか |
 
-## 記録の決まり（[`docs/perf/README.md`](../../../docs/perf/README.md) 準拠）
+## 記録の決まり
 
-- ファイル名は `docs/perf/YYYY-MM-DD-<題>.md` にする
-- 冒頭に **日付・commit・環境・負荷・上流の扱い** を必ず書く
-- **過去の記録ファイルは書き換えない。** 再計測したら新しい日付のファイルを追加し、[`docs/README.md`](../../../docs/README.md) の索引に載せる
+記録の決まり（ファイル名・冒頭メタデータ・追記と誤記訂正の方針）は [`docs/perf/README.md`](../../../docs/perf/README.md) に従う。
 
 ## 出力の形（PR 本文・`docs/perf/` 共通チェック）
 

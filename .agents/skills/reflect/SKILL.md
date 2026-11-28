@@ -5,13 +5,13 @@ description: タスク完了後や週次の振り返りで、会話ログ・PR �
 
 # reflect
 
-> **参考元:** [pstack `reflect`](https://github.com/cursor/plugins/tree/main/pstack/skills/reflect)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`reflect`](https://github.com/cursor/plugins/tree/main/pstack/skills/reflect)
 
 セッションや直近の開発で得た知見を、スキル・ガイド・仕組みへ還元するための振り返り手順。**思いつきや1回限りの事象をプロンプトに積み上げて肥大化させない**ことが目的。
 
 ## 守ること
 
-- **承認なしで `.agents/skills/` や `AGENTS.md` を直接書き換えない。** 対話セッションでは分類と変更案を提示して承認を待つ。夜間・無人の Orca bot 実行では、Issue または Draft PR に提案を残して止める
+- **承認なしで `.agents/skills/` や `AGENTS.md` を直接書き換えない。** 分類と変更案を提示し、オーナーの承認を得てから反映する（必要なら Issue に提案を残して止める）
 - **シークレットの値を読まない・転記しない。** ログに秘密情報が混ざっていても出力に含めない（`.agents/hooks/secret_guard.py` の対象と同じ）
 - **重複を書かない。** 既存のスキルや `docs/guides/` に同じ趣旨の記述がある場合は、新規追記ではなく既存箇所の整理・統合を提案する
 

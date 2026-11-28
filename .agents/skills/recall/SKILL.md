@@ -1,13 +1,13 @@
 ---
 name: recall
-description: 作業を再開するとき、夜間・外出先の Orca bot が進めた進捗を手元の Antigravity や Claude Code で引き継ぐとき、複数ブランチや worktree の現状を素早く把握したいときに使う。引き継ぎ、今どこまで進んでいるか、昨晩の bot の成果確認、catch me up、recall、といった場面。
+description: 作業を再開するとき、別セッションの作業や Orca bot が issue に整理した方針・タスクを引き継ぐとき、複数ブランチや worktree の現状を素早く把握したいときに使う。引き継ぎ、今どこまで進んでいるか、catch me up、recall、といった場面。
 ---
 
 # recall
 
-> **参考元:** [pstack `recall`](https://github.com/cursor/plugins/tree/main/pstack/skills/recall)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`recall`](https://github.com/cursor/plugins/tree/main/pstack/skills/recall)
 
-別セッション・別エージェント（Orca bot、Claude Code、Antigravity）の作業を引き継ぐ前に、**いまの正確な現在地と未決事項を 1 画面のブリーフに復元する**スキル。
+別セッション・別エージェントの作業や、Orca bot が起票・整理した issue を引き継ぐ前に、**いまの正確な現在地と未決事項を 1 画面のブリーフに復元する**スキル。
 
 ## 守ること
 

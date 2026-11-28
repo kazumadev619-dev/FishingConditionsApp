@@ -5,7 +5,7 @@ description: コード変更が直接の diff の外で何を壊しうるかを�
 
 # blast-radius
 
-> **参考元:** [pstack `blast-radius`](https://github.com/cursor/plugins/tree/main/pstack/skills/blast-radius)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`blast-radius`](https://github.com/cursor/plugins/tree/main/pstack/skills/blast-radius)
 
 変更の安全性を「grep で呼び出し元を一覧にした」だけで済ませず、**diff の外で壊れうる急所を特定し、実際に動かして証明する**スキル。
 
@@ -19,13 +19,11 @@ description: コード変更が直接の diff の外で何を壊しうるかを�
    - キャッシュ・レート制限（Redis キー名、TTL、in-flight dedupe）
    - API エラー形式・HTTP ステータス・`Server-Timing` / OTel メトリクス
 2. **仕様（正）とテスト**:
-   - `docs/reference/` の「仕様（正）」4 文書（[ADR-010](../../../docs/adr/010-spec-source-of-truth.md)）
+   - `docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの（一覧は [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)。調べ方: `grep -l '状態\*\*: 仕様（正）' docs/reference/*.md`）
    - `docs/reference/scoring-test-cases.md` や既存テストの暗黙前提（モックのシグネチャや例外型が実ライブラリとズレていないか）
-3. **3 リポジトリ間の契約（`fishing-infra/README.md`）**:
-   - **DB スキーマ（Prisma DDL）**: `FishingConditionsApp` が唯一の所有者。テーブル・列・制約の変更は `Fishing-api`（Go・`schema.sql`）へ波及する
-   - **Redis 論理 DB**: Next = DB 0、Go = DB 1
-   - **URL パス境界**: `/api/auth/*`・`/healthz`・`/*` は Next、`/api/v1/*` は Go
-   - **k8s / 環境変数**: `k8s/config.env`、`k8s/deployment.yaml`、`.env.example`、CI ガード（`ci.yml` の `manifests` ジョブ）
+3. **インフラと他リポジトリとの取り決め**:
+   - このリポジトリ内の k8s / 環境変数: `k8s/config.env`、`k8s/deployment.yaml`、`.env.example`、CI ガード（`.github/workflows/ci.yml` の `manifests` ジョブ）
+   - **3 リポジトリ間の取り決め**: DB スキーマ・Redis キー空間・URL パス境界・リソース予算などは、別リポジトリである `fishing-infra` の `README.md` を直接確認する（他リポジトリの値をここへ写さない）
 
 ## 手順
 

@@ -5,7 +5,7 @@ description: エージェントや人が同じミスを繰り返していると�
 
 # correct
 
-> **参考元:** [pstack `correct`](https://github.com/cursor/plugins/tree/main/pstack/skills/correct)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`correct`](https://github.com/cursor/plugins/tree/main/pstack/skills/correct)
 
 同じクラスのミスを何度も注意する状態を終わらせるためのスキル。**注意書きを `AGENTS.md` に足すのは最後の手段**であり、上位の仕組みで「間違えたくても間違えられない状態」を先に狙う。
 
@@ -38,8 +38,9 @@ description: エージェントや人が同じミスを繰り返していると�
 
 1（構造）→ 2（型 / hook / CI / lint）→ 3（テスト）→ 4（文書）の順に当てはめ、**最小の変更で最も確実に落ちる層**を選ぶ。選んだ層より上位を見送った理由も 1 行で書けるようにする。
 
-### 3. 実装と実証（壊して落ちることを確かめる）
+### 3. 承認確認・実装・実証（壊して落ちることを確かめる）
 
+- **承認が必要な対象**: `.agents/hooks/`（`secret_guard.py` などの安全ガードを含む）、`.github/workflows/`（CI）、`AGENTS.md`、`.agents/skills/`、リンター設定（`biome.json` / `.oxlintrc.json` / `eslint.config.*`）を変更するときは、**案と理由を示し、オーナーの承認を得てから実装する**
 - 選んだ手段を最小スコープで実装する（無関係なリファクタを混ぜない）
 - **必須**: 対象のミスを意図的に再現したとき、追加した仕組みが**分かりやすいエラーメッセージ付きで確実に止める**ことを実行して確かめる
   - テスト / CI ガード: [`mutation-test`](../mutation-test/SKILL.md) の `mutate.py` を使う
@@ -48,7 +49,7 @@ description: エージェントや人が同じミスを繰り返していると�
 
 ### 4. 既存の注意書きを削れるか見る
 
-機械的に防げるようになったら、`AGENTS.md` や `.agents/skills/` に重複して残っている長い注意書きを短くするか削る（`principle-subtract-before-you-add`）。
+機械的に防げるようになったら、`AGENTS.md` や `.agents/skills/` に重複して残っている長い注意書きを短くする・削る案を出し、オーナーの承認を得てから反映する。
 
 ## 出力の形
 

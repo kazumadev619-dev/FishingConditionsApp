@@ -1,11 +1,11 @@
 ---
 name: maintain-verification
-description: アプリや仕様の変更後に、仕様の正（docs/reference/）、検証スキル（run-app-locally 等）、E2E/スモーク手順（scripts/e2e/）が現状のコードとズレていないか定期点検するときに使う。週次・夜間メンテナンス、仕様と実装の突合、検証手順の鮮度確認、ドキュメントドリフト検知、maintain-verification、といった場面。
+description: アプリや仕様の変更後に、仕様の正（docs/reference/）、検証スキル（run-app-locally 等）、E2E/スモーク手順（scripts/e2e/）が現状のコードとズレていないか点検するときに使う。仕様と実装の突合、検証手順の鮮度確認、ドキュメントドリフト検知、maintain-verification、といった場面。
 ---
 
 # maintain-verification
 
-> **参考元:** [pstack `maintain-verification-skill`](https://github.com/cursor/plugins/tree/main/pstack/skills/maintain-verification-skill)
+> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`maintain-verification-skill`](https://github.com/cursor/plugins/tree/main/pstack/skills/maintain-verification-skill)
 
 コードが変わった瞬間に、仕様書や検証手順は古くなり始める。このスキルは、**本リポジトリの検証資産と「仕様（正）」を現状のコードと定期的に突き合わせ、ズレを放置しない**ためのメンテナンスループである。
 
@@ -16,16 +16,13 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
    - [ADR-010](../../../docs/adr/010-spec-source-of-truth.md) の通り、`docs/reference/` のうち状態が「仕様（正）」の文書と実装が食い違う場合は、**原則として実装の誤り（プロダクト退行）**として扱う。文書を勝手に書き換えて退行を揉み消さない
    - 検証スクリプトや説明文書の明らかなドリフト（例: `run-app-locally/session-cookie.mjs` が読む JWT フィールド名のズレ、死んだファイルリンク、削除済みコマンドの記載）だけを修正対象にする
 3. **シークレットを読まない・出さない。**
-4. **無人・夜間実行では直接マージしない。** 修正が必要な場合は Draft PR（1 本）または Issue に留める
+4. **マージしない。マージはオーナーが PR ごとに承認する。** 修正が必要な場合は PR の提案または Issue に留める
 
 ## 点検対象（このリポジトリの正本資産）
 
-- **仕様（正）4 文書（[ADR-010](../../../docs/adr/010-spec-source-of-truth.md)）**:
-  - `docs/reference/scoring-algorithm.md`
-  - `docs/reference/authentication.md`
-  - `docs/reference/api-error-handling.md`
-  - `docs/reference/api-integration.md`
-- **索引と説明文書**: `docs/README.md`、`docs/guides/e2e-env.md`
+- **`docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの（一覧は [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)）**:
+  - 調べ方: `grep -l '状態\*\*: 仕様（正）' docs/reference/*.md`
+- **索引と検証ガイド**: `docs/README.md`、`docs/guides/e2e-env.md`、`docs/guides/chrome-visual-check.md` などの検証ガイド
 - **検証スキルとハーネス**:
   - `.agents/skills/run-app-locally/SKILL.md`・`session-cookie.mjs`
   - `scripts/e2e/`（`up.sh` / `smoke.sh` / `down.sh` / `session-cookie.mjs`）
@@ -42,7 +39,7 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 対象を機能・仕様書単位に分けて（サブエージェントが使えるなら読み取り専用で並列分担し）、**文書と対応する実装ファイルを 1 項目ずつ照合**する。
 
-- 仕様（正）4 文書について、しきい値・ステータスコード・許可リスト・リトライ条件・エラーコードが実装と一致しているか
+- `docs/reference/` の「仕様（正）」の各文書について、しきい値・ステータスコード・許可リスト・リトライ条件・エラーコード・計測名などが実装と一致しているか
 - 食い違いを見つけたら、**git log / 関連 PR で「意図的な仕様変更の文書更新漏れ」か「実装の誤り・退行」か**を裏取りする。判断がつかないものは勝手に決めず「要確認」に分類する
 
 ### フェーズ 3: ライブ検証（Live Drive）
