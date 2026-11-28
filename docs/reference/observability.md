@@ -1,8 +1,8 @@
 # 計測（OpenTelemetry）
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`mixin`）、`k8s/config.env`
-> - **最終確認**: 2026-11-28（PR #494 の実装と突き合わせて書いた。本番では未確認。下の「本番で確かめていないこと」）
+> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
+> - **最終確認**: 2026-11-28（#496 の本番確認 A〜E の結果を反映し、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
 
 アプリが何を、どこで、どんな名前で計測しているかを書く。監視の構成（Grafana Cloud と Alloy）を選んだ理由は [ADR-005](../adr/005-monitoring-platform.md) にある。ダッシュボードとアラートはここに書いた名前を使うので、名前やラベルを変える PR は、この文書と fishing-infra のダッシュボードも直す。
 
@@ -61,7 +61,7 @@ Next がサーバーの起動時に `register()`（`src/instrumentation.ts`）�
 | `fishing.upstream.request.duration` | ヒストグラム（秒） | `server.address`（`api.openweathermap.org`・`tide736.net`・`maps.googleapis.com`）、`error.type`（失敗したときだけ。`ApiErrorType` の値） | `ApiClient.request`（`src/lib/api/client.ts`） |
 | `fishing.cache.lookups` | カウンター | `cache.prefix`（`weather`・`tide`・`location`・`score`）、`cache.result`（`hit`・`miss`） | `withCache`（`src/lib/cache/helpers.ts`） |
 
-Prometheus では、名前は `fishing_upstream_request_duration_seconds_{bucket,count,sum}` と `fishing_cache_lookups_total` に、ラベルの `.` は `_` になる見込み。本番では未確認（下の「本番で確かめていないこと」）。
+Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,count,sum}` と `fishing_cache_lookups_total`、ラベルの `.` は `_` になる（2026-11-28 本番で確認済み）。本番では Alloy により `cluster="fishing-pi"`・`job="fishing-conditions-app"` などのラベルが付く。
 
 ### 上流の所要時間
 
@@ -84,19 +84,53 @@ Prometheus では、名前は `fishing_upstream_request_duration_seconds_{bucket
 
 ## ログ
 
-Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログに `trace_id` と `span_id` を載せる。Loki のログから Tempo のトレースへ辿るためのもの。SDK が動いていない環境ではスパンが無いので、何も載らない。
+### トレースとの紐づけ
+
+Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログに `trace_id` と `span_id` を載せる。Loki のログから Tempo のトレースへ辿るためのもの（本番で追加の Derived fields 設定なしに辿れることを確認済み）。SDK が動いていない環境ではスパンが無いので、何も載らない。
+
+なお、Pino の `level` は数値（例: `30`）のまま出力されるため、Grafana の Loki 画面では `UNK` と表示される（別 issue #506）。
+
+### スポット取得ログ
+
+スポットごとの取得数を Loki で数えるため、`/dashboard` の描画で地点が決まった直後（`src/app/dashboard/page.tsx` の `resolveLocation` の直後）に `logger.info` を 1 行出す（#496）。
+
+- **メッセージ（固定文言）**: `ダッシュボード地点取得`（Loki の `|= "ダッシュボード地点取得"` で拾うため固定）
+- **項目**: `prefectureCode` と `portCode` のみ
+- **載せないもの**: ユーザー ID、メールアドレス、座標（`latitude`・`longitude`）、地点名や内部 ID
+- **対象経路**: `/dashboard` のみ。`/api/scores`・`/api/weather`・`/api/conditions/tide` は画面から呼ばれていないため出さない
+
+## ダッシュボードとアラート
+
+ダッシュボードの JSON とアラートの定義は [kazumadev619-dev/fishing-infra#6](https://github.com/kazumadev619-dev/fishing-infra/issues/6) で管理する。この文書の名前・ラベル・ログ文言に依存する箇所は次のとおり。
+
+| 用途 | 種別 | データソース | 参照する名前・ラベル・文言 |
+|---|---|---|---|
+| ルートごとの応答時間・件数 | ダッシュボード | Tempo（TraceQL） | `resource.service.name = "fishing-conditions-app"`。API は `span:kind = server`（属性 `http.target`・`http.status_code`）、`/dashboard` の描画は `next.span_type = "AppRender.getBodyResult"` |
+| 5xx の割合（5分で 5% 超え） | アラート | Prometheus（Alloy span metrics） | `traces_span_metrics_calls_total`（`service_name="fishing-conditions-app"`、次元 `http.status_code`） |
+| 上流の呼び出し数・所要時間・エラー種別 | ダッシュボード | Prometheus | `fishing_upstream_request_duration_seconds_{bucket,count,sum}`（ラベル `server_address`、`error_type`） |
+| 上流のエラー率（10分） | アラート | Prometheus | `fishing_upstream_request_duration_seconds_count`（ラベル `server_address`、`error_type`） |
+| キャッシュのヒット率 | ダッシュボード | Prometheus | `fishing_cache_lookups_total`（ラベル `cache_prefix`、`cache_result`） |
+| スポットごとの取得数 | ダッシュボード | Loki | `{namespace="fishing"} |= "ダッシュボード地点取得" | json`（項目 `prefectureCode`、`portCode`） |
 
 ## 既知の限界
 
 - SIGTERM で SDK を shutdown しない。Pod が入れ替わるたびに、最後の数秒のスパンと、最大60秒分のメトリクスを落とす（`src/lib/telemetry/sdk.ts` の `ponytail:` コメント）
 - クエリを消さない範囲がある（上の「URL のクエリを消す範囲」）
 
-## 本番で確かめていないこと
+## 本番での確認結果（#496、2026-11-28）
 
-次の点は、本番ではまだ確かめていない。#496 で確かめ、結果に合わせてこの文書を直す。
+本番環境（Pi クラスタ・Grafana Cloud）で次の A〜E を確認した。
 
-- Alloy の Service 名とポート。`k8s-monitoring-alloy.monitoring.svc.cluster.local:4318` は、fishing-infra の values（release 名 `k8s-monitoring`、collector 名 `alloy`）からの推定
-- `fishing` の Pod から Alloy に届くか
-- Grafana Cloud の Tempo・Prometheus・Loki にデータが入るか。Prometheus での名前とラベルが上の見込みどおりか
-- Loki のログの `trace_id` から Tempo のトレースへ辿れるか
-- Pi での所要時間とメモリ（SDK を入れる前と後）
+- **A（Alloy の Service 名とポート）**: `k8s-monitoring-alloy`（`monitoring` namespace、ClusterIP）の `otlp-http` 4318 であることを確認済み。`k8s/config.env` の設定と一致
+- **B（`fishing` の Pod からの到達性）**: `deploy/fishing-app` から `http://k8s-monitoring-alloy.monitoring.svc.cluster.local:4318/v1/traces` へ POST して HTTP 200 を確認済み
+- **C（Grafana Cloud への到達）**:
+  - Tempo: `service.name = "fishing-conditions-app"` のトレースと `/dashboard` 描画スパンを確認済み。`/healthz`・`/readyz` は除外済み。直近 6 時間の上流 `fetch`（`next.span_type = AppRender.fetch`）および全スパンで、`http.url`・`http.target`・スパン名に `?`・`appid=`・`key=` を含むものは 0 件
+  - Prometheus: `fishing_upstream_request_duration_seconds_bucket` と `fishing_cache_lookups_total` を確認済み（ラベル `cluster="fishing-pi"`、`job="fishing-conditions-app"`）
+  - Loki: `trace_id`・`span_id` 付きのログを確認済み
+  - 確認時に気づいた改善点は別 issue で管理する: #504（`/api/auth/[...nextauth]` のトレース除外）、#505（スパン名）、#506（ログの `level`）
+- **D（Loki から Tempo への遷移）**: Loki の行の `trace_id` リンクから Tempo のトレースを開けることを確認済み（Derived fields の追加設定不要）
+- **E（Pi での性能とメモリ）**: `kubectl -n fishing top pod` で `fishing-app` は CPU 1m・メモリ 100Mi を確認済み
+
+### 未確認（継続観察）
+
+- SDK 導入前後での 7 日間のメモリ比較（インフラのダッシュボード `fishing-trends-infra` の「Pod ごとのメモリ」で 7 日分そろってから確認する）

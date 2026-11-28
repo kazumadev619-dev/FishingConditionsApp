@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FormattedWeatherData } from '@/lib/openWeatherService';
+import type { FormattedTideData } from '@/lib/tideService';
+import type { LocationData } from './resolveLocation';
+
+const loggerMock = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+
+const resolveLocationStub = vi.hoisted(() => vi.fn());
+const getCurrentWeatherStub = vi.hoisted(() => vi.fn());
+const getTideDataStub = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/logger', () => ({ logger: loggerMock }));
+vi.mock('./resolveLocation', () => ({ resolveLocation: resolveLocationStub }));
+vi.mock('@/lib/openWeatherService', () => ({ getCurrentWeather: getCurrentWeatherStub }));
+vi.mock('@/lib/tideService', () => ({ getTideData: getTideDataStub }));
+vi.mock('@/components/organisms/DashboardGrid', () => ({ DashboardGrid: () => null }));
+
+import DashboardPage from './page';
+
+function createWeatherStub(lat: number, lon: number): FormattedWeatherData {
+  return {
+    coordinates: { lat, lon },
+    cityName: 'テスト市',
+    country: 'JP',
+    temperature: 18,
+    feelsLike: 17,
+    tempMin: 14,
+    tempMax: 21,
+    humidity: 60,
+    pressure: 1013,
+    windSpeed: 2.5,
+    windDeg: 180,
+    cloudiness: 10,
+    visibility: 10000,
+    weather: {
+      id: 800,
+      main: 'Clear',
+      description: '晴天',
+      icon: '01d',
+    },
+    sunrise: new Date('2026-11-28T21:30:00Z'),
+    sunset: new Date('2026-11-29T07:30:00Z'),
+    dataTime: new Date('2026-11-29T00:00:00Z'),
+    timezone: 32400,
+  };
+}
+
+function createTideStub(prefectureCode: string, portCode: string, date: string): FormattedTideData {
+  return {
+    port: {
+      prefecture_code: prefectureCode,
+      port_code: portCode,
+      port_name: 'テスト港',
+    },
+    tides: [
+      {
+        date,
+        daily: {
+          sun: {
+            astro_twilight: ['04:50', '18:00'],
+            regular_twilight: ['05:50', '17:00'],
+            rise: '06:30',
+            midline: '11:30',
+            set: '16:30',
+          },
+          moon: {
+            brightness: '50.0',
+            age: '14.0',
+            title: '大潮',
+            rise: '18:00',
+            midline: '00:00',
+            set: '06:00',
+            name: null,
+          },
+          tide: [{ time: '06:00', unix: 1795813200000, cm: 150 }],
+          flood: [{ time: '06:00', unix: 1795813200000, cm: 150 }],
+          edd: [{ time: '12:00', unix: 1795834800000, cm: 30 }],
+        },
+      },
+    ],
+    dataTime: new Date('2026-11-29T00:00:00Z'),
+  };
+}
+
+const SHIBAURA_LOCATION: LocationData = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: '東京湾（芝浦）',
+  latitude: 35.6419,
+  longitude: 139.7483,
+  prefectureCode: '13',
+  portCode: '2',
+  source: {
+    type: 'coordinates',
+    coordinates: { lat: 35.6419, lng: 139.7483, name: '東京湾（芝浦）' },
+  },
+};
+
+const ENOSHIMA_LOCATION: LocationData = {
+  id: '22222222-2222-4222-8222-222222222222',
+  name: '江ノ島',
+  latitude: 35.3005,
+  longitude: 139.4803,
+  prefectureCode: '14',
+  portCode: '19',
+  source: {
+    type: 'port',
+    portId: '33333333-3333-4333-8333-333333333333',
+  },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  getCurrentWeatherStub.mockImplementation(async (lat: number, lon: number) => ({
+    data: createWeatherStub(lat, lon),
+    fromCache: false,
+  }));
+  getTideDataStub.mockImplementation(
+    async (prefectureCode: string, portCode: string, date: string) => ({
+      data: createTideStub(prefectureCode, portCode, date),
+      fromCache: false,
+    }),
+  );
+});
+
+describe('DashboardPage スポット取得ログ（#496, docs/reference/observability.md）', () => {
+  // 仕様（#496, docs/reference/observability.md）:
+  // - /dashboard の描画で地点が決まった直後（resolveLocation のあと）に logger.info をちょうど 1 行出す
+  // - メッセージは Loki クエリ（fishing-infra#6）と一致させるため固定文言 'ダッシュボード地点取得'
+  // - 項目は prefectureCode と portCode のみとし、ユーザー ID・メールアドレス・座標などは載せない
+  it.each([
+    ['東京都・芝浦港', SHIBAURA_LOCATION, { prefectureCode: '13', portCode: '2' }],
+    ['神奈川県・江ノ島', ENOSHIMA_LOCATION, { prefectureCode: '14', portCode: '19' }],
+  ])(
+    '%s を解決したとき、prefectureCode と portCode だけを固定文言で 1 行ログ出力する',
+    async (_label, location, expectedFields) => {
+      resolveLocationStub.mockResolvedValue(location);
+
+      await DashboardPage({ searchParams: Promise.resolve({}) });
+
+      // 回数の例外（testing-policy 5節）: /dashboard 1回の描画につきスポットログを 1 行だけ出す仕様
+      expect(loggerMock.info).toHaveBeenCalledTimes(1);
+
+      const [loggedFields, loggedMessage] = loggerMock.info.mock.calls[0] ?? [];
+      expect(loggedMessage).toBe('ダッシュボード地点取得');
+      expect(loggedFields).toEqual(expectedFields);
+      expect(Object.keys(loggedFields).sort()).toEqual(['portCode', 'prefectureCode']);
+    },
+  );
+
+  // 仕様（#496, docs/reference/observability.md）: resolveLocation の直後にログを出す
+  it('天気の取得に失敗しても、resolveLocation の直後にスポット取得ログが出ている', async () => {
+    resolveLocationStub.mockResolvedValue(ENOSHIMA_LOCATION);
+    getCurrentWeatherStub.mockRejectedValueOnce(new Error('OpenWeather unavailable'));
+
+    await expect(DashboardPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      'OpenWeather unavailable',
+    );
+
+    expect(loggerMock.info).toHaveBeenCalledTimes(1);
+    const [loggedFields, loggedMessage] = loggerMock.info.mock.calls[0] ?? [];
+    expect(loggedMessage).toBe('ダッシュボード地点取得');
+    expect(loggedFields).toEqual({ prefectureCode: '14', portCode: '19' });
+    expect(Object.keys(loggedFields).sort()).toEqual(['portCode', 'prefectureCode']);
+  });
+});

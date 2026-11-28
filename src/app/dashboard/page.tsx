@@ -1,4 +1,5 @@
 import { DashboardGrid } from '@/components/organisms/DashboardGrid';
+import { logger } from '@/lib/logger';
 import { getCurrentWeather } from '@/lib/openWeatherService';
 import { calculateFishingScore } from '@/lib/scoring';
 import { getTideData } from '@/lib/tideService';
@@ -20,6 +21,10 @@ export default async function DashboardPage({ searchParams }: PageProps) {
 
   // URLクエリパラメータから釣り場情報を解決
   const location = await resolveLocation(params);
+  logger.info(
+    { prefectureCode: location.prefectureCode, portCode: location.portCode },
+    'ダッシュボード地点取得',
+  );
 
   const weatherResponse = await getCurrentWeather(location.latitude, location.longitude);
   const tideResponse = await getTideData(location.prefectureCode, location.portCode, today);
