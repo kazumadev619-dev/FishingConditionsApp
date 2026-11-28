@@ -7,7 +7,7 @@
 # 空きポートを使うので、複数の worktree で同時に立てても衝突しない。
 # E2E_DATABASE_URL と E2E_REDIS_URL が両方あるときは、compose を使わずそのサービスに接続する
 # （CI の service container 用。使い捨てで、localhost / 127.0.0.1 のものだけ）。
-# SKIP_BUILD=1 で、既にある .next をそのまま使う。
+# SKIP_BUILD=1 で、既にある .next をそのまま使う。E2E_APP_PORT でアプリのポートを固定できる。
 # 失敗・中断（Ctrl-C を含む）したときは、ログを出してから自分で片付ける。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -55,6 +55,13 @@ fi
 
 # 空きポートを OS に選ばせる（アプリとスタブ）
 read -r APP_PORT STUB_PORT < <(node scripts/e2e/free-ports.mjs 2)
+# 実キーで地図を出すときだけ、リファラ制限で許可されたポートに固定する（docs/guides/chrome-visual-check.md）。
+# 同じ worktree の先客（npm run dev の 3000 など）は owns_port では見分けられないので、起動の前に空きを確かめる
+if [ -n "${E2E_APP_PORT:-}" ]; then
+  APP_PORT=$E2E_APP_PORT
+  node --input-type=module -e "const { isFree } = await import('./scripts/e2e/free-ports.mjs'); process.exit((await isFree(Number(process.argv[1]))) ? 0 : 1)" "$APP_PORT" \
+    || { echo "E2E_APP_PORT=$APP_PORT は使用中（npm run dev などを止めてから流す）" >&2; exit 1; }
+fi
 # アプリは localhost で名乗る。Auth.js はログイン後の転送先を localhost で作るので、127.0.0.1 だと
 # Cookie が届かない（ブラウザは 127.0.0.1 と localhost を別のホストとして扱う）
 APP_URL=http://localhost:$APP_PORT
@@ -65,6 +72,8 @@ APP_URL=http://localhost:$APP_PORT
   echo "STUB_PORT=$STUB_PORT"
   echo "APP_URL=$APP_URL"
   echo "STUB_URL=http://127.0.0.1:$STUB_PORT"
+  # Playwright がこれを見て、流すテストを選ぶ（playwright.config.ts）。地図はキーと Map ID の両方が要る
+  echo "MAPS_KEY_SET=$([ -n "${E2E_MAPS_KEY:-}" ] && [ -n "${E2E_MAPS_MAP_ID:-}" ] && echo 1 || echo 0)"
 } >> "$STATE"
 
 DATABASE_URL_DIRECT=$DATABASE_URL npx --no-install prisma migrate deploy > /dev/null
@@ -81,8 +90,8 @@ curl -sf "http://127.0.0.1:$STUB_PORT/__stats" > /dev/null || { echo "スタブ�
 
 AUTH_SECRET=$(node -e 'import("./scripts/e2e/users.mjs").then((m) => process.stdout.write(m.E2E_AUTH_SECRET))')
 # シェルにある本物のキーが混ざらないよう、空の環境から必要な値だけを渡す。
-# Google Maps のキーは既定で空（ブラウザが Google に出る経路を作らない）。読み込み失敗の画面を試すときは
-# E2E_MAPS_KEY / E2E_MAPS_MAP_ID にダミーを渡す
+# Google Maps のキーは既定で空（ブラウザが Google に出る経路を作らない）。初期化の失敗の画面を試すときは
+# E2E_MAPS_KEY / E2E_MAPS_MAP_ID にダミーを渡す（e2e/map-init-failure.spec.ts が Maps JS への要求を差し替える）
 app_env=(
   env -i "PATH=$PATH" "HOME=$HOME" NEXT_TELEMETRY_DISABLED=1 TZ=Asia/Tokyo
   "DATABASE_URL=$DATABASE_URL" "REDIS_URL=$REDIS_URL" LOG_LEVEL=warn
