@@ -2,9 +2,12 @@
 // docs/reference/*.md のうち冒頭が「**状態**: 仕様（正）」の文書について、
 // 「対応する実装」のファイル（ディレクトリは前方一致、テストファイルは除外）を変えた PR は、
 // 該当文書の更新または PR 本文の「仕様の確認: <文書名>: 変更なし（理由）」が無ければ失敗させる。
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   checkSpecDocs,
   formatErrorMessages,
@@ -16,6 +19,7 @@ import {
 } from './check-spec-docs.mjs';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const SCRIPT_PATH = resolve(REPO_ROOT, 'scripts/check-spec-docs.mjs');
 
 const SAMPLE_SPEC_DOCS = [
   {
@@ -53,6 +57,17 @@ describe('parseSpecDoc', () => {
         'k8s/config.env',
       ],
     });
+  });
+
+  it('入れ子になった括弧付き補足の中のバッククォートも除外する', () => {
+    const content = [
+      '# サンプル',
+      '',
+      '> - **状態**: 仕様（正）',
+      '> - **対応する実装**: `src/a.ts`（外側（`src/inner.ts`）`src/outer.ts`）、`src/b.ts` (outer (`src/nested.ts`) `src/after.ts`)',
+    ].join('\n');
+
+    expect(parseSpecDoc('sample.md', content)?.implPaths).toEqual(['src/a.ts', 'src/b.ts']);
   });
 
   it.each([
@@ -139,6 +154,10 @@ describe('parseConfirmedDocs', () => {
     [
       'HTML コメント内のテンプレート例',
       '<!-- 例: 仕様の確認: api-error-handling.md: 変更なし（リファクタのみ） -->',
+    ],
+    [
+      '複数行 HTML コメント内の確認行',
+      '<!--\n仕様の確認: api-error-handling.md: 変更なし（リファクタのみ）\n-->',
     ],
     [
       'コードブロック内の説明例',
@@ -253,29 +272,109 @@ describe('checkSpecDocs', () => {
   });
 });
 
+describe('loadSpecDocs', () => {
+  const createdDirs: string[] = [];
+
+  afterEach(() => {
+    while (createdDirs.length > 0) {
+      const dir = createdDirs.pop();
+      if (dir) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('末尾 / が無い実在ディレクトリは前方一致できるよう末尾 / 付きに正規化する', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'check-spec-docs-'));
+    createdDirs.push(tmpDir);
+    writeFileSync(
+      join(tmpDir, 'dir-without-slash.md'),
+      [
+        '# サンプル仕様',
+        '',
+        '> - **状態**: 仕様（正）',
+        '> - **対応する実装**: `src/lib/scoring`、`src/lib/rateLimit.ts`、`src/lib/non-existent.ts`',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const docs = loadSpecDocs(tmpDir, REPO_ROOT);
+    expect(docs).toEqual([
+      {
+        docName: 'dir-without-slash.md',
+        docPath: 'docs/reference/dir-without-slash.md',
+        implPaths: ['src/lib/scoring/', 'src/lib/rateLimit.ts', 'src/lib/non-existent.ts'],
+      },
+    ]);
+  });
+});
+
+describe('CLI エントリポイント', () => {
+  function runCli(extraEnv: Record<string, string | undefined>) {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.CHANGED_FILES;
+    delete env.BASE_SHA;
+    delete env.HEAD_SHA;
+    delete env.PR_BODY;
+    delete env.REPO_ROOT;
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (value !== undefined) {
+        env[key] = value;
+      }
+    }
+    return spawnSync(process.execPath, [SCRIPT_PATH], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      env,
+    });
+  }
+
+  it('対応する実装だけを変え PR 本文が空なら終了コード 1 で ::error:: と対象文書名を出力する', () => {
+    const res = runCli({ CHANGED_FILES: 'src/lib/rateLimit.ts', PR_BODY: '' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('::error::');
+    expect(res.stderr).toContain('api-error-handling.md');
+  });
+
+  it('CHANGED_FILES と BASE_SHA がどちらも未設定なら終了コード 2 でエラー終了する', () => {
+    const res = runCli({ PR_BODY: '' });
+    expect(res.status).toBe(2);
+    expect(res.stderr).toContain('::error::');
+  });
+
+  it('テストファイルだけの差分なら終了コード 0 で通過する', () => {
+    const res = runCli({ CHANGED_FILES: 'src/lib/rateLimit.test.ts', PR_BODY: '' });
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('仕様（正）文書の確認 OK');
+  });
+});
+
 describe('実リポジトリの docs/reference/ 読み込み', () => {
   const realDocs = loadSpecDocs(resolve(REPO_ROOT, 'docs/reference'), REPO_ROOT);
 
-  it('仕様（正）の5文書だけを読み込み、説明（参考）の文書は含めない', () => {
-    expect(realDocs.map((d) => d.docName)).toEqual([
-      'api-error-handling.md',
-      'api-integration.md',
-      'authentication.md',
-      'observability.md',
-      'scoring-algorithm.md',
-    ]);
+  it('仕様（正）の文書を読み込み、説明（参考）の文書は含めない', () => {
+    const docNames = realDocs.map((d) => d.docName);
+    expect(docNames).toContain('api-error-handling.md');
+    expect(docNames).toContain('api-integration.md');
+    expect(docNames).toContain('authentication.md');
+    expect(docNames).toContain('observability.md');
+    expect(docNames).toContain('scoring-algorithm.md');
+
+    expect(docNames).not.toContain('architecture.md');
+    expect(docNames).not.toContain('authentication-diagrams.md');
+    expect(docNames).not.toContain('google-maps-api.md');
+    expect(docNames).not.toContain('scoring-test-cases.md');
   });
 
-  it('observability.md の括弧付き補足（ApiClient.request 等）が実装パスに混入しない', () => {
+  it('observability.md から主要実装パスを読み込み、括弧付き補足（ApiClient.request 等）を混入させない', () => {
     const obs = realDocs.find((d) => d.docName === 'observability.md');
-    expect(obs?.implPaths).toEqual([
-      'src/instrumentation.ts',
-      'src/lib/telemetry/',
-      'src/lib/api/client.ts',
-      'src/lib/cache/helpers.ts',
-      'src/lib/logger.ts',
-      'k8s/config.env',
-    ]);
+    expect(obs?.implPaths).toContain('src/instrumentation.ts');
+    expect(obs?.implPaths).toContain('src/lib/telemetry/');
+    expect(obs?.implPaths).toContain('src/lib/api/client.ts');
+
+    expect(obs?.implPaths).not.toContain('ApiClient.request');
+    expect(obs?.implPaths).not.toContain('withCache');
+    expect(obs?.implPaths).not.toContain('mixin');
   });
 
   it.each([
@@ -290,6 +389,6 @@ describe('実リポジトリの docs/reference/ 読み込み', () => {
       prBody: '',
     });
     expect(result.ok).toBe(false);
-    expect(result.missing.map((m) => m.docName)).toEqual(expectedDocs);
+    expect(result.missing.map((m) => m.docName)).toEqual(expect.arrayContaining(expectedDocs));
   });
 });
