@@ -1,8 +1,8 @@
 # API エラーハンドリング - 使用方法ガイド
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/email.ts`、`src/lib/token.ts`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`
-> - **最終確認**: 2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。同じく #482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/email.ts`、`src/lib/token.ts`、`src/app/auth/verification-error/page.tsx`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`
+> - **最終確認**: 2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
 
 ## 概要
 
@@ -248,13 +248,13 @@ DB 障害は「異常なエラー」なので、目標は、利用者に「一�
 | 1 | `/api/ports` | 503 `DB_UNAVAILABLE` | `DB_ERROR` | そろっている（`createDatabaseErrorResponse`） |
 | 2 | `/api/favorites`（GET・POST・DELETE） | 503 `DB_UNAVAILABLE`。ただし、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、401 `Invalid session` | `DB_ERROR`。旧トークンの 401 は、9 のログに続いて `Session callback: Invalid user ID in token` と、ルートの `… favorites: Invalid user ID in session`（どちらも `error`） | そろっている（`createDatabaseErrorResponse`）。旧トークンの 401 は 9 の扱いの結果で、そのリクエストだけ |
 | 3 | `/readyz` | 503 `{ "status": "not_ready" }`。成功は 30 分覚えるので、その間は障害中でも 200 | `DB_ERROR`（タイムアウトや `P2010` を含む、すべての失敗） | **独自の形**。診断用で「DB に届かない」を返すのが役目なので、変えない |
-| 4 | メール確認（`POST /api/auth/verify-email`） | トークンの照会が失敗すると `error=invalid_token`「無効なトークンまたは期限切れ」（リンクがまだ有効でも出る）。そのあとの失敗は `error=server_error` | `Failed to verify token` または `Email verification error`（`DB_ERROR` でない） | #482 の3で直す: 期限切れと誤解させず、`DB_ERROR` を残す |
+| 4 | メール確認（`POST /api/auth/verify-email`） | `error=unavailable`「一時的に利用できません。時間をおいてリンクを開き直してください。」 | `DB_ERROR`（トークンの削除の失敗だけは `warn`） | そろっている（`logDatabaseError`。`verifyToken` は照会の例外を投げ、ルートが判定する） |
 | 5 | 新規登録（Server Action `signup`） | 「ユーザーの作成に失敗しました。時間をおいて再度お試しください。」。登録のあと確認トークンの作成だけが失敗したときは、`/auth/check-email?sent=0` | 1 回の失敗で複数の `error`（`Signup error` など。`DB_ERROR` でない） | #482 の3で直す: 文言と `sent=0` は変えず、ログを `DB_ERROR` にする |
 | 6 | パスワードのログイン（Server Action `authenticate`） | 利用者の照会が失敗すると「一時的に利用できません。時間をおいて再度お試しください。」。未確認の人への確認メール再送だけが失敗したときは、成功したときと同じ「メールアドレスが確認できていません。…」 | `DB_ERROR`（再送の失敗も同じ。ただし、送信に失敗したあとのトークン削除の失敗は `warn`） | そろっている（`logDatabaseError`。`authorize` の例外は、`authenticate` が `CallbackRouteError` の `cause.err` で判定する） |
 | 7 | Google ログイン（`signInCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」。DB 障害でない想定外の例外も同じ | `DB_ERROR`。想定外の例外は `Google sign-in error` | そろっている（`logDatabaseError`。`AdapterError` を投げる）。「登録時の方法で」の案内（`error=AccessDenied`）は、拒否と決めた経路だけ（[authentication.md](./authentication.md#4-google-oauth認証)） |
 | 8 | Google ログイン直後の ID の照会（`jwtCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」 | `DB_ERROR`（ほかに Auth.js の console の出力） | そろっている（`logDatabaseError` で残して投げ直す） |
 | 9 | ID が UUID でない旧トークンの引き直し（`jwtCallback`、セッションの読み取り） | ログアウトしない（Cookie は残る）。そのリクエストだけ、ID が無いものとして扱う。次のリクエストで引き直す | `DB_ERROR`（ほかに `Session callback: Invalid user ID in token` の `error`） | そろっている。DB に届かないのは認証の失敗ではないので、トークンを捨てない。DB 障害でない例外は、Auth.js がセッションの読み取りの失敗として扱う |
-| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定しても、黙って既定の地点（東京湾（芝浦））のスコアを出す。地点の ID の照会だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `Error resolving …` の `error`（`DB_ERROR` でない） | #482 の3で直す: 再試行画面にするかは未決定（[設計](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482#issuecomment-7436607029)の Q1） |
+| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない）。9 の扱いは Cookie を残すだけなので、これは直らない。対象は ID が UUID でないトークンを持つ人だけ |
 
 ## 上流の応答が不正なとき
 
@@ -322,14 +322,14 @@ API ルートごとの現状は、ここに書かない（コードが変わる�
 
 - 「利用者が直せるか」で正常かどうかを決める。直せないものは、利用者の操作が引き金でも異常か想定外に入れる
 - 起こりうると分かっていて、コードに対処があれば異常。対処が無い、または対処の外側で起きたものは想定外
-- `/dashboard` の描画で受けた上流の障害は、HTTP 200 の画面で返す（ログは `API_ERROR`）。5xx の割合には数えられない
+- `/dashboard` の描画で受けた上流の障害と、地点の解決の DB 障害は、HTTP 200 の画面で返す（ログは `API_ERROR` と `DB_ERROR`）。5xx の割合には数えられない
 - そのうち本文の検証で弾いたもの（502）は、上流のエラー率でも成功として数える（[observability.md](./observability.md)）。どの率にも入らず、`API_ERROR` のログでだけ分かる
 - 想定外を 500 以外で返さない。異常を 500 で返さない。この2つが逆になると、通知が鳴るべきでないときに鳴り、鳴るべきときに鳴らない
 - 設定の誤り（API キーの未設定など）は、人が直すものなので、異常として扱い、`error` を出す
 
 画面（ブラウザ）の例外は、想定外に入る。ブラウザの `logger` は console に出すだけでサーバーに届かない。そこで、画面の例外は `reportClientError`（`src/lib/clientErrors.ts`）でサーバーの受け口（`POST /api/client-errors`）に送り、サーバーの構造化ログ（`error`）に残す。
 
-- 送るもの: 画面の描画の例外（`dashboard/error.tsx`、`MapErrorBoundary`。`/dashboard` の上流の障害は `page.tsx` が受けるので、ここには届かない）と、握りつぶされた例外（`window` の `error`、`unhandledrejection`）。通信失敗など、再試行で足りる異常は送らない。届けたいものだけ、`reportClientError` を呼ぶ
+- 送るもの: 画面の描画の例外（`dashboard/error.tsx`、`MapErrorBoundary`。`/dashboard` の上流の障害と地点の解決の DB 障害は `page.tsx` が受けるので、ここには届かない）と、握りつぶされた例外（`window` の `error`、`unhandledrejection`）。通信失敗など、再試行で足りる異常は送らない。届けたいものだけ、`reportClientError` を呼ぶ
 - 認証: ログイン中のみ。未ログインは 401。利用者 ID は本文でなくセッションから取る。未ログインの画面（`/login` など）の例外は届かない（#429）
 - 回数: 利用者ごとに 1 分 60 件。超えたら 429
 - 大きさ: 本文は 21,724 バイトまで。超えたら 413。この値は、項目の上限をすべて満たした最大の本文（日本語を含む）が必ず通るように決めた。計算の根拠は `src/lib/clientErrors.ts` のコメントにある

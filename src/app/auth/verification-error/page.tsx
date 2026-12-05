@@ -21,6 +21,10 @@ const ERROR_MESSAGES: Record<string, { title: string; description: string }> = {
     title: 'ユーザーが見つかりません',
     description: 'このメールアドレスに関連付けられたユーザーが見つかりませんでした。',
   },
+  unavailable: {
+    title: '一時的に利用できません',
+    description: '時間をおいてリンクを開き直してください。',
+  },
   server_error: {
     title: 'サーバーエラー',
     description: 'サーバーでエラーが発生しました。時間をおいて再度お試しください。',
@@ -31,8 +35,8 @@ function VerificationErrorContent() {
   const searchParams = useSearchParams();
   const errorType = searchParams.get('error') || 'server_error';
   const errorInfo = ERROR_MESSAGES[errorType] || ERROR_MESSAGES.server_error;
-  // リンクが無効・期限切れになるのは登録済みの人。新規登録を押すと「既に使用されています」になる
-  const loginFirst = errorType === 'invalid_token' || errorType === 'missing_token';
+  // これらになるのは登録済みの人。新規登録を押すと「既に使用されています」になる
+  const loginFirst = ['invalid_token', 'missing_token', 'unavailable'].includes(errorType);
   const login = { href: '/login', label: 'ログインページへ' };
   const register = { href: '/register', label: '新規登録ページへ' };
   const [primary, secondary] = loginFirst ? [login, register] : [register, login];

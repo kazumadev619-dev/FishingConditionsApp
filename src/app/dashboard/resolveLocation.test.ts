@@ -13,6 +13,7 @@ vi.mock('@/lib/logger', () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+import { Prisma } from '@/generated/prisma/client';
 import { logger } from '@/lib/logger';
 import { findNearestPort } from '@/lib/portMappingService';
 import { isUserRateLimited } from '@/lib/rateLimit';
@@ -149,17 +150,69 @@ describe('resolveLocation（?locationId=）', () => {
   });
 });
 
+// 仕様（#482 の3、docs/reference/api-error-handling.md の DB を使う入口 10）
 describe('resolveLocation（DB 障害時）', () => {
-  it('id を引けなくても地点そのものは返す', async () => {
-    // 解決パターン側は DB 障害をデフォルト地点に落としている。
-    // 出口の id 解決だけが投げると、その保険が効かずダッシュボードごと落ちる
+  const dbDown = new Prisma.PrismaClientKnownRequestError('unreachable', {
+    code: 'P1001',
+    clientVersion: 'test',
+  });
+  const coordinates = { lat: '35.6667', lng: '139.767' };
+
+  // 地点の解決で DB を引く所を全部並べる。既定地点に落とさず、呼び出し元へ投げる
+  const lookups = [
+    ['locationId の照会', { locationId: LOCATION_ID }, prismaMock.locations.findUnique],
+    ['locationId の最寄り港検索', { locationId: LOCATION_ID }, vi.mocked(findNearestPort)],
+    ['portId の照会', { portId: PORT_ID }, prismaMock.ports.findUnique],
+    ['座標の最寄り港検索', coordinates, vi.mocked(findNearestPort)],
+  ] as const;
+
+  beforeEach(() => {
+    // 港を持たない locations 行（最寄り港の検索まで進む）
+    prismaMock.locations.findUnique.mockResolvedValue(TSUKIJI_LOCATION);
+  });
+
+  it.each(lookups)('%s が DB 障害なら、既定地点にせず投げる', async (_label, params, lookup) => {
+    lookup.mockRejectedValueOnce(dbDown);
+
+    await expect(resolveLocation(params)).rejects.toBe(dbDown);
+  });
+
+  // DB 障害でない例外の扱いは変えない
+  it.each(lookups)(
+    '%s が DB 障害でない失敗なら、既定地点を返す',
+    async (_label, params, lookup) => {
+      lookup.mockRejectedValueOnce(new Error('bug'));
+
+      await expect(resolveLocation(params)).resolves.toEqual(DEFAULT_LOCATION);
+    },
+  );
+
+  it('id の引き当てだけが DB 障害なら、id 無しで地点を返し、DB_ERROR を残す', async () => {
     prismaMock.ports.findUnique.mockResolvedValue(TSUKIJI_PORT);
-    prismaMock.locations.findFirst.mockRejectedValue(new Error('DB unreachable'));
+    prismaMock.locations.findFirst.mockRejectedValue(dbDown);
 
     const location = await resolveLocation({ portId: PORT_ID });
 
     expect(location.id).toBeUndefined();
     expect(location.name).toBe('築地');
+    // 回数の例外（testing-policy 5節）: 1回の障害につき error ログは 1 行（通知の対象になる）
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.error).mock.calls[0]?.[0]).toMatchObject({
+      type: 'DB_ERROR',
+      code: 'P1001',
+      endpoint: '/dashboard',
+    });
+  });
+
+  it('id の引き当ての DB 障害でない失敗は、DB_ERROR にせず error を残して続ける', async () => {
+    prismaMock.ports.findUnique.mockResolvedValue(TSUKIJI_PORT);
+    prismaMock.locations.findFirst.mockRejectedValue(new Error('bug'));
+
+    const location = await resolveLocation({ portId: PORT_ID });
+
+    expect(location.name).toBe('築地');
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.error).mock.calls[0]?.[0]).not.toHaveProperty('type');
   });
 });
 
