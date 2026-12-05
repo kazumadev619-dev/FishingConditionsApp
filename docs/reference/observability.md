@@ -2,7 +2,7 @@
 
 > - **状態**: 仕様（正）
 > - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
-> - **最終確認**: 2026-11-28（#496 の本番確認 A〜E の結果を反映し、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
+> - **最終確認**: 2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
 
 アプリが何を、どこで、どんな名前で計測しているかを書く。監視の構成（Grafana Cloud と Alloy）を選んだ理由は [ADR-005](../adr/005-monitoring-platform.md) にある。ダッシュボードとアラートはここに書いた名前を使うので、名前やラベルを変える PR は、この文書と fishing-infra のダッシュボードも直す。
 
@@ -110,7 +110,7 @@ Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログ
 | 上流の呼び出し数・所要時間・エラー種別 | ダッシュボード | Prometheus | `fishing_upstream_request_duration_seconds_{bucket,count,sum}`（ラベル `server_address`、`error_type`） |
 | 上流のエラー率（10分） | アラート | Prometheus | `fishing_upstream_request_duration_seconds_count`（ラベル `server_address`、`error_type`） |
 | キャッシュのヒット率 | ダッシュボード | Prometheus | `fishing_cache_lookups_total`（ラベル `cache_prefix`、`cache_result`） |
-| スポットごとの取得数 | ダッシュボード | Loki | `{namespace="fishing"} |= "ダッシュボード地点取得" | json`（項目 `prefectureCode`、`portCode`） |
+| スポットごとの取得数 | ダッシュボード | Loki | `{namespace="fishing"} |= "ダッシュボード地点取得" \| json`（項目 `prefectureCode`、`portCode`） |
 
 ## 既知の限界
 
@@ -119,12 +119,12 @@ Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログ
 
 ## 本番での確認結果（#496、2026-11-28）
 
-本番環境（Pi クラスタ・Grafana Cloud）で次の A〜E を確認した。
+本番環境（Pi クラスタ・Grafana Cloud）で次の A〜E を確認した。ただし C のうち、上流スパンの URL にクエリが残っていないかは、調べた範囲だけの確認で、下の「未確認（継続観察）」に残りがある。
 
 - **A（Alloy の Service 名とポート）**: `k8s-monitoring-alloy`（`monitoring` namespace、ClusterIP）の `otlp-http` 4318 であることを確認済み。`k8s/config.env` の設定と一致
 - **B（`fishing` の Pod からの到達性）**: `deploy/fishing-app` から `http://k8s-monitoring-alloy.monitoring.svc.cluster.local:4318/v1/traces` へ POST して HTTP 200 を確認済み
 - **C（Grafana Cloud への到達）**:
-  - Tempo: `service.name = "fishing-conditions-app"` のトレースと `/dashboard` 描画スパンを確認済み。`/healthz`・`/readyz` は除外済み。直近 6 時間の上流 `fetch`（`next.span_type = AppRender.fetch`）および全スパンで、`http.url`・`http.target`・スパン名に `?`・`appid=`・`key=` を含むものは 0 件
+  - Tempo: `service.name = "fishing-conditions-app"` のトレースと `/dashboard` 描画スパンを確認済み。`/healthz`・`/readyz` は除外済み。直近 6 時間に入っていた上流 `fetch`（`next.span_type = AppRender.fetch`）7 本（OpenWeatherMap 2、tide736 2、Google のログイン 3）では、`http.url`・`next.span_name` に `?` 以降が無かった。この 0 件は、この範囲だけの確認である（Google Geocoding・地点検索・メール確認の URL は、この時間帯に呼ばれておらず、含まれていない）
   - Prometheus: `fishing_upstream_request_duration_seconds_bucket` と `fishing_cache_lookups_total` を確認済み（ラベル `cluster="fishing-pi"`、`job="fishing-conditions-app"`）
   - Loki: `trace_id`・`span_id` 付きのログを確認済み
   - 確認時に気づいた改善点は別 issue で管理する: #504（`/api/auth/[...nextauth]` のトレース除外）、#505（スパン名）、#506（ログの `level`）
@@ -133,4 +133,5 @@ Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログ
 
 ### 未確認（継続観察）
 
+- 上流スパンの URL にクエリ（API キーなど）が残っていないかの、残りの範囲。本番で地点検索を 1 回行い、`maps.googleapis.com`（Google Geocoding、URL に `key=` が付く）のスパンと `/api/locations/search`（`?q=`）のスパンに `?` 以降が無いことを確かめる。メール確認のトークンを含む URL のスパンも同様に確かめる（2026-11-29 に issue #496 で訂正）
 - SDK 導入前後での 7 日間のメモリ比較（インフラのダッシュボード `fishing-trends-infra` の「Pod ごとのメモリ」で 7 日分そろってから確認する）
