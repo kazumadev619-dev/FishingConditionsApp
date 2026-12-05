@@ -154,3 +154,81 @@ describe('POST /api/auth/verify-email', () => {
     ]);
   });
 });
+
+// 反証テスト（実装とは別のエージェントが提案）
+// 期待値: docs/reference/authentication.md の確認できないときの表と直後の段落、
+// docs/reference/api-error-handling.md の logDatabaseError の判定対象と「DB を使う入口」の4
+describe('POST /api/auth/verify-email（反証）', () => {
+  const p2039 = (sqlState: string) =>
+    new Prisma.PrismaClientKnownRequestError('Database error', {
+      code: 'P2039',
+      clientVersion: 'test',
+      meta: { driverAdapterError: { cause: { originalCode: sqlState } } },
+    });
+
+  it.each([
+    [
+      'Prisma の初期化エラー',
+      () => new Prisma.PrismaClientInitializationError('down', 'test', 'P1001'),
+    ],
+    ['pg の切断（生の Error）', () => new Error('Connection terminated unexpectedly')],
+    ['P2039 / SQLSTATE 57P01', () => p2039('57P01')],
+    [
+      'P2024（プールの枯渇）',
+      () =>
+        new Prisma.PrismaClientKnownRequestError('pool', { code: 'P2024', clientVersion: 'test' }),
+    ],
+  ])(
+    'トークンの照会で %s が起きたら unavailable にし、invalid_token にしない',
+    async (_name, failure) => {
+      vi.mocked(prisma.verification_tokens.findUnique).mockRejectedValue(failure());
+
+      const response = await post('token-1');
+
+      expect(response.status).toBe(303);
+      expect(location(response)).toBe(errorPage('unavailable'));
+      expect(vi.mocked(logger.error).mock.calls).toEqual([
+        [expect.objectContaining({ type: 'DB_ERROR' }), 'Database request failed'],
+      ]);
+      expect(prisma.users.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('クエリの誤り（P2039 / SQLSTATE 42601）は server_error にして、確認済みにしない', async () => {
+    givenToken();
+    vi.mocked(prisma.users.findUnique).mockRejectedValue(p2039('42601'));
+
+    expect(location(await post('token-1'))).toBe(errorPage('server_error'));
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [{ err: expect.anything() }, 'Email verification error'],
+    ]);
+    expect(prisma.users.update).not.toHaveBeenCalled();
+  });
+
+  it('ユーザーが居ないときトークンの削除に失敗しても、warn を残して user_not_found のまま', async () => {
+    givenToken();
+    vi.mocked(prisma.users.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.verification_tokens.delete).mockRejectedValue(dbDown());
+
+    expect(location(await post('token-1'))).toBe(errorPage('user_not_found'));
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(prisma.users.update).not.toHaveBeenCalled();
+  });
+
+  it('確認済みにするのは、トークンのメールアドレスの利用者だけ', async () => {
+    givenToken(); // owner@example.com
+    vi.mocked(prisma.users.findUnique).mockImplementation((async (args: {
+      where: { email?: string };
+    }) =>
+      args.where.email === 'owner@example.com'
+        ? { id: 'owner-id' }
+        : { id: 'someone-else' }) as never);
+
+    expect(location(await post('token-1'))).toBe('/auth/verification-success');
+    expect(prisma.users.update).toHaveBeenCalledWith({
+      where: { id: 'owner-id' },
+      data: { email_verified_at: expect.any(Date) },
+    });
+  });
+});
