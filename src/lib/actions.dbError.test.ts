@@ -131,4 +131,41 @@ describe('パスワードのログインと DB 障害', () => {
       [{ email: 'ow***@example.com', error: failure }, 'Failed to resend verification email'],
     ]);
   });
+
+  // 次の2件は、別のエージェントの提案（反証テスト。testing-policy.md 7節）
+  it('再送の DB_ERROR ログに、生のメールアドレスとパスワードを出さない', async () => {
+    await givenUser(null);
+    vi.mocked(prisma.verification_tokens.count).mockRejectedValue(dbDown());
+
+    await expect(login()).resolves.toBe(NOT_VERIFIED);
+
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).not.toContain('owner@example.com');
+    expect(logged).not.toContain('Passw0rd!');
+  });
+
+  it.each([
+    [
+      'Prisma の初期化エラー',
+      () => new Prisma.PrismaClientInitializationError('down', 'test', 'P1001'),
+    ],
+    ['pg の切断エラー', () => new Error('Connection terminated unexpectedly')],
+    [
+      'P2039（SQLSTATE 57P01）',
+      () =>
+        new Prisma.PrismaClientKnownRequestError('x', {
+          code: 'P2039',
+          clientVersion: 'test',
+          meta: { driverAdapterError: { cause: { originalCode: '57P01' } } },
+        }),
+    ],
+  ])('利用者の照会で %s が起きても、一時的に利用できないと伝える', async (_name, failure) => {
+    vi.mocked(prisma.users.findUnique).mockRejectedValue(failure());
+
+    await expect(login()).resolves.toBe(UNAVAILABLE);
+
+    expect(errorLog.mock.calls).toEqual([
+      [expect.objectContaining({ type: 'DB_ERROR' }), 'Database request failed'],
+    ]);
+  });
 });
