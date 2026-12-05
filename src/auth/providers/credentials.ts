@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { z } from 'zod';
+import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
 import { hasActiveVerificationToken } from '@/lib/token';
@@ -19,7 +20,9 @@ async function resendVerificationEmail(email: string): Promise<void> {
     }
     await issueVerificationEmail(email);
   } catch (error) {
-    logger.error({ email: maskEmail(email), error }, 'Failed to resend verification email');
+    if (!logDatabaseError(error, { email: maskEmail(email) })) {
+      logger.error({ email: maskEmail(email), error }, 'Failed to resend verification email');
+    }
   }
 }
 
