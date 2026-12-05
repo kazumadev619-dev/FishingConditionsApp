@@ -1,8 +1,8 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`
-> - **最終確認**: 2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
+> - **最終確認**: 2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。
 
@@ -134,6 +134,23 @@
 - データベースの障害（[api-error-handling.md](./api-error-handling.md#db-を使う入口) の判定）と想定外の例外は、`/login?error=Configuration`（「ログインに失敗しました。時間をおいて再度お試しください。」）に戻す。障害は `DB_ERROR`、想定外は `Google sign-in error` をログに残す
 - ログイン直後の ID の照会（`jwtCallback`）の失敗も同じ画面になる。障害は `DB_ERROR` を残す
 - セッションを読むときに、ID が UUID でないトークンはメールで ID を引き直す。データベースの障害ならログアウトさせず、そのリクエストだけ ID が無いものとして扱う
+
+### 5. ログアウト
+
+ダッシュボードのサイドバー下部にある、メールアドレスのメニューの「ログアウト」を押します（`src/components/organisms/AppSidebar.tsx`）。確認の画面はありません。パスワードと Google のどちらでログインしていても、動きは同じです。
+
+- ログアウトすると `/login` に移ります。URL のクエリ（`callbackUrl`）は仕様にしません。
+- ログアウトしたら、そのブラウザは未ログインになります。保護されたページと API の扱いは「3. アクセス制御」のとおりです。
+- 別のタブは自動では `/login` に移りません。次の操作や読み込みで、未ログインの扱いになります。
+
+制約:
+
+- ログアウトは、そのブラウザのセッション Cookie（`authjs.session-token`。HTTPS では `__Secure-` 付き）を消すだけで、サーバー側の失効はしません。セッションは JWT で、サーバーに発行済みトークンの記録がないためです（`src/auth/config.ts`）。控えられたトークンは、ログアウトのあとも期限（7日。使うたびに延びる）まで使えます。
+- Google からはログアウトしません。消えるのはこのアプリのセッションだけです。Google にログインしたままのブラウザでは、「Googleでログイン」を押すと、パスワードを入力せずに同じアカウントへ戻れる可能性があります（Google 側の画面は未確認）。
+
+今の実装は、「そのブラウザは未ログインになる」を満たさない場合があります。ログアウトの時点で処理中だった要求の応答があとから届くと、`src/proxy.ts` が付けるセッション更新の Cookie で、ログインした状態に戻ります。
+
+実装では、`AppSidebar.tsx` が `next-auth/react` の `signOut({ callbackUrl: '/login' })` を呼びます。ただし `redirect` コールバック（`src/auth/config.ts`）が行き先を `/dashboard` に置き換えるため、`/login` へは、未ログインで `/dashboard` を開いたときのアクセス制御で移ります。
 
 ## アカウント連携
 
