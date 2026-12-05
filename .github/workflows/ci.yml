@@ -85,6 +85,26 @@ jobs:
           tar xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           /tmp/actionlint
 
+      # 9. 仕様（正）の「対応する実装」を変えた PR で文書確認を求める（#509）
+      # develop → main の昇格 PR は、複数の PR の実装がまとまって入り確認行が無いので飛ばす（develop 向けの PR で確認済み）。
+      # PR 本文は env: で渡し、run: の中に ${{ }} で埋め込まない（スクリプト注入を防ぐ）。
+      # actions/checkout@v7 は既定で浅いクローン（depth=1）なので、base.sha がローカルに
+      # 無ければ単一コミットだけ取得してから 2-dot diff で PR 差分を取る。
+      - name: Check spec docs for implementation changes
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          : "${BASE_SHA:?BASE_SHA must be set}"
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          CHANGED_FILES=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA" HEAD)
+          export CHANGED_FILES
+          node scripts/check-spec-docs.mjs
+
   # ============================================
   # ビルド検証
   # ============================================
