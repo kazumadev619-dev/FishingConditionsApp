@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { logger, maskEmail } from '@/lib/logger';
+import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 
 /**
@@ -20,26 +20,22 @@ export async function createVerificationToken(email: string): Promise<string> {
   const expiresAt = new Date();
   expiresAt.setHours(expiresAt.getHours() + 1); // 1時間後に期限切れ
 
-  try {
-    // 既存の同じメールアドレスのトークンを削除（重複防止）
-    await prisma.verification_tokens.deleteMany({
-      where: { email },
-    });
+  // 失敗は包み直さずに投げる。呼び出し元が DB 障害かどうかを判定する（#482）
+  // 既存の同じメールアドレスのトークンを削除（重複防止）
+  await prisma.verification_tokens.deleteMany({
+    where: { email },
+  });
 
-    // 新しいトークンを保存
-    await prisma.verification_tokens.create({
-      data: {
-        email,
-        token,
-        expires_at: expiresAt,
-      },
-    });
+  // 新しいトークンを保存
+  await prisma.verification_tokens.create({
+    data: {
+      email,
+      token,
+      expires_at: expiresAt,
+    },
+  });
 
-    return token;
-  } catch (error) {
-    logger.error({ err: error, email: maskEmail(email) }, 'Failed to create verification token');
-    throw new Error('Failed to create verification token', { cause: error });
-  }
+  return token;
 }
 
 /**
