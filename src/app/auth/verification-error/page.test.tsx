@@ -14,7 +14,7 @@ const openWith = (query: string) => {
 const primaryHref = (html: string) => html.match(/<a[^>]*href="([^"]+)"/)?.[1];
 
 describe('メール確認の失敗ページ', () => {
-  it.each(['invalid_token', 'missing_token'])(
+  it.each(['invalid_token', 'missing_token', 'unavailable'])(
     '%s では登録済みの人が多いので、ログインを主ボタンにする',
     (error) => {
       expect(primaryHref(openWith(`error=${error}`))).toBe('/login');
@@ -27,4 +27,11 @@ describe('メール確認の失敗ページ', () => {
       expect(primaryHref(openWith(`error=${error}`))).toBe('/register');
     },
   );
+
+  it('unavailable では、時間をおいてリンクを開き直すよう案内する', () => {
+    const html = openWith('error=unavailable');
+
+    expect(html).toContain('一時的に利用できません');
+    expect(html).toContain('時間をおいてリンクを開き直してください。');
+  });
 });

@@ -44,29 +44,23 @@ export async function createVerificationToken(email: string): Promise<string> {
  * @returns 有効な場合はメールアドレス、無効な場合はnull
  */
 export async function verifyToken(token: string): Promise<string | null> {
-  try {
-    const verificationToken = await prisma.verification_tokens.findUnique({
-      where: { token },
-    });
+  // 照会の失敗は投げる。null（無効）にすると、有効なリンクを期限切れと見せる（#482）
+  const verificationToken = await prisma.verification_tokens.findUnique({
+    where: { token },
+  });
 
-    if (!verificationToken) {
-      return null; // トークンが見つからない
-    }
+  if (!verificationToken) {
+    return null; // トークンが見つからない
+  }
 
-    // 有効期限チェック
-    if (verificationToken.expires_at < new Date()) {
-      // 期限切れトークンを削除
-      await prisma.verification_tokens.delete({
-        where: { token },
-      });
-      return null;
-    }
-
-    return verificationToken.email;
-  } catch (error) {
-    logger.error({ err: error }, 'Failed to verify token');
+  // 有効期限チェック
+  if (verificationToken.expires_at < new Date()) {
+    // 期限切れトークンを削除（失敗しても、無効であることは変わらない）
+    await deleteVerificationToken(token);
     return null;
   }
+
+  return verificationToken.email;
 }
 
 /**
