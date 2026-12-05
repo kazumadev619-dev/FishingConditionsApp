@@ -42,7 +42,7 @@ description: エージェントや人が同じミスを繰り返していると�
 
 ### 3. 承認を確かめる
 
-- **承認が必要な対象**: `.agents/hooks/`（`secret_guard.py` などの安全ガードを含む）、hook の登録（`.agents/hooks.json`・`.claude/settings.json`）、git フック（`.husky/`）、`package.json` の `scripts`、`.github/workflows/`（CI）、`AGENTS.md`、`.agents/skills/`、リンター設定（`biome.json` / `.oxlintrc.json` / `eslint.config.*`）を変更するときは、**案と理由を示し、オーナーの承認を得てから実装する**
+- **承認が必要な対象**: `.agents/hooks/`（`secret_guard.py` などの安全ガードを含む）、hook の登録（`.agents/hooks.json`・`.claude/settings.json`）、git フック（`.husky/`）、`package.json` の `scripts`、`.github/workflows/`（CI）、`AGENTS.md`、`.agents/skills/`、リンター設定（`biome.json` / `.oxlintrc.json` / `eslint.config.*`）を変更するとき、および環境のうちオーナーの機械への導入と全体設定（`~/.claude/`、全体の `AGENTS.md` など）を変更するときは、**案と理由を示し、オーナーの承認を得てから実装する**
 - 承認待ちのときや、実装を別の担当に issue で渡すときは、「案の形」で出してここで止まる
 
 ### 4. 実装と実証（壊して落ちることを確かめる）
