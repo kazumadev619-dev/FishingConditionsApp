@@ -90,6 +90,32 @@ describe('GET /readyz', () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  // 根拠: issue #474（打ち切りは 3000ms = `DB_CHECK_TIMEOUT_MS`）、
+  // ログは docs/reference/api-error-handling.md「エラーの分類と扱い」の異常なエラー
+  it('DB の応答が 3000ms 返らなければ打ち切って 503 を返し、DB_ERROR を記録する', async () => {
+    vi.mocked(prisma.$queryRaw).mockReturnValue(new Promise(() => {}) as never);
+    const GET = await loadGet();
+    let response: Response | undefined;
+    const pending = GET().then((res) => {
+      response = res;
+    });
+
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(response).toBeUndefined();
+    expect(logger.error).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    expect(response?.status).toBe(503);
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        type: 'DB_ERROR',
+        err: expect.objectContaining({ message: expect.stringContaining('3000ms') }),
+      },
+      'Readiness check failed: database is not reachable',
+    );
+  });
+
   it('DB 確認が成功したときは error ログを出さない', async () => {
     vi.mocked(prisma.$queryRaw).mockResolvedValue([] as never);
     const GET = await loadGet();
