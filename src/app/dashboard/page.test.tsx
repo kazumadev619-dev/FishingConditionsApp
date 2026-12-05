@@ -1,4 +1,6 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, ApiErrorType, UnknownPortError } from '@/lib/api/types';
 import type { FormattedWeatherData } from '@/lib/openWeatherService';
 import type { FormattedTideData } from '@/lib/tideService';
 import type { LocationData } from './resolveLocation';
@@ -14,6 +16,7 @@ const resolveLocationStub = vi.hoisted(() => vi.fn());
 const getCurrentWeatherStub = vi.hoisted(() => vi.fn());
 const getTideDataStub = vi.hoisted(() => vi.fn());
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/lib/logger', () => ({ logger: loggerMock }));
 vi.mock('./resolveLocation', () => ({ resolveLocation: resolveLocationStub }));
 vi.mock('@/lib/openWeatherService', () => ({ getCurrentWeather: getCurrentWeatherStub }));
@@ -226,5 +229,64 @@ describe('DashboardPage 天気と潮汐の取得（#488）', () => {
     });
     respond();
     await rendering;
+  });
+});
+
+describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handling.md）', () => {
+  // 仕様: 天気・潮汐の ApiError は異常なエラー。page.tsx で受けて API_ERROR を error ログに残し、
+  // 例外を投げずに（dashboard/error.tsx に届けずに）再試行の画面を描く
+  const weatherError = new ApiError('weather upstream', ApiErrorType.SERVER_ERROR, 503, true);
+  const tideError = new ApiError('tide upstream', ApiErrorType.TIMEOUT, 408, true);
+
+  beforeEach(() => {
+    resolveLocationStub.mockResolvedValue(ENOSHIMA_LOCATION);
+  });
+
+  it.each([
+    ['天気のみ', weatherError, null, weatherError],
+    ['潮汐のみ', null, tideError, tideError],
+    ['両方（天気を理由にする）', weatherError, tideError, weatherError],
+  ])('%s の失敗は、API_ERROR のログと再試行の画面になる', async (_label, weather, tide, logged) => {
+    if (weather) getCurrentWeatherStub.mockRejectedValue(weather);
+    if (tide) getTideDataStub.mockRejectedValue(tide);
+
+    const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain('一時的に利用できません');
+    expect(html).toContain(
+      'データの取得に失敗しました。サーバー側の一時的な問題の可能性があります。',
+    );
+    expect(html).toContain('しばらく待ってから再試行してください。');
+    expect(html).toContain('>再試行</button>');
+    // 上流の message は画面に出さない
+    expect(html).not.toContain(logged.message);
+    // 回数の例外（testing-policy 5節）: 1回の障害につき error ログは 1 行（通知の対象になる）
+    expect(loggerMock.error).toHaveBeenCalledTimes(1);
+    expect(loggerMock.error.mock.calls[0]?.[0]).toMatchObject({
+      type: 'API_ERROR',
+      errorType: logged.type,
+      statusCode: logged.statusCode,
+      message: logged.message,
+      endpoint: '/dashboard',
+    });
+  });
+
+  // #479: UnknownPortError は想定外。error.tsx に任せる
+  it('ApiError でない失敗は、API_ERROR を残さずにそのまま投げる', async () => {
+    const unknownPort = new UnknownPortError();
+    getTideDataStub.mockRejectedValue(unknownPort);
+
+    await expect(DashboardPage({ searchParams: Promise.resolve({}) })).rejects.toBe(unknownPort);
+    expect(loggerMock.error).not.toHaveBeenCalled();
+  });
+
+  // 理由は天気を優先する（#488）。天気が想定外なら、潮汐が ApiError でも投げる
+  it('天気が想定外で潮汐が ApiError なら、天気の失敗を投げる', async () => {
+    const unexpected = new Error('bug');
+    getCurrentWeatherStub.mockRejectedValue(unexpected);
+    getTideDataStub.mockRejectedValue(tideError);
+
+    await expect(DashboardPage({ searchParams: Promise.resolve({}) })).rejects.toBe(unexpected);
+    expect(loggerMock.error).not.toHaveBeenCalled();
   });
 });
