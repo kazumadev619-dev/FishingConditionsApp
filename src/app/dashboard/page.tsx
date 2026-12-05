@@ -1,4 +1,6 @@
 import { DashboardGrid } from '@/components/organisms/DashboardGrid';
+import { ApiError } from '@/lib/api/types';
+import { logApiError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import { getCurrentWeather } from '@/lib/openWeatherService';
 import { calculateFishingScore } from '@/lib/scoring';
@@ -7,12 +9,21 @@ import { getTimeCategory, getTimeExplanation } from '@/lib/utils/dashboardUtils'
 import { formatDateInJapan } from '@/lib/utils/dateUtils';
 import type { DashboardData } from '@/types/dashboard';
 import { type DashboardSearchParams, resolveLocation } from './resolveLocation';
+import { ApiUnavailable } from './UnavailableCard';
 
 export const dynamic = 'force-dynamic';
 
 type PageProps = {
   searchParams: Promise<DashboardSearchParams>;
 };
+
+// 上流の障害（異常）はここで API_ERROR にする。本番の error.tsx には例外の型が届かず、
+// 想定外と見分けられない（#482）。それ以外は投げて error.tsx に任せる
+function handleUpstreamFailure(reason: unknown) {
+  if (!(reason instanceof ApiError)) throw reason;
+  logApiError(reason, { endpoint: '/dashboard' });
+  return <ApiUnavailable />;
+}
 
 export default async function DashboardPage({ searchParams }: PageProps) {
   const params = await searchParams;
@@ -27,13 +38,13 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   );
 
   // /api/scores（#432）と同じく並べて呼ぶ（#488）。両方失敗したら、先に失敗したほうではなく
-  // 天気の失敗を投げる（順番に呼んでいた頃と同じ）
+  // 天気の失敗を理由にする（順番に呼んでいた頃と同じ）
   const [weatherResult, tideResult] = await Promise.allSettled([
     getCurrentWeather(location.latitude, location.longitude),
     getTideData(location.prefectureCode, location.portCode, today),
   ]);
-  if (weatherResult.status === 'rejected') throw weatherResult.reason;
-  if (tideResult.status === 'rejected') throw tideResult.reason;
+  if (weatherResult.status === 'rejected') return handleUpstreamFailure(weatherResult.reason);
+  if (tideResult.status === 'rejected') return handleUpstreamFailure(tideResult.reason);
 
   const weatherData = weatherResult.value.data;
   const tideData = tideResult.value.data;

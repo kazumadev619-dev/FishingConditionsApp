@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportClientError } from '@/lib/clientErrors';
@@ -41,5 +42,15 @@ describe('DashboardError', () => {
     render(error);
 
     expect(reportClientError).toHaveBeenCalledWith(error, 'dashboard-error');
+  });
+
+  // #482: 想定外のエラーの再試行は、Next.js が渡す retry を呼ぶ。node 環境には DOM が無いので、返す要素を見る
+  it('再試行ボタンに、渡された retry をつなぐ', () => {
+    const retry = vi.fn();
+    const element = DashboardError({ error: new Error('boom'), retry }) as ReactElement<{
+      onRetry: () => void;
+    }>;
+
+    expect(element.props.onRetry).toBe(retry);
   });
 });
