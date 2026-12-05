@@ -76,14 +76,14 @@ PR作成/push → GitHub Actions CI起動
      本文を直したら、空のコミットを push するか、PR を閉じて開き直す。`pull_request` の既定の types に `edited` が無く、本文を編集しても CI は再実行されない（Re-run しても、イベントの内容は元の本文のまま）。
 - **セキュリティ**: PR 本文はワークフローの `env:`（`PR_BODY`）で渡し、`run:` に `${{ }}` で直接埋め込まない。
 
-##### Prisma の migration の凍結
-
-`prisma/migrations/` に新しいフォルダやファイルを足すと、Vitest の `scripts/prisma-migrations.test.ts` が落ちます（[#538](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/538)）。スキーマの変更は Fishing-api の goose で行います。
-
 **注意点:**
 - フォーマットチェックは **チェックのみ** で自動修正はしません
 - ローカルでの修正を推奨: `npm run lint-and-format`
 - Huskyによりコミット時に自動整形されます
+
+##### Prisma の migration の凍結
+
+`prisma/migrations/` に新しいフォルダやファイルを足すと、Vitest の `scripts/prisma-migrations.test.ts` が落ちます（[#538](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/538)）。スキーマの変更は Fishing-api の goose で行います。
 
 #### ジョブ2: Build Verification
 
