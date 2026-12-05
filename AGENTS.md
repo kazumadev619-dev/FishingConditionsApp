@@ -27,7 +27,7 @@
 | レビュー | OCR delegate（上の「コードレビュー」）と `mattpocock-skills:code-review` は実装者が自分で。`pr-verifier` と `test-review` は別のエージェント。手順は `issue-delivery` のステップ4。マージしてよいかの判定は `merge-readiness` | 必須。`test-review` は条件つき（ステップ4）。投稿は明示承認のあと | 実装者と別のエージェント |
 | PR とマージ | `github-push-pr`（コミット・push・PR。`Refs`/`Closes` の書き方もここ）。PR はレビューの前に作る | 必須。マージはオーナーの指示を待つ | 実装者（マージはオーナー） |
 | 昇格・デプロイ後の確認 | `issue-delivery` のステップ6（`main` への昇格、本番での確認） | 必須 | オーナーの指示のもとで実装者 |
-| 定期メンテ・振り返り | `maintain-verification`（仕様（正）・検証手順の鮮度点検）、`reflect`（学びの仕分け）、`correct`（再発ミスの仕組み・ガード化） | 推奨（大きな作業後や仕様変更後など、必要に応じて）。スキル・設定の確定変更は承認のあと | 実装者 |
+| 定期メンテ・振り返り | `maintain-verification`（仕様（正）・検証手順の鮮度点検）、`reflect`（学びの仕分け）、`correct`（再発ミスの仕組み・ガード化） | 推奨（大きな作業後や仕様変更後）。スキル・設定の確定変更は承認のあと | 実装者 |
 
 文章を書くときは `yomiyasu` を使う。表の skill のうち `grilling`、`mattpocock-skills:*`、`ponytail:*`、`yomiyasu` はオーナーの全体設定にある。無い環境では、同じ目的を満たす手順（要件を質問して詰める、失敗するテストを先に書く、など）を実装者が自分で行う。無い skill を理由に止まらない。
 
