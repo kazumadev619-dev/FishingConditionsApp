@@ -234,7 +234,21 @@ describe('getTideData に tide736 が知らない港コードを渡す（#479）
     },
   );
 
-  it('港コード 0 は存在しない港とみなさない', async () => {
+  // 判定は harbor_code だけで行う。キーが無い応答も、港コードを返せないので同じ扱いにする
+  it.each([
+    ['harbor_code だけが null', { prefecture_code: 13, harbor_code: null, harbor_namej: '東京' }],
+    ['harbor_code のキーが無い', { prefecture_code: 13, harbor_namej: '東京' }],
+  ])('%s なら UnknownPortError を投げ、キャッシュしない', async (_label, port) => {
+    apiMock.tide736Client.get.mockResolvedValue({
+      ...validTideResponse,
+      tide: { ...validTideResponse.tide, port },
+    });
+
+    await expect(getTideData('13', '9999', '2026-10-12')).rejects.toBeInstanceOf(UnknownPortError);
+    expect(cacheMock.set).not.toHaveBeenCalled();
+  });
+
+  it('県コード 0・港コード 0 は存在しない港とみなさない', async () => {
     apiMock.tide736Client.get.mockResolvedValue({
       ...validTideResponse,
       tide: {
@@ -244,7 +258,7 @@ describe('getTideData に tide736 が知らない港コードを渡す（#479）
     });
 
     await expect(getTideData('0', '0', '2026-10-12')).resolves.toMatchObject({
-      data: { port: { port_code: '0' } },
+      data: { port: { prefecture_code: '0', port_code: '0' } },
     });
   });
 });
