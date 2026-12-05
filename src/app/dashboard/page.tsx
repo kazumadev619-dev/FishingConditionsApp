@@ -26,11 +26,17 @@ export default async function DashboardPage({ searchParams }: PageProps) {
     'ダッシュボード地点取得',
   );
 
-  const weatherResponse = await getCurrentWeather(location.latitude, location.longitude);
-  const tideResponse = await getTideData(location.prefectureCode, location.portCode, today);
+  // /api/scores（#432）と同じく並べて呼ぶ（#488）。両方失敗したら、先に失敗したほうではなく
+  // 天気の失敗を投げる（順番に呼んでいた頃と同じ）
+  const [weatherResult, tideResult] = await Promise.allSettled([
+    getCurrentWeather(location.latitude, location.longitude),
+    getTideData(location.prefectureCode, location.portCode, today),
+  ]);
+  if (weatherResult.status === 'rejected') throw weatherResult.reason;
+  if (tideResult.status === 'rejected') throw tideResult.reason;
 
-  const weatherData = weatherResponse.data;
-  const tideData = tideResponse.data;
+  const weatherData = weatherResult.value.data;
+  const tideData = tideResult.value.data;
 
   const fishingScore = calculateFishingScore(tideData, weatherData, currentTime);
 
