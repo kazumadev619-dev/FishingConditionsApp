@@ -1,7 +1,7 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/email.ts`、`src/lib/token.ts`
 > - **最終確認**: 2026-12-05（#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。

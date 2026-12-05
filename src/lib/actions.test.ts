@@ -115,7 +115,7 @@ describe('signup', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  const unreachable = () =>
+  const dbDown = () =>
     new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
       code: 'P1001',
       clientVersion: '7.10.1',
@@ -249,17 +249,27 @@ describe('signup', () => {
     expect(error).toHaveBeenCalledWith({ err: failure }, 'Failed to purge stale signups');
   });
 
+  const pgDisconnected = () => new Error('Connection terminated unexpectedly');
+  const purgeUsers = () => vi.mocked(prisma.users.deleteMany);
+  const purgeTokens = () => vi.mocked(prisma.verification_tokens.deleteMany);
+  const createUser = () => vi.mocked(prisma.users.create);
+
   // 守る状態: DB 障害の signup が1件の DB_ERROR になる（何件も出すと率の通知が歪み、type が無いと障害と分からない）。
-  // 期待値: #482 の3の設計の一覧の 5（docs/reference/api-error-handling.md「DB を使う入口」）。ログの件数は仕様
+  // 判定は P1001 だけでなく pg の接続断も含む。古い行の削除で DB 障害なら登録を止める（users.create を呼ばない）。
+  // 期待値: #482 の3の設計の一覧の 5（docs/reference/api-error-handling.md「DB を使う入口」）、
+  // authentication.md「1. ユーザー登録」。ログの件数は仕様
   it.each([
-    ['古い users の削除', () => vi.mocked(prisma.users.deleteMany)],
-    ['期限切れトークンの削除', () => vi.mocked(prisma.verification_tokens.deleteMany)],
-    ['利用者の作成', () => vi.mocked(prisma.users.create)],
+    ['古い users の削除', 'P1001', purgeUsers, dbDown, 0],
+    ['古い users の削除', 'pg の切断', purgeUsers, pgDisconnected, 0],
+    ['期限切れトークンの削除', 'P1001', purgeTokens, dbDown, 0],
+    ['期限切れトークンの削除', 'pg の切断', purgeTokens, pgDisconnected, 0],
+    ['利用者の作成', 'P1001', createUser, dbDown, 1],
+    ['利用者の作成', 'pg の切断', createUser, pgDisconnected, 1],
   ])(
-    '%sが DB 障害なら、DB_ERROR を1件だけ残し、時間をおいた再試行を案内する',
-    async (_step, call) => {
+    '%sが DB 障害（%s）なら、DB_ERROR を1件だけ残し、時間をおいた再試行を案内する',
+    async (_step, _kind, call, makeError, createCalls) => {
       const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-      const outage = unreachable();
+      const outage = makeError();
       call().mockRejectedValueOnce(outage);
 
       await expect(signup(undefined, signupForm())).resolves.toBe(
@@ -269,6 +279,7 @@ describe('signup', () => {
       expect(error.mock.calls).toEqual([
         [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
       ]);
+      expect(prisma.users.create).toHaveBeenCalledTimes(createCalls);
       expect(redirect).not.toHaveBeenCalled();
       expect(issueVerificationEmail).not.toHaveBeenCalled();
     },
@@ -277,7 +288,7 @@ describe('signup', () => {
   // 期待値: 同上（登録は済んでいるので sent=0。ログインすると確認メールを送り直す）
   it('登録のあと確認トークンの作成が DB 障害なら、sent=0 に進み、DB_ERROR を1件だけ残す', async () => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const outage = unreachable();
+    const outage = dbDown();
     vi.mocked(issueVerificationEmail).mockRejectedValue(outage);
 
     await expect(signup(undefined, signupForm())).rejects.toMatchObject({
@@ -292,34 +303,7 @@ describe('signup', () => {
     ]);
   });
 
-  // 守る状態: DB 障害の判定は P1001 だけでなく、api-error-handling.md の判定（初期化の失敗、pg の接続断）に従う。
-  // 古い行の削除で DB 障害なら登録を止める。ログにメールアドレスを生で出さない。
-  // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の 5、authentication.md「1. ユーザー登録」
-  it.each([
-    ['古い users の削除', () => vi.mocked(prisma.users.deleteMany), true],
-    ['期限切れトークンの削除', () => vi.mocked(prisma.verification_tokens.deleteMany), true],
-    ['利用者の作成', () => vi.mocked(prisma.users.create), false],
-  ])(
-    '%sで pg の接続が切れても、DB_ERROR を1件だけ残し、登録を止める',
-    async (_step, call, isPurge) => {
-      const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-      const outage = new Error('Connection terminated unexpectedly');
-      call().mockRejectedValueOnce(outage);
-
-      await expect(signup(undefined, signupForm())).resolves.toBe(
-        'ユーザーの作成に失敗しました。時間をおいて再度お試しください。',
-      );
-
-      expect(error.mock.calls).toEqual([
-        [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
-      ]);
-      if (isPurge) {
-        expect(prisma.users.create).not.toHaveBeenCalled();
-      }
-      expect(redirect).not.toHaveBeenCalled();
-    },
-  );
-
+  // 守る状態: 初期化の失敗も DB 障害として扱う。期待値: 同上の判定
   it('DB に接続できない（初期化の失敗）なら、DB_ERROR を1件だけ残す', async () => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     const outage = new Prisma.PrismaClientInitializationError(
@@ -337,13 +321,14 @@ describe('signup', () => {
     ]);
   });
 
+  // 守る状態: ログにメールアドレスを生で出さない
   it.each([
     ['古い users の削除', () => vi.mocked(prisma.users.deleteMany)],
     ['利用者の作成', () => vi.mocked(prisma.users.create)],
     ['確認トークンの作成', () => vi.mocked(issueVerificationEmail)],
   ])('%sが DB 障害でも、ログにメールアドレスを生で出さない', async (_step, call) => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    call().mockRejectedValueOnce(unreachable());
+    call().mockRejectedValueOnce(dbDown());
 
     await signup(undefined, signupForm()).catch(() => undefined);
 
@@ -373,14 +358,25 @@ describe('signup', () => {
   // 守る状態: 重複メールは、DB 障害の案内にならない（#161）
   it('登録済みのメールアドレスなら、使用中と案内する', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    // prismaConstraints.test.ts の usersEmailDuplicate（@prisma/adapter-pg 7.10.0 で採取した形）と同じ値
     vi.mocked(prisma.users.create).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError(
         'Unique constraint failed on the constraint: `users_email_key`',
         {
           code: 'P2002',
-          clientVersion: '7.10.1',
+          clientVersion: '7.10.0',
           meta: {
-            driverAdapterError: { cause: { constraint: { fields: ['email'] } } },
+            driverAdapterError: {
+              name: 'DriverAdapterError',
+              cause: {
+                originalCode: '23505',
+                originalMessage: 'duplicate key value violates unique constraint "users_email_key"',
+                kind: 'UniqueConstraintViolation',
+                constraint: { index: 'users_email_key' },
+                table: 'users',
+              },
+            },
+            modelName: 'users',
           },
         },
       ),
