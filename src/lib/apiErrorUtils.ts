@@ -183,9 +183,13 @@ export function createDatabaseErrorResponse(
         ? error.errorCode
         : undefined;
 
+  // code は例外から取れたものだけを出す。context の code は、例外に code が無くても残さない
+  const rest = { ...context };
+  delete rest.code;
+
   logger.error(
     {
-      ...context,
+      ...rest,
       type: 'DB_ERROR',
       ...(code !== undefined && { code }),
       err: error,
