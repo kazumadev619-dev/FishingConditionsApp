@@ -52,7 +52,7 @@ services:
         condition: service_started
 
   k6:
-    image: grafana/k6:1.4.0
+    image: grafana/k6:1.8.3
     profiles: ['tools']
     entrypoint: ['k6']
     volumes:
