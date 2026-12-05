@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { signIn } from '@/auth';
 import { EmailNotVerifiedError } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
+import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
 import prisma from '@/lib/prisma';
@@ -196,9 +197,15 @@ export async function authenticate(_prevState: string | undefined, formData: For
             return 'メールアドレスが確認できていません。確認メールのリンクを開いてください。';
           }
           return 'メールアドレスまたはパスワードが正しくありません。';
-        case 'CallbackRouteError':
-          // Fallback for any callback-related errors
+        case 'CallbackRouteError': {
+          // authorize の中で起きた例外は、Auth.js が cause.err に入れて届ける
+          const cause = error.cause?.err;
+          if (logDatabaseError(cause, { action: 'authenticate' })) {
+            return '一時的に利用できません。時間をおいて再度お試しください。';
+          }
+          logger.error({ err: cause }, 'Login failed');
           return 'ログイン処理中にエラーが発生しました。';
+        }
         default:
           return '予期しないエラーが発生しました。';
       }
