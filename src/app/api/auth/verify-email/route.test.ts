@@ -7,7 +7,7 @@ import * as route from './route';
 
 // verifyToken・deleteVerificationToken は実物を通し、差し替えるのは DB とログだけ。
 // 守る状態: DB 障害を「リンクが無効・期限切れ」と見せない。確かめられないうちは確認済みにしない。
-// 期待値: docs/reference/api-error-handling.md「DB を使う入口」の4、authentication.md の「4. メール確認の失敗」
+// 期待値: docs/reference/api-error-handling.md「DB を使う入口」の4、authentication.md「1. ユーザー登録」の「確認できないときは…」の表と直後の段落
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn() } }));
 vi.mock('@/lib/prisma', () => ({
   default: {
