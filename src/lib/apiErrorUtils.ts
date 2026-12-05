@@ -165,15 +165,12 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
 }
 
 /**
- * DB 障害（異常なエラー）であれば構造化ログに記録して 503 応答を返し、
- * それ以外の例外（想定外のエラー）であれば null を返す。
+ * DB 障害（異常なエラー）であれば `DB_ERROR` の構造化ログを出して true を返す。
+ * それ以外の例外では何もせず false を返す。
  */
-export function createDatabaseErrorResponse(
-  error: unknown,
-  context?: Record<string, unknown>,
-): NextResponse<{ error: string; code: string }> | null {
+export function logDatabaseError(error: unknown, context?: Record<string, unknown>): boolean {
   if (!isDatabaseUnavailableError(error)) {
-    return null;
+    return false;
   }
 
   const code =
@@ -196,6 +193,21 @@ export function createDatabaseErrorResponse(
     },
     'Database request failed',
   );
+
+  return true;
+}
+
+/**
+ * DB 障害であれば `logDatabaseError` でログを残して 503 応答を返し、
+ * それ以外の例外（想定外のエラー）であれば null を返す（呼び出し元で 500 として扱う）。
+ */
+export function createDatabaseErrorResponse(
+  error: unknown,
+  context?: Record<string, unknown>,
+): NextResponse<{ error: string; code: string }> | null {
+  if (!logDatabaseError(error, context)) {
+    return null;
+  }
 
   return NextResponse.json(
     {

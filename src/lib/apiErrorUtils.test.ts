@@ -16,6 +16,7 @@ import {
   createDatabaseErrorResponse,
   isDatabaseUnavailableError,
   logApiError,
+  logDatabaseError,
 } from './apiErrorUtils';
 import { logger } from './logger';
 
@@ -343,5 +344,44 @@ describe('apiErrorUtils（#428）', () => {
       expect.objectContaining({ type: 'DB_ERROR', code: 'P1001', err: error }),
       'Database request failed',
     );
+  });
+});
+
+// 仕様: api-error-handling.md「エラー表示とログのヘルパー」の logDatabaseError
+describe('logDatabaseError', () => {
+  it('DB 障害なら DB_ERROR のログを 1 件出して true を返す', () => {
+    const error = knownError('P1001', 'db down');
+
+    const result = logDatabaseError(error, {
+      operation: 'signup',
+      type: 'FORGED',
+      code: 'FORGED',
+      err: 'FORGED',
+    });
+
+    expect(result).toBe(true);
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [
+        { operation: 'signup', type: 'DB_ERROR', code: 'P1001', err: error },
+        'Database request failed',
+      ],
+    ]);
+  });
+
+  it('DB 障害でなければ何も出さずに false を返す', () => {
+    expect(logDatabaseError(new Error('bug'), { operation: 'signup' })).toBe(false);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+// 仕様: api-error-handling.md の createDatabaseErrorResponse
+describe('createDatabaseErrorResponse の応答本文', () => {
+  it('固定の文言と code: DB_UNAVAILABLE を返し、例外の内容は出さない', async () => {
+    const response = createDatabaseErrorResponse(knownError('P1001', 'db down'));
+
+    await expect(response?.json()).resolves.toEqual({
+      error: '一時的に利用できません。時間をおいて再度お試しください。',
+      code: 'DB_UNAVAILABLE',
+    });
   });
 });

@@ -1,8 +1,8 @@
 # API エラーハンドリング - 使用方法ガイド
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`
-> - **最終確認**: 2026-12-05（#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/token.ts`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`
+> - **最終確認**: 2026-12-05（#482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
 
 ## 概要
 
@@ -225,7 +225,7 @@ const RETRYABLE_STATUS_CODES = [
 - `getErrorMessage(error: ApiError): string`: `ApiErrorType` から、利用者向けの日本語のメッセージを返す。
 - `logApiError(error: ApiError, context?)`: `{ ...context, type: 'API_ERROR', errorType, statusCode, message, retryable, timestamp }` を、メッセージ `API request failed` で `logger.error` に出す。`type`・`errorType`・`statusCode`・`message`・`retryable`・`timestamp` は context で上書きできない（固定フィールドが後に来る）。
 - `createApiErrorResponse(error: ApiError, context?, extraFields?)`: `logApiError` で記録したうえで、タイムアウト（`TIMEOUT`）は HTTP 504、それ以外（4xx・429 を含む）は HTTP 502 で固定文言を返す。
-- `createDatabaseErrorResponse(error, context?)`: Prisma の接続・到達不能・認証・初期化失敗（`P1000`・`P1001`・`P1002`・`P1003`・`P1008`・`P1010`・`P1011`・`P1017`・`P2024`・`P2037`、`ECONNREFUSED` 等のソケットコード、`P2039`（例外、下記）、`PrismaClientInitializationError`、および `pg`/`pg-pool` の接続タイムアウト・プール枯渇・切断メッセージ）を判定して `{ ...context, type: 'DB_ERROR', code, err }`（固定の項目が context より後に来るので、context では上書きできない。`code` は例外から取れたものだけを出し、context の `code` は使わない。例外から取れないときは出さない）を `logger.error` に出し、HTTP 503 の固定文言を返す。該当しない例外は `null` を返し、呼び出し元で 500（想定外）として扱う。
+- `logDatabaseError(error, context?)`: Prisma の接続・到達不能・認証・初期化失敗（`P1000`・`P1001`・`P1002`・`P1003`・`P1008`・`P1010`・`P1011`・`P1017`・`P2024`・`P2037`、`ECONNREFUSED` 等のソケットコード、`P2039`（例外、下記）、`PrismaClientInitializationError`、および `pg`/`pg-pool` の接続タイムアウト・プール枯渇・切断メッセージ）を判定して `{ ...context, type: 'DB_ERROR', code, err }`（固定の項目が context より後に来るので、context では上書きできない。`code` は例外から取れたものだけを出し、context の `code` は使わない。例外から取れないときは出さない）を、メッセージ `Database request failed` で `logger.error` に出して `true` を返す。該当しない例外は何もせず `false` を返す。
   - `P2039` の例外: `P2039` は DB 停止もクエリの誤りも同じコードで返るため、ここだけ `error.code` で判定できない（#428 に記録済み）。`error.meta.driverAdapterError.cause.originalCode`（SQLSTATE）だけを読み、`08` で始まるもの、`57P01`〜`57P03`、`53` で始まるものは 503、それ以外（`42601` など）は 500 にする。`error.message` は解析しない。meta が読めないときは 500 に倒す。
   - 判定の対象にしない経路（#474）。`createDatabaseErrorResponse` を使うルート（`/api/ports`、`/api/favorites`）は、次の経路を通らない。通るコードを足すときは、対象に含めるかを決め直す。
     - `$queryRaw` 系の `P2010`（認証失敗 `28P01`、DB 不存在 `3D000`、`57P01` などがこのコードになる）: `src/` で `$queryRaw` を使うのは `/readyz` だけで、`/readyz` はこの判定を使わず、すべての失敗を `DB_ERROR` にする。
@@ -233,7 +233,28 @@ const RETRYABLE_STATUS_CODES = [
     - `pg` の `query_timeout`（`Query read timeout`）: `src/lib/prisma.ts` は `query_timeout` を設定していない。設定するとき（接続文字列での指定を含む）は、対象に含めるかを決め直す。
   - `08` で始まる SQLSTATE は、モデルのクエリでは上の `P2039` の例外で 503 になる。`$queryRaw` 経由は上の `P2010` と同じ扱い。
 
-上流 API を呼ぶルート（`/api/weather`、`/api/scores`、`/api/conditions/tide`、`/api/locations/search`）が `createApiErrorResponse` を、DB を使うルート（`/api/ports`、`/api/favorites`）が `createDatabaseErrorResponse` を使っている。
+- `createDatabaseErrorResponse(error, context?)`: `logDatabaseError` が `true` なら HTTP 503 の固定文言（`code` は `DB_UNAVAILABLE`）を返す。`false` なら `null` を返し、呼び出し元で 500（想定外）として扱う。
+
+上流 API を呼ぶルート（`/api/weather`、`/api/scores`、`/api/conditions/tide`、`/api/locations/search`）は `createApiErrorResponse` を使っている。DB を使う入口は、次の節にある。
+
+## DB を使う入口
+
+リクエストから DB を使う入口は、次の 10 で全部（`prisma/seed.ts` と `scripts/` はリクエストの入口ではないので含めない）。DB を使う入口を足すときは、この表に足す。
+
+DB 障害は「異常なエラー」なので、目標は、利用者に「一時的に使えない」ことが伝わり、ログに `DB_ERROR` が残ること（下の[「エラーの分類と扱い」](#エラーの分類と扱い)）。「#482 の3で直す」「未決定」の行は、今はこの目標を満たしていない。「そろえる予定」はまだ実装されていない。
+
+| # | 入口 | 今、DB 障害のとき利用者に出るもの | 今のログ | 状態と、そろえる予定 |
+|---|---|---|---|---|
+| 1 | `/api/ports` | 503 `DB_UNAVAILABLE` | `DB_ERROR` | そろっている（`createDatabaseErrorResponse`） |
+| 2 | `/api/favorites`（GET・POST・DELETE） | 503 `DB_UNAVAILABLE`。ただし、ID が UUID でない旧トークンの人は、セッションの読み取り（9）が失敗して 401 `Invalid session` | `DB_ERROR`（旧トークンの 401 は 9 のログ） | ルート自体はそろっている。旧トークンの 401 の扱いは 9 とあわせて未決定（Q4 の答え待ち） |
+| 3 | `/readyz` | 503 `{ "status": "not_ready" }`。成功は 30 分覚えるので、その間は障害中でも 200 | `DB_ERROR`（タイムアウトや `P2010` を含む、すべての失敗） | **独自の形**。診断用で「DB に届かない」を返すのが役目なので、変えない |
+| 4 | メール確認（`POST /api/auth/verify-email`） | トークンの照会が失敗すると `error=invalid_token`「無効なトークンまたは期限切れ」（リンクがまだ有効でも出る）。そのあとの失敗は `error=server_error` | `Failed to verify token` または `Email verification error`（`DB_ERROR` でない） | #482 の3で直す: 期限切れと誤解させず、`DB_ERROR` を残す |
+| 5 | 新規登録（Server Action `signup`） | 「ユーザーの作成に失敗しました。時間をおいて再度お試しください。」。登録のあと確認トークンの作成だけが失敗したときは、`/auth/check-email?sent=0` | 1 回の失敗で複数の `error`（`Signup error` など。`DB_ERROR` でない） | #482 の3で直す: 文言と `sent=0` は変えず、ログを `DB_ERROR` にする |
+| 6 | パスワードのログイン（Server Action `authenticate`） | 利用者の照会が失敗すると「メールアドレスまたはパスワードが正しくありません。」（正常なエラーに見える） | `Failed to fetch user from database`（`DB_ERROR` でない） | #482 の3で直す: 「一時的に利用できません」を出し、`DB_ERROR` を残す。未確認の人への確認メール再送の失敗は、表示を変えずログだけ `DB_ERROR` にする |
+| 7 | Google ログイン（`signInCallback`） | `/login?error=AccessDenied`「このメールアドレスを登録済みの場合は、登録時の方法でログインしてください」（誤った案内） | `Google sign-in error`（`DB_ERROR` でない） | #482 の3で直す: 登録済みの案内でなく、時間をおいた再試行を促し、`DB_ERROR` を残す |
+| 8 | Google ログイン直後の ID の照会（`jwtCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」 | Auth.js の console の出力だけ | #482 の3で直す: 表示は変えず、`DB_ERROR` を残す |
+| 9 | ID が UUID でない旧トークンの引き直し（`jwtCallback`、セッションの読み取り） | `/api/auth/session` では Cookie が消えてログアウトする。`auth()` では、そのリクエストだけ未ログイン扱い | Auth.js の console の `JWTSessionError` だけ | 未決定（Q4 の答え待ち。[設計](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482#issuecomment-7436607029)） |
+| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定しても、黙って既定の地点（東京湾（芝浦））のスコアを出す。地点の ID の照会だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `Error resolving …` の `error`（`DB_ERROR` でない） | #482 の3で直す: 再試行画面にするかは未決定（[設計](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482#issuecomment-7436607029)の Q1） |
 
 ## 上流の応答が不正なとき
 
