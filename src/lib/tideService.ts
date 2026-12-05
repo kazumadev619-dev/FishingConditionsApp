@@ -6,6 +6,7 @@
 import type { DailyTide, TideApiResponse, TideEvent } from '@/types/tide';
 import { tide736Client } from './api/client';
 import { createApiError } from './api/errorHandler';
+import { UnknownPortError } from './api/types';
 import { CACHE_PREFIX, CACHE_TTL } from './cache/config';
 import {
   type CacheResponse,
@@ -66,7 +67,8 @@ function formatTideData(raw: TideApiResponse): FormattedTideData {
       // API は数値で返すが、DB の ports テーブル側が VarChar なので文字列で揃える
       prefecture_code: String(raw.tide.port.prefecture_code),
       port_code: String(raw.tide.port.harbor_code),
-      port_name: raw.tide.port.harbor_namej,
+      // 存在しない港（全項目が null）は呼び出し元で弾いてある（#479）
+      port_name: raw.tide.port.harbor_namej as string,
     },
     tides,
     dataTime: new Date(),
@@ -130,6 +132,11 @@ export async function getTideData(
 
     if (rawData.status !== 1) {
       throw createApiError(502, `tide736 API Error: ${rawData.message}`);
+    }
+
+    // 知らない港コードにも status=1 が返る。port の項目が null で、潮位はすべて 0（#479）。== でキーが無い場合も弾く
+    if (rawData.tide.port.harbor_code == null) {
+      throw new UnknownPortError();
     }
 
     return formatTideData(rawData);

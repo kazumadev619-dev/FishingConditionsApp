@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '@/auth';
 import { Prisma } from '@/generated/prisma/client';
 import { createApiError } from '@/lib/api/errorHandler';
-import { ApiError, ApiErrorType } from '@/lib/api/types';
+import { ApiError, ApiErrorType, UnknownPortError } from '@/lib/api/types';
 import { isLocationSearchConfigured, searchLocations } from '@/lib/locationService';
 import { logger } from '@/lib/logger';
 import { getCurrentWeather, getForecast, isWeatherApiConfigured } from '@/lib/openWeatherService';
@@ -347,6 +347,31 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
       expectNotInHeaders(response);
       expect(loggedErrors()).toContain(thrown);
       expect(loggedMetaTypes()).not.toContain('API_ERROR');
+    });
+  });
+
+  // 根拠: docs/reference/api-error-handling.md「上流の応答が不正なとき」（#479）。
+  // tide736 に無い港コードは入力の誤り（正常なエラー）なので、港コードの形式の誤りと同じ 400 で、ログは出さない
+  describe('tide736 に無い港コード（#479）', () => {
+    const message = 'Unknown prefectureCode or portCode';
+
+    it.each([
+      [
+        'conditions/tide',
+        () => tide(request('/api/conditions/tide?prefectureCode=13&portCode=9999')),
+        { error: message, status: 400 },
+      ],
+      ['scores', () => scores(request(scoresUrl)), { error: message }],
+    ] as const)('%s は 400 と固定文言を返し、ログを出さない', async (_name, call, body) => {
+      vi.mocked(getCurrentWeather).mockResolvedValue({} as never);
+      vi.mocked(getTideData).mockRejectedValueOnce(new UnknownPortError());
+
+      const response = await call();
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual(body);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
     });
   });
 
