@@ -137,7 +137,7 @@ Code Quality Check、Build、Manifests、Docker Images、E2E Environment の結�
 
 #### main 向けだけのステップを確かめる方法
 
-`main` 向けの PR でだけ動くステップは、develop 向けの PR で条件を一時的に `if: true` にした WIP の commit を push すると確かめられます。
+`main` 向けの PR でだけ動くステップは、develop 向けの PR で条件を一時的に `if: true` にした WIP の commit を push すると確かめられます。この方法で確かめられるのは、Code Quality Check に従属しないジョブ（いまは E2E Environment）のステップに限ります。
 
 - actionlint が定数の条件を指摘して落ちます。その run の Code Quality Check の失敗は想定どおりです（後続の Build Verification は飛び、CI Summary も失敗します）。
 - 条件を戻す commit を、同じ PR に入れます。
