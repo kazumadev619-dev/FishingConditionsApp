@@ -1,4 +1,3 @@
-/* eslint-disable */
 /* oxlint-disable */
 // biome-ignore-all lint: 生成物
 // biome-ignore-all format: 生成物

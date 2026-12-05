@@ -9,9 +9,13 @@ import type { paths } from './fishing-api.gen';
 type Ok<Path extends '/api/weather' | '/api/conditions/tide'> =
   paths[Path]['get']['responses'][200]['content']['application/json'];
 
-export const weatherData = (
-  data: Extract<Ok<'/api/weather'>, { type: 'current' }>['data'],
-): Jsonified<FormattedWeatherData> => data;
+type CurrentWeather = Extract<Ok<'/api/weather'>, { type: 'current' }>;
+
+// 仕様の type がリテラルでなくなると Extract は never になる。never はどの型にも代入できて
+// 下の検査が素通りするので、never でないことを先に確かめる
+export const currentWeatherExists: [CurrentWeather] extends [never] ? false : true = true;
+
+export const weatherData = (data: CurrentWeather['data']): Jsonified<FormattedWeatherData> => data;
 
 export const tideData = (data: Ok<'/api/conditions/tide'>['data']): Jsonified<FormattedTideData> =>
   data;

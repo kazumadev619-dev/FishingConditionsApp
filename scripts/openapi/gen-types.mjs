@@ -11,8 +11,9 @@ const SPEC = fileURLToPath(new URL('../../openapi/fishing-api.yaml', import.meta
 const OUTPUT = fileURLToPath(new URL('../../src/lib/api/fishing-api.gen.ts', import.meta.url));
 
 // リンターの設定ファイルは直接編集しない決まりなので、ファイル側のコメントで対象から外す
-const HEADER = `/* eslint-disable */
-/* oxlint-disable */
+// ESLint は外さない。違反が無いので、eslint-disable を付けると「使われていない」と警告され、
+// eslint --fix がコメントを消して、一致テストが落ちる
+const HEADER = `/* oxlint-disable */
 // biome-ignore-all lint: 生成物
 // biome-ignore-all format: 生成物
 // openapi/fishing-api.yaml から生成した。手で書き換えない（npm run openapi:gen）。
