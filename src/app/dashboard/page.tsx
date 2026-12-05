@@ -1,6 +1,6 @@
 import { DashboardGrid } from '@/components/organisms/DashboardGrid';
 import { ApiError } from '@/lib/api/types';
-import { logApiError } from '@/lib/apiErrorUtils';
+import { logApiError, logDatabaseError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import { getCurrentWeather } from '@/lib/openWeatherService';
 import { calculateFishingScore } from '@/lib/scoring';
@@ -31,7 +31,14 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const today = formatDateInJapan(currentTime);
 
   // URLクエリパラメータから釣り場情報を解決
-  const location = await resolveLocation(params);
+  let location: Awaited<ReturnType<typeof resolveLocation>>;
+  try {
+    location = await resolveLocation(params);
+  } catch (error) {
+    // 地点の解決の DB 障害は、上流の障害と同じ再試行の画面にする（#482）
+    if (!logDatabaseError(error, { endpoint: '/dashboard' })) throw error;
+    return <ApiUnavailable />;
+  }
   logger.info(
     { prefectureCode: location.prefectureCode, portCode: location.portCode },
     'ダッシュボード地点取得',

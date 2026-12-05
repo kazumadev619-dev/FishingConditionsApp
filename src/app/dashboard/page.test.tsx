@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@/generated/prisma/client';
 import { ApiError, ApiErrorType, UnknownPortError } from '@/lib/api/types';
 import type { FormattedWeatherData } from '@/lib/openWeatherService';
 import type { FormattedTideData } from '@/lib/tideService';
@@ -287,6 +288,41 @@ describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handlin
     getTideDataStub.mockRejectedValue(tideError);
 
     await expect(DashboardPage({ searchParams: Promise.resolve({}) })).rejects.toBe(unexpected);
+    expect(loggerMock.error).not.toHaveBeenCalled();
+  });
+});
+
+// 仕様（#482 の3、docs/reference/api-error-handling.md の DB を使う入口 10）
+describe('DashboardPage 地点の解決の DB 障害', () => {
+  const render = () => DashboardPage({ searchParams: Promise.resolve({ portId: 'any' }) });
+
+  it('DB_ERROR のログと再試行の画面になる', async () => {
+    resolveLocationStub.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('db-host unreachable', {
+        code: 'P1001',
+        clientVersion: 'test',
+      }),
+    );
+
+    const html = renderToStaticMarkup(await render());
+
+    expect(html).toContain('一時的に利用できません');
+    expect(html).toContain('>再試行</button>');
+    expect(html).not.toContain('db-host');
+    // 回数の例外（testing-policy 5節）: 1回の障害につき error ログは 1 行（通知の対象になる）
+    expect(loggerMock.error).toHaveBeenCalledTimes(1);
+    expect(loggerMock.error.mock.calls[0]?.[0]).toMatchObject({
+      type: 'DB_ERROR',
+      code: 'P1001',
+      endpoint: '/dashboard',
+    });
+  });
+
+  it('DB 障害でない失敗は、DB_ERROR を残さずにそのまま投げる', async () => {
+    const unexpected = new Error('bug');
+    resolveLocationStub.mockRejectedValue(unexpected);
+
+    await expect(render()).rejects.toBe(unexpected);
     expect(loggerMock.error).not.toHaveBeenCalled();
   });
 });

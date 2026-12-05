@@ -1,3 +1,4 @@
+import { isDatabaseUnavailableError, logDatabaseError } from '@/lib/apiErrorUtils';
 import { findLocationByCoordinates } from '@/lib/locationIdentity';
 import { logger } from '@/lib/logger';
 import { findNearestPort } from '@/lib/portMappingService';
@@ -72,14 +73,17 @@ export async function resolveLocation(searchParams: DashboardSearchParams): Prom
     const existing = await findLocationByCoordinates(location.latitude, location.longitude);
     return existing ? { ...location, id: existing.id } : location;
   } catch (error) {
-    // id が引けなくても画面は出す。ここで投げると、解決パターン側が DB 障害を
-    // 握ってデフォルト地点に落としている意味が無くなり、ダッシュボード全体が落ちる。
-    // 影響はお気に入りが未登録に見えることだけで、押せば API 側が正しく解決する
-    logger.error({ err: error, name: location.name }, 'Error resolving existing location id');
+    // id が引けなくても画面は出す。地点は決まっていて、影響はお気に入りが
+    // 未登録に見えることだけで、押せば API 側が正しく解決する
+    if (!logDatabaseError(error, { name: location.name })) {
+      logger.error({ err: error, name: location.name }, 'Error resolving existing location id');
+    }
     return location;
   }
 }
 
+// パターン0〜2の catch は DB 障害を投げ直す。既定の地点に落とすと、頼んだ地点と違う
+// スコアを黙って出すことになる。page.tsx が受けて再試行の画面にする（#482）
 async function resolveFromSearchParams(searchParams: DashboardSearchParams): Promise<LocationData> {
   // パターン0: locationId指定（お気に入りから遷移した場合など）
   if (searchParams.locationId) {
@@ -133,6 +137,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
         },
       };
     } catch (error) {
+      if (isDatabaseUnavailableError(error)) throw error;
       logger.error({ err: error, locationId: searchParams.locationId }, 'Error resolving location');
       return DEFAULT_LOCATION;
     }
@@ -171,6 +176,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
         },
       };
     } catch (error) {
+      if (isDatabaseUnavailableError(error)) throw error;
       logger.error({ err: error, portId: searchParams.portId }, 'Error resolving port');
       return DEFAULT_LOCATION;
     }
@@ -222,6 +228,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
       logger.warn({ lat, lng }, 'No nearest port found for coordinates');
       return DEFAULT_LOCATION;
     } catch (error) {
+      if (isDatabaseUnavailableError(error)) throw error;
       logger.error(
         { err: error, lat: searchParams.lat, lng: searchParams.lng },
         'Error resolving coordinates',
