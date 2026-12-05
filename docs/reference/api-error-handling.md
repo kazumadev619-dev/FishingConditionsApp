@@ -214,7 +214,7 @@ const RETRYABLE_STATUS_CODES = [
 | タイムアウト | `Retrying API request after timeout` | 上と同じ + `reason: 'timeout'` |
 | ネットワークエラー | `Retrying API request after network error` | 上と同じ + `reason: 'network_error'` |
 
-呼び出しはサーバーで行うので、リトライはブラウザの DevTools には見えません。サーバーのログで確認します。
+呼び出しはサーバーで行うので、リトライはブラウザの DevTools には見えません。サーバーのログで確認します。ログに自動で付く `trace_id`・`span_id` や、外部 API 呼び出しの所要時間・エラー種別メトリクス（`fishing.upstream.request.duration`）の仕様は [observability.md](./observability.md) を参照してください。
 
 ## エラー表示とログのヘルパー（`src/lib/apiErrorUtils.ts`）
 
