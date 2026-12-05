@@ -42,6 +42,8 @@ Fishing-api の main で仕様が変わったら、次の順に行う。
 
 確かめるのは「Go の応答の `data` が Next の型に代入できる」の向きだけである。Next の型の `Date` は、JSON で送ると文字列になるので、`Jsonified` を通して比べる。必須の項目が消える、型が変わる、といった変化は落ちる。任意の項目（`windGust` など）が仕様から消えても落ちないので、上げるときは生成物の差分も読む。
 
+weather は、`type` が `current` の応答を `Extract` で取り出してから比べる。仕様の `type` がリテラルでなくなると、取り出した型が `never` になる。`never` はどの型にも代入できるので、そのままでは何も検査せずに通る。これを防ぐため、`never` でないことも確かめている（`currentWeatherExists`）。この行が落ちたら、仕様の `discriminator` と `type` の `enum` を確かめる。
+
 ## クライアント
 
 `createFishingApiClient()`（`src/lib/api/fishingApiClient.ts`）は、環境変数 `FISHING_API_BASE_URL` を接続先にする。呼び出し側はまだ無い（Route Handler を中継に置き換えるときに足す。Fishing-api#27）。
