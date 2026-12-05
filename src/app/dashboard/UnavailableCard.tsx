@@ -29,7 +29,7 @@ export function UnavailableCard({ digest, onRetry }: { digest?: string; onRetry:
   );
 }
 
-/** page.tsx が上流の障害を受けたときの画面。再試行はサーバーの描画をやり直す */
+/** page.tsx が上流の障害か DB 障害を受けたときの画面。再試行はサーバーの描画をやり直す */
 export function ApiUnavailable() {
   const router = useRouter();
   return <UnavailableCard onRetry={() => router.refresh()} />;
