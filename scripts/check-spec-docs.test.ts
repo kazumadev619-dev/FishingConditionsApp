@@ -313,8 +313,6 @@ describe('CLI エントリポイント', () => {
   function runCli(extraEnv: Record<string, string | undefined>) {
     const env: NodeJS.ProcessEnv = { ...process.env };
     delete env.CHANGED_FILES;
-    delete env.BASE_SHA;
-    delete env.HEAD_SHA;
     delete env.PR_BODY;
     delete env.REPO_ROOT;
     for (const [key, value] of Object.entries(extraEnv)) {
@@ -336,7 +334,7 @@ describe('CLI エントリポイント', () => {
     expect(res.stderr).toContain('api-error-handling.md');
   });
 
-  it('CHANGED_FILES と BASE_SHA がどちらも未設定なら終了コード 2 でエラー終了する', () => {
+  it('CHANGED_FILES が未設定なら終了コード 2 でエラー終了する', () => {
     const res = runCli({ PR_BODY: '' });
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('::error::');

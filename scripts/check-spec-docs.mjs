@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // 仕様（正）の文書（docs/reference/*.md）の「対応する実装」を変えた PR で、
 // 文書の更新または PR 本文での確認行（仕様の確認: <文書名>: 変更なし（理由））を求める（#509）。
-import { execFileSync } from 'node:child_process';
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -244,39 +243,24 @@ export function formatErrorMessages(missing) {
 }
 
 /**
- * 環境変数（CHANGED_FILES または BASE_SHA / HEAD_SHA）から変更ファイル一覧を取得する。
- * @param {string} repoRoot
+ * 環境変数（CHANGED_FILES）から変更ファイル一覧を取得する。
  * @returns {string[]}
  */
-function resolveChangedFiles(repoRoot) {
+function resolveChangedFiles() {
   if (process.env.CHANGED_FILES !== undefined) {
     return process.env.CHANGED_FILES.replace(/\r\n?/g, '\n')
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
   }
-  const baseSha = process.env.BASE_SHA;
-  if (baseSha) {
-    const headSha = process.env.HEAD_SHA || 'HEAD';
-    const diffOut = execFileSync(
-      'git',
-      ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', baseSha, headSha],
-      { cwd: repoRoot, encoding: 'utf8' },
-    );
-    return diffOut
-      .replace(/\r\n?/g, '\n')
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-  }
-  throw new Error('CHANGED_FILES または BASE_SHA 環境変数を指定してください。');
+  throw new Error('CHANGED_FILES 環境変数を指定してください。');
 }
 
 function main() {
   const repoRoot = process.env.REPO_ROOT ? resolve(process.env.REPO_ROOT) : process.cwd();
   const docsDir = resolve(repoRoot, 'docs/reference');
   const specDocs = loadSpecDocs(docsDir, repoRoot);
-  const changedFiles = resolveChangedFiles(repoRoot);
+  const changedFiles = resolveChangedFiles();
   const prBody = process.env.PR_BODY ?? '';
 
   const result = checkSpecDocs({ specDocs, changedFiles, prBody });
