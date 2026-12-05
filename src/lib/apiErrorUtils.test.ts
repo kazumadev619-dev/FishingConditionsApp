@@ -93,7 +93,7 @@ const pgSyntaxError42601 = knownError(
         originalMessage: 'syntax error at or near "BAD"',
         kind: 'postgres',
         code: '42601',
-        severity: 'FATAL',
+        severity: 'ERROR',
       },
     },
   },

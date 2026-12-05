@@ -28,6 +28,7 @@ vi.mock('@/lib/prisma', () => ({
   default: {
     ports: { findMany: vi.fn(), findUnique: vi.fn() },
     user_favorites: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+    locations: { createMany: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   },
 }));
 vi.mock('@/lib/rateLimit', () => ({
@@ -359,6 +360,22 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
         clientVersion: '7.10.1',
       });
 
+    const addByCoordinates = () =>
+      addFavorite(
+        request('/api/favorites', {
+          method: 'POST',
+          body: JSON.stringify({ coordinates: { lat: 35.6, lng: 139.7, name: '地点' } }),
+        }),
+      );
+
+    const addByPort = () =>
+      addFavorite(
+        request('/api/favorites', {
+          method: 'POST',
+          body: JSON.stringify({ portId: userId }),
+        }),
+      );
+
     const dbRoutes = [
       [
         'ports',
@@ -387,13 +404,7 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
       [
         'favorites POST (resolveLocationId)',
         () => vi.mocked(prisma.ports.findUnique),
-        () =>
-          addFavorite(
-            request('/api/favorites', {
-              method: 'POST',
-              body: JSON.stringify({ portId: userId }),
-            }),
-          ),
+        addByPort,
         'Failed to add favorite',
       ],
       [
@@ -401,6 +412,39 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
         () => vi.mocked(prisma.user_favorites.deleteMany),
         () => deleteFavorite(request(`/api/favorites?locationId=${userId}`, { method: 'DELETE' })),
         'Failed to delete favorite',
+      ],
+      // #474: 地点を作って引き直す経路（locationResolver）。mockRejectedValue はテストをまたいで
+      // 残るので、手前の呼び出しは成功に戻してから、対象だけを失敗させる
+      [
+        'favorites POST (coordinates: locations.createMany)',
+        () => vi.mocked(prisma.locations.createMany),
+        addByCoordinates,
+        'Failed to add favorite',
+      ],
+      [
+        'favorites POST (coordinates: locations.findUniqueOrThrow)',
+        () => {
+          vi.mocked(prisma.locations.createMany).mockResolvedValue({ count: 1 });
+          return vi.mocked(prisma.locations.findUniqueOrThrow);
+        },
+        addByCoordinates,
+        'Failed to add favorite',
+      ],
+      // updateMany は港の指定のときだけ呼ばれる（座標の指定では呼ばれない）
+      [
+        'favorites POST (portId: locations.updateMany)',
+        () => {
+          vi.mocked(prisma.ports.findUnique).mockResolvedValue({
+            id: userId,
+            name: '築地',
+            latitude: 35.6,
+            longitude: 139.7,
+          } as never);
+          vi.mocked(prisma.locations.createMany).mockResolvedValue({ count: 0 });
+          return vi.mocked(prisma.locations.updateMany);
+        },
+        addByPort,
+        'Failed to add favorite',
       ],
     ] as const;
 
