@@ -201,20 +201,30 @@ describe('DashboardPage 天気と潮汐の取得（#488）', () => {
     await expect(render()).rejects.toBe(weatherError);
   });
 
-  it('天気の応答を待たずに、潮汐の取得を始める', async () => {
-    let finishWeather = () => {};
-    getCurrentWeatherStub.mockImplementation(
-      (lat: number, lon: number) =>
-        new Promise((resolve) => {
-          finishWeather = () => resolve({ data: createWeatherStub(lat, lon), fromCache: false });
-        }),
+  // 両方を保留にする。片方を待ってからもう片方を呼ぶ直列は、どちらが先でも通らない
+  it('天気も潮汐も、相手の応答を待たずに取得を始める', async () => {
+    let respond = () => {};
+    const responded = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    getCurrentWeatherStub.mockImplementation(async (lat: number, lon: number) => {
+      await responded;
+      return { data: createWeatherStub(lat, lon), fromCache: false };
+    });
+    getTideDataStub.mockImplementation(
+      async (prefectureCode: string, portCode: string, date: string) => {
+        await responded;
+        return { data: createTideStub(prefectureCode, portCode, date), fromCache: false };
+      },
     );
 
     const rendering = render();
-    // 描画は本日の潮汐が無いと失敗するが、ここで見るのは呼び出しの順だけ
-    rendering.catch(() => {});
 
-    await vi.waitFor(() => expect(getTideDataStub).toHaveBeenCalled());
-    finishWeather();
+    await vi.waitFor(() => {
+      expect(getCurrentWeatherStub).toHaveBeenCalled();
+      expect(getTideDataStub).toHaveBeenCalled();
+    });
+    respond();
+    await rendering;
   });
 });
