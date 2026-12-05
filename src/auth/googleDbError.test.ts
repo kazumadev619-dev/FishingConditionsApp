@@ -1,5 +1,6 @@
-import { Auth, customFetch } from '@auth/core';
-import { encode } from '@auth/core/jwt';
+import { NextRequest } from 'next/server';
+import NextAuth, { customFetch } from 'next-auth';
+import { encode } from 'next-auth/jwt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
 import { logger } from '@/lib/logger';
@@ -20,7 +21,7 @@ const SECRET = 'test-only';
 const COOKIE = 'authjs.session-token';
 
 const run = (path: string, headers?: Record<string, string>) =>
-  Auth(new Request(`http://localhost/api/auth/${path}`, { headers }), {
+  NextAuth({
     ...baseAuthConfig,
     secret: SECRET,
     trustHost: true,
@@ -52,7 +53,7 @@ const run = (path: string, headers?: Record<string, string>) =>
         profile: (p) => ({ id: p.sub as string, email: p.email as string }),
       },
     ],
-  });
+  }).handlers.GET(new NextRequest(`http://localhost/api/auth/${path}`, { headers }));
 
 const dbDown = () =>
   new Prisma.PrismaClientKnownRequestError("Can't reach database server", {

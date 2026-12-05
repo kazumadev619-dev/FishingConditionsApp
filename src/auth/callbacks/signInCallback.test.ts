@@ -104,7 +104,10 @@ describe('signInCallback の Google ログイン', () => {
     await expect(signIn()).resolves.toBe(false);
 
     expect(tx.users.create).not.toHaveBeenCalled();
-    // 拒否は障害ではない
+    // 拒否は障害ではない。ほかの拒否と同じく、マスクしたメールで warn を残す
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([
+      [{ email: 'ow***@example.com' }, 'Google sign-in rejected: user was verified during sign-in'],
+    ]);
     expect(logger.error).not.toHaveBeenCalled();
   });
 
