@@ -4,7 +4,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { ApiError } from '@/lib/api/types';
+import { ApiError, UnknownPortError } from '@/lib/api/types';
 import { createApiErrorResponse } from '@/lib/apiErrorUtils';
 import { createErrorResponse } from '@/lib/apiResponseHandler';
 import { CACHE_PREFIX, CACHE_TTL } from '@/lib/cache/config';
@@ -190,6 +190,9 @@ async function handleGet(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof UnknownPortError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     if (error instanceof ApiError) {
       return createApiErrorResponse(error, { endpoint: '/api/scores' });
     }

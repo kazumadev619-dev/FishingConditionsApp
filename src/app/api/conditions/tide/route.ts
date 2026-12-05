@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
-import { ApiError } from '@/lib/api/types';
+import { ApiError, UnknownPortError } from '@/lib/api/types';
 import { createApiErrorResponse } from '@/lib/apiErrorUtils';
 import { createErrorResponse } from '@/lib/apiResponseHandler';
 import { logger } from '@/lib/logger';
@@ -70,6 +70,9 @@ async function handleGet(request: NextRequest) {
       },
     );
   } catch (error) {
+    if (error instanceof UnknownPortError) {
+      return createErrorResponse(error.message, 400);
+    }
     if (error instanceof ApiError) {
       return createApiErrorResponse(error, { endpoint: '/api/conditions/tide' });
     }
