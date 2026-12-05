@@ -67,22 +67,30 @@ async function handleGet(request: NextRequest) {
 
   try {
     const options = { units };
+    // Cookie 認証の応答は、共有キャッシュに残ると未認証の要求にも配られうるので、保存させない
+    const init = { headers: { 'Cache-Control': 'no-store' } };
 
     if (type === 'forecast') {
       const result = await getForecast(lat, lon, options);
-      return NextResponse.json({
-        success: true,
-        type: 'forecast',
-        ...result,
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          type: 'forecast',
+          ...result,
+        },
+        init,
+      );
     }
 
     const result = await getCurrentWeather(lat, lon, options);
-    return NextResponse.json({
-      success: true,
-      type: 'current',
-      ...result,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        type: 'current',
+        ...result,
+      },
+      init,
+    );
   } catch (error) {
     // ApiError の message には上流の応答本文が入るので、応答には種別ごとの固定文言を返す
     if (error instanceof ApiError) {
