@@ -368,6 +368,14 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
         }),
       );
 
+    const addByPort = () =>
+      addFavorite(
+        request('/api/favorites', {
+          method: 'POST',
+          body: JSON.stringify({ portId: userId }),
+        }),
+      );
+
     const dbRoutes = [
       [
         'ports',
@@ -396,13 +404,7 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
       [
         'favorites POST (resolveLocationId)',
         () => vi.mocked(prisma.ports.findUnique),
-        () =>
-          addFavorite(
-            request('/api/favorites', {
-              method: 'POST',
-              body: JSON.stringify({ portId: userId }),
-            }),
-          ),
+        addByPort,
         'Failed to add favorite',
       ],
       [
@@ -441,13 +443,7 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
           vi.mocked(prisma.locations.createMany).mockResolvedValue({ count: 0 });
           return vi.mocked(prisma.locations.updateMany);
         },
-        () =>
-          addFavorite(
-            request('/api/favorites', {
-              method: 'POST',
-              body: JSON.stringify({ portId: userId }),
-            }),
-          ),
+        addByPort,
         'Failed to add favorite',
       ],
     ] as const;
