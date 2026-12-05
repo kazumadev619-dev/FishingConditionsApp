@@ -227,9 +227,9 @@ const RETRYABLE_STATUS_CODES = [
 - `createApiErrorResponse(error: ApiError, context?, extraFields?)`: `logApiError` で記録したうえで、タイムアウト（`TIMEOUT`）は HTTP 504、それ以外（4xx・429 を含む）は HTTP 502 で固定文言を返す。
 - `logDatabaseError(error, context?)`: Prisma の接続・到達不能・認証・初期化失敗（`P1000`・`P1001`・`P1002`・`P1003`・`P1008`・`P1010`・`P1011`・`P1017`・`P2024`・`P2037`、`ECONNREFUSED` 等のソケットコード、`P2039`（例外、下記）、`PrismaClientInitializationError`、および `pg`/`pg-pool` の接続タイムアウト・プール枯渇・切断メッセージ）を判定して `{ ...context, type: 'DB_ERROR', code, err }`（固定の項目が context より後に来るので、context では上書きできない。`code` は例外から取れたものだけを出し、context の `code` は使わない。例外から取れないときは出さない）を、メッセージ `Database request failed` で `logger.error` に出して `true` を返す。該当しない例外は何もせず `false` を返す。
   - `P2039` の例外: `P2039` は DB 停止もクエリの誤りも同じコードで返るため、ここだけ `error.code` で判定できない（#428 に記録済み）。`error.meta.driverAdapterError.cause.originalCode`（SQLSTATE）だけを読み、`08` で始まるもの、`57P01`〜`57P03`、`53` で始まるものは 503、それ以外（`42601` など）は 500 にする。`error.message` は解析しない。meta が読めないときは 500 に倒す。
-  - 判定の対象にしない経路（#474）。`createDatabaseErrorResponse` を使うルート（`/api/ports`、`/api/favorites`）は、次の経路を通らない。通るコードを足すときは、対象に含めるかを決め直す。
+  - 切断メッセージには、`pg` の `Client has encountered a connection error and is not queryable`（接続が壊れたあとのクエリ。`$transaction` の途中で起きうる）を含む（#482）。
+  - 判定の対象にしない経路（#474）。この判定を使う入口（`createDatabaseErrorResponse` か `logDatabaseError` を呼ぶ所。下の[「DB を使う入口」](#db-を使う入口)の表）は、次の経路を通らない。通るコードを足すときは、対象に含めるかを決め直す。
     - `$queryRaw` 系の `P2010`（認証失敗 `28P01`、DB 不存在 `3D000`、`57P01` などがこのコードになる）: `src/` で `$queryRaw` を使うのは `/readyz` だけで、`/readyz` はこの判定を使わず、すべての失敗を `DB_ERROR` にする。
-    - `$transaction` を使うのは Google ログインの `signInCallback` だけ。`$transaction` 内の `pg` の `Client has encountered a connection error and is not queryable` は、上の切断メッセージとして判定の対象にする（#482）。
     - `pg` の `query_timeout`（`Query read timeout`）: `src/lib/prisma.ts` は `query_timeout` を設定していない。設定するとき（接続文字列での指定を含む）は、対象に含めるかを決め直す。
   - `08` で始まる SQLSTATE は、モデルのクエリでは上の `P2039` の例外で 503 になる。`$queryRaw` 経由は上の `P2010` と同じ扱い。
 
