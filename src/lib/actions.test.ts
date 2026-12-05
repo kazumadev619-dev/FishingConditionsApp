@@ -292,6 +292,84 @@ describe('signup', () => {
     ]);
   });
 
+  // 守る状態: DB 障害の判定は P1001 だけでなく、api-error-handling.md の判定（初期化の失敗、pg の接続断）に従う。
+  // 古い行の削除で DB 障害なら登録を止める。ログにメールアドレスを生で出さない。
+  // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の 5、authentication.md「1. ユーザー登録」
+  it.each([
+    ['古い users の削除', () => vi.mocked(prisma.users.deleteMany), true],
+    ['期限切れトークンの削除', () => vi.mocked(prisma.verification_tokens.deleteMany), true],
+    ['利用者の作成', () => vi.mocked(prisma.users.create), false],
+  ])(
+    '%sで pg の接続が切れても、DB_ERROR を1件だけ残し、登録を止める',
+    async (_step, call, isPurge) => {
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const outage = new Error('Connection terminated unexpectedly');
+      call().mockRejectedValueOnce(outage);
+
+      await expect(signup(undefined, signupForm())).resolves.toBe(
+        'ユーザーの作成に失敗しました。時間をおいて再度お試しください。',
+      );
+
+      expect(error.mock.calls).toEqual([
+        [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
+      ]);
+      if (isPurge) {
+        expect(prisma.users.create).not.toHaveBeenCalled();
+      }
+      expect(redirect).not.toHaveBeenCalled();
+    },
+  );
+
+  it('DB に接続できない（初期化の失敗）なら、DB_ERROR を1件だけ残す', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const outage = new Prisma.PrismaClientInitializationError(
+      "Can't reach database server",
+      '7.10.1',
+      'P1001',
+    );
+    vi.mocked(prisma.users.create).mockRejectedValueOnce(outage);
+
+    await expect(signup(undefined, signupForm())).resolves.toBe(
+      'ユーザーの作成に失敗しました。時間をおいて再度お試しください。',
+    );
+    expect(error.mock.calls).toEqual([
+      [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
+    ]);
+  });
+
+  it.each([
+    ['古い users の削除', () => vi.mocked(prisma.users.deleteMany)],
+    ['利用者の作成', () => vi.mocked(prisma.users.create)],
+    ['確認トークンの作成', () => vi.mocked(issueVerificationEmail)],
+  ])('%sが DB 障害でも、ログにメールアドレスを生で出さない', async (_step, call) => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    call().mockRejectedValueOnce(unreachable());
+
+    await signup(undefined, signupForm()).catch(() => undefined);
+
+    expect(error).toHaveBeenCalled();
+    const logged = JSON.stringify(
+      error.mock.calls.map(([fields]) => ({ ...(fields as object), err: undefined })),
+    );
+    expect(logged.toLowerCase()).not.toContain('owner@example.com');
+  });
+
+  // 守る状態: DB 障害でない送信の失敗も、ログに残す（DB_ERROR にはしない）。
+  // 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」（メール送信の障害は error を出す）
+  it('確認メールの送信が DB 障害でない例外なら、DB_ERROR にせず、送信の失敗をログに残す', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const failure = new Error('smtp');
+    vi.mocked(issueVerificationEmail).mockRejectedValueOnce(failure);
+
+    await expect(signup(undefined, signupForm())).rejects.toMatchObject({
+      url: '/auth/check-email?sent=0',
+    });
+    expect(error.mock.calls).toEqual([
+      [expect.objectContaining({ email: 'ow***@example.com', error: failure }), expect.any(String)],
+    ]);
+    expect(error.mock.calls[0][0]).not.toHaveProperty('type', 'DB_ERROR');
+  });
+
   // 守る状態: 重複メールは、DB 障害の案内にならない（#161）
   it('登録済みのメールアドレスなら、使用中と案内する', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
