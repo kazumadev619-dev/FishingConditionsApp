@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { signIn } from '@/auth';
 import { EmailNotVerifiedError } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
-import { logDatabaseError } from '@/lib/apiErrorUtils';
+import { isDatabaseUnavailableError, logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
 import prisma from '@/lib/prisma';
@@ -47,6 +47,7 @@ const SignupFormSchema = z.object({
 /**
  * 古い未確認の登録を片付ける。行は signup でしか増えないので、ここで総量を抑えられる。
  * 失敗しても登録は止めない（次の signup でまた消せる）。
+ * ただし DB 障害は投げ直す。この先の登録も失敗するので、呼び出し元でログを1件にまとめる。
  */
 async function purgeStaleSignups() {
   const now = Date.now();
@@ -68,6 +69,9 @@ async function purgeStaleSignups() {
       where: { expires_at: { lt: new Date(now) } },
     });
   } catch (err) {
+    if (isDatabaseUnavailableError(err)) {
+      throw err;
+    }
     logger.error({ err }, 'Failed to purge stale signups');
   }
 }
@@ -90,11 +94,11 @@ export async function signup(_prevState: string | undefined, formData: FormData)
     return '試行回数が上限に達しました。時間をおいて再度お試しください。';
   }
 
-  await purgeStaleSignups();
-
   let emailSent = false;
 
   try {
+    await purgeStaleSignups();
+
     const password_hash = await bcrypt.hash(password, 10);
     const userId = randomUUID();
 
@@ -118,23 +122,23 @@ export async function signup(_prevState: string | undefined, formData: FormData)
       }
     } catch (emailError) {
       // メール送信失敗してもユーザー登録は成功させる
-      logger.error(
-        { email: maskEmail(normalizedEmail), error: emailError },
-        'Email sending error during signup',
-      );
+      if (!logDatabaseError(emailError, { action: 'signup', email: maskEmail(normalizedEmail) })) {
+        logger.error(
+          { email: maskEmail(normalizedEmail), error: emailError },
+          'Email sending error during signup',
+        );
+      }
     }
   } catch (error) {
+    if (logDatabaseError(error, { action: 'signup' })) {
+      return 'ユーザーの作成に失敗しました。時間をおいて再度お試しください。';
+    }
+
     logger.error({ error }, 'Signup error');
 
     // Prisma Known Request Error (P2002, P2003, P2025 等)
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       switch (error.code) {
-        case 'P1001': {
-          // Database server connection error
-          logger.error({ message: error.message }, 'Database connection error');
-          return 'ユーザーの作成に失敗しました。時間をおいて再度お試しください。';
-        }
-
         case 'P2002': {
           // Unique constraint violation
           // error.meta の形は driver adapter の有無とバージョンで変わるため、
