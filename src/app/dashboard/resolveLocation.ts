@@ -75,7 +75,7 @@ export async function resolveLocation(searchParams: DashboardSearchParams): Prom
   } catch (error) {
     // id が引けなくても画面は出す。地点は決まっていて、影響はお気に入りが
     // 未登録に見えることだけで、押せば API 側が正しく解決する
-    if (!logDatabaseError(error, { name: location.name })) {
+    if (!logDatabaseError(error, { endpoint: '/dashboard', name: location.name })) {
       logger.error({ err: error, name: location.name }, 'Error resolving existing location id');
     }
     return location;

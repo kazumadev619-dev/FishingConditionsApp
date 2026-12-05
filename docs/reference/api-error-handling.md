@@ -254,7 +254,7 @@ DB 障害は「異常なエラー」なので、目標は、利用者に「一�
 | 7 | Google ログイン（`signInCallback`） | `/login?error=AccessDenied`「このメールアドレスを登録済みの場合は、登録時の方法でログインしてください」（誤った案内） | `Google sign-in error`（`DB_ERROR` でない） | #482 の3で直す: 登録済みの案内でなく、時間をおいた再試行を促し、`DB_ERROR` を残す |
 | 8 | Google ログイン直後の ID の照会（`jwtCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」 | Auth.js の console の出力だけ | #482 の3で直す: 表示は変えず、`DB_ERROR` を残す |
 | 9 | ID が UUID でない旧トークンの引き直し（`jwtCallback`、セッションの読み取り） | `/api/auth/session` では Cookie が消えてログアウトする。`auth()` では、そのリクエストだけ未ログイン扱い | Auth.js の console の `JWTSessionError` だけ | 未決定（Q4 の答え待ち。[設計](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482#issuecomment-7436607029)） |
-| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）が失敗して未ログイン扱いになり、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない） |
+| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）が失敗して未ログイン扱いになり、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない）。9 の扱い（Q4、PR #543）でも直らない。対象は ID が UUID でないトークンを持つ人だけ |
 
 ## 上流の応答が不正なとき
 

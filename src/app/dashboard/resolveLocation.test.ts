@@ -200,6 +200,7 @@ describe('resolveLocation（DB 障害時）', () => {
     expect(vi.mocked(logger.error).mock.calls[0]?.[0]).toMatchObject({
       type: 'DB_ERROR',
       code: 'P1001',
+      endpoint: '/dashboard',
     });
   });
 
