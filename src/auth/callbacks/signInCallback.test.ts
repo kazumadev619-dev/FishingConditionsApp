@@ -1,5 +1,8 @@
+import { AdapterError } from '@auth/core/errors';
 import type { Account, Profile, User } from 'next-auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@/generated/prisma/client';
+import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { signInCallback } from './signInCallback';
 
@@ -8,9 +11,9 @@ const tx = vi.hoisted(() => ({
   identities: { create: vi.fn() },
 }));
 
-vi.mock('@/lib/logger', () => ({
+vi.mock('@/lib/logger', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/logger')>()),
   logger: { warn: vi.fn(), error: vi.fn() },
-  maskEmail: (email: string) => email,
 }));
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -101,12 +104,62 @@ describe('signInCallback の Google ログイン', () => {
     await expect(signIn()).resolves.toBe(false);
 
     expect(tx.users.create).not.toHaveBeenCalled();
+    // 拒否は障害ではない
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it('DB の例外では拒否する', async () => {
-    vi.mocked(prisma.users.findUnique).mockRejectedValue(new Error('db down'));
+  // 守る状態（#482 の3）: DB 障害や想定外の例外を「登録時の方法でログインしてください」（false → AccessDenied）と
+  // 案内しない。AdapterError を投げると /login?error=Configuration の「時間をおいて再度」になる（オーナーの決定 Q3）。
+  // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の7
+  const dbDown = () =>
+    new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+      code: 'P1001',
+      clientVersion: 'test',
+    });
 
-    await expect(signIn()).resolves.toBe(false);
+  it.each([
+    ['利用者の照会', () => vi.mocked(prisma.users.findUnique)],
+    ['連携の照会', () => vi.mocked(prisma.identities.findUnique)],
+    ['トランザクション', () => vi.mocked(prisma.$transaction)],
+  ])('%sが DB 障害なら AdapterError を投げ、DB_ERROR を1件残す', async (_step, query) => {
+    givenDb(null);
+    query().mockRejectedValueOnce(dbDown());
+
+    await expect(signIn()).rejects.toBeInstanceOf(AdapterError);
+
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [
+        expect.objectContaining({ type: 'DB_ERROR', code: 'P1001', email: 'ow***@example.com' }),
+        'Database request failed',
+      ],
+    ]);
+  });
+
+  it('トランザクション中に pg の接続が使えなくなったら、DB_ERROR にする', async () => {
+    givenDb(null);
+    tx.users.create.mockRejectedValueOnce(
+      new Error('Client has encountered a connection error and is not queryable'),
+    );
+
+    await expect(signIn()).rejects.toBeInstanceOf(AdapterError);
+
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [expect.objectContaining({ type: 'DB_ERROR' }), 'Database request failed'],
+    ]);
+  });
+
+  it('DB 障害でない例外も AdapterError にし、今までのログを残す。元の例外は Auth.js に渡さない', async () => {
+    const failure = new Error('column does not exist');
+    vi.mocked(prisma.users.findUnique).mockRejectedValueOnce(failure);
+
+    const thrown = await signIn().catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(AdapterError);
+    // Auth.js は cause を console に出す。元の例外の文言にはクエリの引数（メール）が入りうる
+    expect((thrown as AdapterError).cause).toBeUndefined();
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [{ email: 'ow***@example.com', error: failure }, 'Google sign-in error'],
+    ]);
   });
 
   it('同じメールが無ければ新規登録する', async () => {

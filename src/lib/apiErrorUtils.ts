@@ -63,6 +63,7 @@ const PG_CONNECTION_ERROR_MESSAGES = new Set([
   'Connection terminated',
   'Connection terminated due to connection timeout',
   'timeout exceeded when trying to connect',
+  'Client has encountered a connection error and is not queryable',
 ]);
 
 /**

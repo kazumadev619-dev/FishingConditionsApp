@@ -2,7 +2,7 @@
 
 > - **状態**: 説明（参考）
 > - **対応する実装**: `src/auth/`
-> - **最終確認**: 2026-12-05（#482 の3で、ログインの DB 障害の分岐を足した。図は実行して確かめていない）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
+> - **最終確認**: 2026-12-05（#482 の3で、ログインの DB 障害の分岐を足した。Google ログインの失敗の行き先を足した。図は実行して確かめていない）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
 
 このドキュメントでは、Fishing Conditions Appの認証システムのフロー図とシーケンス図を提供します。
 
@@ -494,6 +494,6 @@ flowchart TD
     style DisplayError fill:#FFB6C1
 ```
 
-Google ログインの拒否は `authenticate()` を通らず、`/login?error=AccessDenied` に戻る。
+Google ログインの拒否は `authenticate()` を通らず、`/login?error=AccessDenied` に戻る。DB 障害と想定外の例外は `/login?error=Configuration` に戻る。
 
 ---

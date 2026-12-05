@@ -209,6 +209,10 @@ describe('apiErrorUtils（#428）', () => {
     ['pg-pool プール枯渇（生の Error）', new Error('timeout exceeded when trying to connect')],
     ['pg 途中切断（生の Error）', new Error('Connection terminated unexpectedly')],
     ['pg 明示終了時の切断（生の Error）', new Error('Connection terminated')],
+    [
+      'pg の接続が壊れたあとのクエリ（トランザクション中）',
+      new Error('Client has encountered a connection error and is not queryable'),
+    ],
     ['P2039 / SQLSTATE 57P02', p2039WithSqlState('57P02')],
     ['P2039 / SQLSTATE 53400', p2039WithSqlState('53400')],
     ['P2039 / SQLSTATE 53300', p2039WithSqlState('53300')],
