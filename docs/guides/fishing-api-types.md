@@ -1,0 +1,41 @@
+# Fishing-api の型の生成
+
+Go のバックエンド（Fishing-api）の応答の型は、Fishing-api の `api/openapi.yaml` から生成する。仕様の正は Fishing-api 側にある。
+
+| ファイル | 中身 |
+|---|---|
+| `openapi/fishing-api.lock` | 固定する Fishing-api のコミット（40 桁の SHA） |
+| `openapi/fishing-api.yaml` | そのコミットから取得した仕様。手で書き換えない |
+| `src/lib/api/fishing-api.gen.ts` | 仕様から生成した型。手で書き換えない |
+
+## 固定するコミットの上げ方
+
+Fishing-api の main で仕様が変わったら、次の順に行う。
+
+1. `openapi/fishing-api.lock` の SHA を、上げ先のコミットに書き換える。ブランチ名とタグは書けない。
+2. 取得と生成をやり直す。
+
+   ```sh
+   npm run openapi:fetch
+   npm run openapi:gen
+   ```
+
+3. `npm run type-check` を流す。`src/lib/api/fishing-api.test-d.ts` が落ちたら、Go の応答の形と Next の型がずれている。どちらがずれているかを Fishing-api の issue に書く。
+4. lock、仕様、型の3つをまとめてコミットする。
+
+## 一致の確認
+
+| 確かめること | 方法 | いつ流れるか |
+|---|---|---|
+| 型がコミットした仕様と一致する | `scripts/openapi-types.test.ts` | `npm run test`（CI を含む） |
+| 仕様が固定したコミットと一致する | `npm run openapi:check`（ネットワークが要る） | 手で流す。CI にはまだ入っていない |
+
+`openapi:check` は取得と生成をやり直し、差分があれば失敗する。該当のファイルに `git add` していない変更があるときも失敗する。
+
+## 型のテストが確かめる範囲
+
+確かめるのは「Go の応答の `data` が Next の型に代入できる」の向きだけである。Next の型の `Date` は、JSON で送ると文字列になるので、`Jsonified` を通して比べる。必須の項目が消える、型が変わる、といった変化は落ちる。任意の項目（`windGust` など）が仕様から消えても落ちないので、上げるときは生成物の差分も読む。
+
+## クライアント
+
+`createFishingApiClient()`（`src/lib/api/fishingApiClient.ts`）は、環境変数 `FISHING_API_BASE_URL` を接続先にする。呼び出し側はまだ無い（Route Handler を中継に置き換えるときに足す。Fishing-api#27）。
