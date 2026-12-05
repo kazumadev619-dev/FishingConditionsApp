@@ -168,3 +168,53 @@ describe('DashboardPage スポット取得ログ（#496, docs/reference/observab
     expect(Object.keys(loggedFields).sort()).toEqual(['portCode', 'prefectureCode']);
   });
 });
+
+describe('DashboardPage 天気と潮汐の取得（#488）', () => {
+  // ページが投げた例外は dashboard/error.tsx が受ける。どの失敗を投げるかが変わると、
+  // エラー ID とログに出る理由が変わるので、順番に呼んでいた頃と同じ失敗を投げることを守る
+  const weatherError = new Error('weather failed');
+  const tideError = new Error('tide failed');
+  const render = () => DashboardPage({ searchParams: Promise.resolve({}) });
+
+  beforeEach(() => {
+    resolveLocationStub.mockResolvedValue(ENOSHIMA_LOCATION);
+  });
+
+  it('天気だけ失敗したら、天気の失敗を投げる', async () => {
+    getCurrentWeatherStub.mockRejectedValue(weatherError);
+
+    await expect(render()).rejects.toBe(weatherError);
+  });
+
+  it('潮汐だけ失敗したら、潮汐の失敗を投げる', async () => {
+    getTideDataStub.mockRejectedValue(tideError);
+
+    await expect(render()).rejects.toBe(tideError);
+  });
+
+  it('両方失敗したら、潮汐が先に失敗しても天気の失敗を投げる', async () => {
+    getCurrentWeatherStub.mockImplementation(
+      () => new Promise((_resolve, reject) => setTimeout(() => reject(weatherError), 10)),
+    );
+    getTideDataStub.mockRejectedValue(tideError);
+
+    await expect(render()).rejects.toBe(weatherError);
+  });
+
+  it('天気の応答を待たずに、潮汐の取得を始める', async () => {
+    let finishWeather = () => {};
+    getCurrentWeatherStub.mockImplementation(
+      (lat: number, lon: number) =>
+        new Promise((resolve) => {
+          finishWeather = () => resolve({ data: createWeatherStub(lat, lon), fromCache: false });
+        }),
+    );
+
+    const rendering = render();
+    // 描画は本日の潮汐が無いと失敗するが、ここで見るのは呼び出しの順だけ
+    rendering.catch(() => {});
+
+    await vi.waitFor(() => expect(getTideDataStub).toHaveBeenCalled());
+    finishWeather();
+  });
+});
