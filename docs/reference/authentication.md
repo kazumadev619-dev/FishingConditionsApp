@@ -1,8 +1,8 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/email.ts`、`src/lib/token.ts`
-> - **最終確認**: 2026-12-05（#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`
+> - **最終確認**: 2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。
 
@@ -53,6 +53,18 @@
 4.  検証トークンを生成し、Resendでメールを送信します。
 5.  ユーザーはメール内のリンクから `/auth/verify-email` を開き、ボタンを押します。リンクを開くだけでは確定しません。
 6.  `POST /api/auth/verify-email` で `email_verified_at` が更新されます。
+
+確認できないときは、303 で `/auth/verification-error?error=…` に送ります。
+
+| `error` | 条件 | 表示 |
+|---|---|---|
+| `missing_token` | トークンが無い | トークンが見つかりません |
+| `invalid_token` | トークンが見つからないか、期限切れ | 無効なトークンまたは期限切れ |
+| `user_not_found` | トークンのメールアドレスの利用者がいない | ユーザーが見つかりません |
+| `unavailable` | データベースの障害（[api-error-handling.md](./api-error-handling.md#db-を使う入口) の判定） | 一時的に利用できません。時間をおいてリンクを開き直してください。 |
+| `server_error` | それ以外の例外（想定外） | サーバーエラー |
+
+`unavailable` では `DB_ERROR`、`server_error` では `error` をログに残します。DB 障害ではリンクはまだ有効なので、期限切れ（`invalid_token`）とは表示しません。トークンの削除だけが失敗したときは、`warn` を残して、結果は変えません。
 
 メールを送れなかったときはトークンを消します。未確認のままパスワードでログインすると、有効なトークンが無ければ確認メールを送り直します。
 

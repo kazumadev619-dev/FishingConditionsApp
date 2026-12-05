@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { deleteVerificationToken, verifyToken } from '@/lib/token';
@@ -54,6 +55,10 @@ export async function POST(request: NextRequest) {
     // 検証成功ページにリダイレクト
     return redirectTo('/auth/verification-success');
   } catch (error) {
+    // DB 障害ではリンクはまだ有効。開き直しを案内する
+    if (logDatabaseError(error, { route: '/api/auth/verify-email' })) {
+      return redirectTo('/auth/verification-error?error=unavailable');
+    }
     logger.error({ err: error }, 'Email verification error');
     return redirectTo('/auth/verification-error?error=server_error');
   }
