@@ -53,7 +53,7 @@ export interface components {
             /** @description 利用者向けの文言。502・503・504 は code ごとの固定文言で、上流の本文は入れない */
             error: string;
             code?: components["schemas"]["ErrorCode"];
-            /** @description HTTP のステータス。400 と 500 の一部と API_NOT_CONFIGURED だけに付く */
+            /** @description HTTP のステータス。400 と 401、500 の一部、API_NOT_CONFIGURED だけに付く */
             status?: number;
             /** @description weather の 500・502・504 だけに付き、値は false */
             success?: boolean;
@@ -61,12 +61,13 @@ export interface components {
             retryable?: boolean;
         };
         /**
-         * @description INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+         * @description UNAUTHORIZED は内部トークンが無いか不正（401）。
+         *     INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
          *     TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
          *     API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
          * @enum {string}
          */
-        ErrorCode: "INVALID_PARAMS" | "INTERNAL_ERROR" | "API_NOT_CONFIGURED" | "DB_UNAVAILABLE" | "TIMEOUT" | "RATE_LIMITED" | "SERVER_ERROR" | "CLIENT_ERROR" | "NETWORK_ERROR";
+        ErrorCode: "UNAUTHORIZED" | "INVALID_PARAMS" | "INTERNAL_ERROR" | "API_NOT_CONFIGURED" | "DB_UNAVAILABLE" | "TIMEOUT" | "RATE_LIMITED" | "SERVER_ERROR" | "CLIENT_ERROR" | "NETWORK_ERROR";
         /**
          * Format: date-time
          * @description UTC、ミリ秒まで（JavaScript の Date#toJSON と同じ形）
@@ -264,6 +265,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["WeatherError"];
+            401: components["responses"]["Error"];
             500: components["responses"]["WeatherError"];
             502: components["responses"]["WeatherError"];
             503: components["responses"]["WeatherError"];
@@ -297,6 +299,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             500: components["responses"]["Error"];
             502: components["responses"]["Error"];
             503: components["responses"]["Error"];

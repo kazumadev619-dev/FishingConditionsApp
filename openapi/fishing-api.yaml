@@ -8,6 +8,9 @@ info:
     FishingConditionsApp のバックエンド。応答の形は Next の Route Handler と同じにする（ADR 0006）。
     エラーの3分類は Next の docs/reference/api-error-handling.md に従う。
     上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗と設定の不足は 503 にする。
+    どのパスも、Next が署名した内部トークンをヘッダー X-Internal-Token に要る（ADR 0006）。
+    形式は JWT（HS256）で、iss は fishing-app、aud は fishing-api、sub は user.id（UUID）、exp は必須（発行から60秒）。
+    確かめられなければ、クエリや設定の確認より先に 401（UNAUTHORIZED）を返す。
 paths:
   /api/weather:
     get:
@@ -38,6 +41,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/WeatherResponse" }
         "400": { $ref: "#/components/responses/WeatherError" }
+        "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/WeatherError" }
         "502": { $ref: "#/components/responses/WeatherError" }
         "503": { $ref: "#/components/responses/WeatherError" }
@@ -75,6 +79,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TideResponse" }
         "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -102,7 +107,7 @@ components:
         code: { $ref: "#/components/schemas/ErrorCode" }
         status:
           type: integer
-          description: HTTP のステータス。400 と 500 の一部と API_NOT_CONFIGURED だけに付く
+          description: HTTP のステータス。400 と 401、500 の一部、API_NOT_CONFIGURED だけに付く
         success:
           type: boolean
           description: weather の 500・502・504 だけに付き、値は false
@@ -112,10 +117,12 @@ components:
     ErrorCode:
       type: string
       description: |
+        UNAUTHORIZED は内部トークンが無いか不正（401）。
         INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
         TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
         API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
       enum:
+        - UNAUTHORIZED
         - INVALID_PARAMS
         - INTERNAL_ERROR
         - API_NOT_CONFIGURED
