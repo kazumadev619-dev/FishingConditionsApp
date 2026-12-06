@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -40,6 +41,24 @@ describe('ベースブランチと issue の閉じ方', () => {
     },
   );
 
+  it('fork の develop から main への PR は昇格とみなさない', () => {
+    expect(run({ base: 'main', head: 'develop', fromFork: true }).errors).toHaveLength(1);
+  });
+
+  it.each([
+    '`Closes #1 #2` の形は使わない',
+    '  ```\nCloses #1 #2\n  ```',
+    '- 例\n\n  ```\n  Closes #1 #2\n  ```',
+    '~~~\nCloses #1 #2\n~~~',
+  ])('コードの中の %s は閉じ方の指定とみなさない', (body) => {
+    expect(run({ base: 'main', head: 'develop', body }).errors).toEqual([]);
+  });
+
+  it('字下げした閉じフェンスの後ろの指定は見る', () => {
+    const body = '```\nx\n  ```\nCloses #1 #2\n```\ny\n```';
+    expect(run({ base: 'main', head: 'develop', body }).errors).toHaveLength(1);
+  });
+
   it('コードブロックの中の書き方の例は、閉じ方の指定とみなさない', () => {
     const body = '悪い例:\n```\nCloses #1 #2\n```\nCloses #3';
     expect(run({ base: 'main', head: 'develop', body }).errors).toEqual([]);
@@ -48,6 +67,28 @@ describe('ベースブランチと issue の閉じ方', () => {
   it('main 向けで1行1件なら通る', () => {
     const body = 'Closes #129\nCloses #133, closes #134\n\nRefs #110 #111';
     expect(run({ base: 'main', head: 'develop', body }).errors).toEqual([]);
+  });
+});
+
+describe('CI から呼ぶとき', () => {
+  const exec = (env: Record<string, string>) =>
+    execFileSync('node', ['scripts/check-pr.mjs'], {
+      cwd: root,
+      stdio: 'pipe',
+      env: {
+        PATH: process.env.PATH,
+        BASE_REF: 'main',
+        HEAD_REF: 'develop',
+        CHANGED_FILES: '',
+        GITHUB_REPOSITORY: 'o/r',
+        ...env,
+      } as unknown as NodeJS.ProcessEnv,
+    });
+
+  it('head のリポジトリが同じときだけ昇格 PR とみなす', () => {
+    expect(() => exec({ HEAD_REPO: 'o/r' })).not.toThrow();
+    expect(() => exec({ HEAD_REPO: 'fork/r' })).toThrow();
+    expect(() => exec({})).toThrow();
   });
 });
 
@@ -106,6 +147,49 @@ describe('追加要件の掲載', () => {
         body: '高リスク追加要件: 対象外（コメントだけの変更）',
       }).errors,
     ).toEqual([]);
+  });
+
+  it('空白だけの理由は認めない', () => {
+    const changedFiles = ['src/lib/foo.test.ts'];
+    for (const body of ['変異テスト: 対象外（ ）', '変異テスト: 対象外（　）']) {
+      expect(run({ changedFiles, body }).errors).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    '```\n変異テスト: 対象外（例）\n```',
+    '  ```\n  変異テスト: 対象外（例）\n  ```',
+    '`変異テスト: 対象外（理由）` と書けば対象外になる',
+  ])('書き方の例（%s）は対象外の指定とみなさない', (body) => {
+    expect(run({ changedFiles: ['src/lib/foo.test.ts'], body }).errors).toHaveLength(1);
+  });
+
+  it('コードブロックの中の反証テストの語は、出典の掲載とみなさない', () => {
+    const body = 'KILLED\n```\n反証テスト\n```';
+    expect(run({ changedFiles: ['src/lib/rateLimit.ts'], body }).errors).toHaveLength(1);
+  });
+
+  it('高リスク箇所とテストを変えたとき、案内した対象外の行で通る', () => {
+    const changedFiles = ['src/lib/rateLimit.ts', 'src/lib/rateLimit.test.ts'];
+    const { errors } = run({ changedFiles, body: '変異テスト: 対象外（x）\n反証テスト: y' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('高リスク追加要件: 対象外');
+    expect(errors[0]).not.toContain('変異テスト: 対象外');
+    const both = '高リスク追加要件: 対象外（x）\n変異テスト: 対象外（x）';
+    expect(run({ changedFiles, body: both }).errors).toEqual([]);
+  });
+
+  it.each([
+    '.agents/hooks/test_secret_guard.py',
+    '.agents/skills/mutation-test/test_mutate.py',
+    'scripts/check-pr.mjs',
+    'scripts/check-push-ref.sh',
+  ])('Python のテストと CI のガードのスクリプト（%s）も mutate.py の結果が要る', (file) => {
+    expect(run({ changedFiles: [file] }).errors).toHaveLength(1);
+  });
+
+  it('hook の本体はテストでも CI のガードでもないので、それだけでは求めない', () => {
+    expect(run({ changedFiles: ['.agents/hooks/secret_guard.py'] }).errors).toEqual([]);
   });
 
   it('高リスク箇所のテストファイルだけの変更は、追加要件の対象にしない', () => {

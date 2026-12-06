@@ -12,6 +12,12 @@ const CLOSE_RE = new RegExp(CLOSE, 'i');
 // 1つのキーワードに番号を並べた形（`Closes #1 #2` / `Closes #1, #2`）
 const SHARED_KEYWORD_RE = new RegExp(String.raw`${CLOSE}(?:\s*,\s*|\s+)#\d+`, 'i');
 
+// Markdown のコードブロック（字下げと ~~~ を含む）
+const FENCE_RE = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm;
+// テストか CI のガード。hook の本体はどちらでもない（issue-delivery の「回帰テストや CI ガードを書いたら」）
+const GUARD_RE =
+  /(?:^|\/)test_[^/]*\.py$|^\.github\/workflows\/|^scripts\/check-[^/]*\.(?:mjs|sh)$/;
+
 /**
  * testing-policy.md の 7節の表から、高リスク箇所のパスを役割ごとに取り出す。
  * ①②④ は mutation、③ は seed。
@@ -34,17 +40,26 @@ export function highRiskPaths(policy) {
 }
 
 /**
- * @param {{ base: string; head: string; body: string; changedFiles: string[]; policy: string; isBot?: boolean }} pr
+ * @param {{ base: string; head: string; body: string; changedFiles: string[]; policy: string; isBot?: boolean; fromFork?: boolean }} pr
  * @returns {{ errors: string[]; warnings: string[] }}
  */
-export function checkPr({ base, head, body, changedFiles, policy, isBot = false }) {
+export function checkPr({
+  base,
+  head,
+  body,
+  changedFiles,
+  policy,
+  isBot = false,
+  fromFork = false,
+}) {
   const errors = [];
   const warnings = [];
   const visible = body.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
-  const prose = visible.replace(/^```[\s\S]*?^```/gm, '');
+  const unfenced = visible.replace(FENCE_RE, '');
+  const prose = unfenced.replace(/`[^`\n]*`/g, '');
 
   if (base === 'main') {
-    if (head !== 'develop') {
+    if (head !== 'develop' || fromFork) {
       errors.push('PR のベースは develop にする。main 向けは head が develop の昇格 PR だけ');
     }
     if (prose.split('\n').some((line) => SHARED_KEYWORD_RE.test(line))) {
@@ -60,12 +75,19 @@ export function checkPr({ base, head, body, changedFiles, policy, isBot = false 
   if (isBot) return { errors, warnings };
 
   // テンプレートのチェック欄と見出しにも語が出るので、掲載とはみなさない
-  const written = visible
-    .split('\n')
-    .filter((line) => !/^\s*(?:- \[[ xX]\]|#{1,6}\s)/.test(line))
-    .join('\n');
+  const withoutTemplate = (text) =>
+    text
+      .split('\n')
+      .filter((line) => !/^\s*(?:- \[[ xX]\]|#{1,6}\s)/.test(line))
+      .join('\n');
+  // 結果の貼り付けはコードブロックでもよい。書き手の宣言（対象外・出典）はコードブロックの外だけ見る
+  const written = withoutTemplate(visible);
+  const stated = withoutTemplate(unfenced);
   const optedOut = (label) =>
-    new RegExp(String.raw`${label}\s*[:：]\s*対象外\s*[（(][^（()）\n]+[）)]`).test(written);
+    new RegExp(
+      String.raw`^\s*(?:[-*]\s+)?${label}\s*[:：]\s*対象外\s*[（(]\s*[^\s（()）][^（()）\n]*[）)]`,
+      'm',
+    ).test(stated);
 
   const { mutation, seed } = highRiskPaths(policy);
   const sources = changedFiles.filter((file) => !isTestFile(file));
@@ -75,15 +97,18 @@ export function checkPr({ base, head, body, changedFiles, policy, isBot = false 
   const hasMutationResult = /KILLED/.test(written);
 
   const risky = touches(mutation) && !highRiskOptOut;
-  const guards = changedFiles.some(
-    (file) => isTestFile(file) || file.startsWith('.github/workflows/'),
-  );
-  if ((risky || (guards && !optedOut('変異テスト'))) && !hasMutationResult) {
+  const guards = changedFiles.some((file) => isTestFile(file) || GUARD_RE.test(file));
+  if (risky && !hasMutationResult) {
     errors.push(
-      'mutate.py の結果（KILLED の行）を本文に載せる。対象外なら「変異テスト: 対象外（理由）」か「高リスク追加要件: 対象外（理由）」',
+      '高リスク箇所を変えたので、mutate.py の結果（KILLED の行）を本文に載せる。対象外なら「高リスク追加要件: 対象外（理由）」',
     );
   }
-  if (risky && !/反証テスト/.test(written)) {
+  if (guards && !optedOut('変異テスト') && !hasMutationResult) {
+    errors.push(
+      'テストや CI のガードを変えたので、mutate.py の結果（KILLED の行）を本文に載せる。対象外なら「変異テスト: 対象外（理由）」',
+    );
+  }
+  if (risky && !/反証テスト/.test(stated)) {
     errors.push('反証テストを誰が書いたかを本文に書く（testing-policy 7節）');
   }
   if (touches(seed) && !highRiskOptOut && !/verify-seed-rerun/.test(written)) {
@@ -94,6 +119,7 @@ export function checkPr({ base, head, body, changedFiles, policy, isBot = false 
 
 function main() {
   const { BASE_REF, HEAD_REF, PR_BODY, CHANGED_FILES, PR_AUTHOR_TYPE } = process.env;
+  const { HEAD_REPO, GITHUB_REPOSITORY } = process.env;
   if (!BASE_REF || !HEAD_REF || CHANGED_FILES === undefined) {
     throw new Error('BASE_REF・HEAD_REF・CHANGED_FILES を指定する');
   }
@@ -104,6 +130,8 @@ function main() {
     changedFiles: CHANGED_FILES.split('\n').filter(Boolean),
     policy: readFileSync('docs/guides/testing-policy.md', 'utf8'),
     isBot: PR_AUTHOR_TYPE === 'Bot',
+    // 分からないときは fork とみなす（main 向けを昇格として通さない）
+    fromFork: !HEAD_REPO || HEAD_REPO !== GITHUB_REPOSITORY,
   });
   for (const warning of warnings) console.log(`::warning::${warning}`);
   for (const error of errors) console.error(`::error::${error}`);

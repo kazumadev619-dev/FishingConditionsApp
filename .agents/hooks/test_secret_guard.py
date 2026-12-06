@@ -306,6 +306,55 @@ class CurlSessionCookieTest(unittest.TestCase):
                 self.assertIsNone(secret_guard.check_bash(command))
 
 
+class CurlSessionCookieEdgeTest(unittest.TestCase):
+    def assert_blocked(self, commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsNotNone(secret_guard.check_bash(command))
+
+    def assert_allowed(self, commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+    def test_discarding_stdout_does_not_hide_stderr_or_files(self):
+        self.assert_blocked([
+            "curl -v -b jar.txt http://localhost:3000/ >/dev/null",
+            "curl --verbose -b jar.txt http://localhost:3000/ > /dev/null",
+            "curl -b jar.txt -c jar2.txt http://localhost:3000/ >/dev/null",
+            "curl -b jar.txt -D h.txt http://localhost:3000/ >/dev/null",
+            "curl -b jar.txt --trace t.txt http://localhost:3000/ >/dev/null",
+            "curl -b jar.txt --trace-ascii - http://localhost:3000/ >/dev/null",
+        ])
+
+    def test_headers_sent_to_discarded_stdout_are_not_exposed(self):
+        self.assert_allowed([
+            "curl -i -b jar.txt http://localhost:3000/ >/dev/null",
+            "curl -I -b jar.txt http://localhost:3000/ >/dev/null",
+            "curl -b jar.txt -w '%{header_json}' http://localhost:3000/ >/dev/null",
+        ])
+
+    def test_values_and_operands_are_not_options(self):
+        self.assert_allowed([
+            "curl -b jar.txt -d -v http://localhost:3000/",
+            "curl -b jar.txt --data-urlencode -v http://localhost:3000/",
+            "curl -b jar.txt --json -i http://localhost:3000/",
+            "curl -b jar.txt --form -c http://localhost:3000/",
+            "curl -b jar.txt -- -v",
+            "curl -b jar.txt -d '-w%{header_json}' http://localhost:3000/",
+        ])
+
+    def test_attached_write_out_and_cookie_header(self):
+        self.assert_blocked([
+            "curl -b jar.txt -sw'%header{set-cookie}' http://localhost:3000/",
+            "curl -v -H 'Cookie: a=b' http://localhost:3000/",
+            "curl -i --header 'cookie: a=b' http://localhost:3000/",
+            "curl -i --header='Cookie: a=b' http://localhost:3000/",
+            "curl -i -H'Cookie: a=b' http://localhost:3000/",
+        ])
+        self.assert_allowed(["curl -i -H 'Accept: text/html' http://localhost:3000/"])
+
+
 class GlobTest(unittest.TestCase):
     """シェルのグロブは cwd で実際に展開して判断する。"""
 

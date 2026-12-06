@@ -712,10 +712,36 @@ def rule_gh(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
 
 
 CURL_VALUE_LETTERS = set("bcdDeEFhHmoPQrtTuUwxXyYzCAK")
-CURL_VALUE_LONG = {"--data", "--data-raw", "--data-binary", "--header", "--output", "--write-out", "--request", "--user-agent"}
-
-
+CURL_VALUE_LONG = {
+    "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "--form", "--form-string",
+    "--header", "--output", "--write-out", "--request", "--user-agent", "--user", "--referer", "--cookie",
+    "--cookie-jar", "--dump-header", "--trace", "--trace-ascii", "--url", "--max-time", "--connect-timeout",
+    "--retry", "--proxy", "--upload-file", "--config", "--range",
+}
+CURL_TO_STDERR_OR_FILE = {"-v", "--verbose", "-c", "--cookie-jar", "-D", "--dump-header", "--trace", "--trace-ascii"}
+CURL_TO_STDOUT = {"-i", "--include", "-I", "--head"}
 CURL_WRITES_HEADERS = re.compile(r"%header\{|%\{header_json\}")
+
+
+def curl_options(args: List[str]) -> List[Tuple[str, str]]:
+    """(オプション名, 値) の並び。値を取るオプションの値と `--` の後ろは、オプションとして数えない。"""
+    options: List[Tuple[str, str]] = []
+    rest = iter(args)
+    for a in rest:
+        if a == "--":
+            break
+        if a.startswith("--"):
+            name, equals, value = a.partition("=")
+            if not equals and name in CURL_VALUE_LONG:
+                value = next(rest, "")
+            options.append((name, value))
+        elif a.startswith("-"):
+            for i, ch in enumerate(a[1:], start=1):
+                if ch in CURL_VALUE_LETTERS:
+                    options.append((f"-{ch}", a[i + 1 :] or next(rest, "")))
+                    break
+                options.append((f"-{ch}", ""))
+    return options
 
 
 def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
@@ -726,30 +752,17 @@ def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
             continue
         with_cookie = False
         exposing: Optional[str] = None
-        skip = False
-        rest = args[k + 1 :]
-        for index, a in enumerate(rest):
-            # `-w` / `--write-out` の書式に応答ヘッダを出す指定がある
-            if CURL_WRITES_HEADERS.search(a):
-                previous = rest[index - 1] if index else ""
-                if a.startswith(("-w", "--write-out=")) or previous == "--write-out" or re.match(r"^-[A-Za-z]*w$", previous):
-                    exposing = "-w（応答ヘッダ）"
-            if skip:
-                skip = False
-            elif a.startswith("--"):
-                name = a.split("=", 1)[0]
-                with_cookie = with_cookie or name == "--cookie"
-                if name in ("--include", "--head", "--verbose", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii"):
+        for name, value in curl_options(args[k + 1 :]):
+            if name in ("-b", "--cookie") or (name in ("-H", "--header") and value.lower().startswith("cookie:")):
+                with_cookie = True
+            if name in CURL_TO_STDERR_OR_FILE:
+                exposing = name
+            # 標準出力に出るものは、捨てていれば残らない
+            elif not cmd.stdout_discarded:
+                if name in CURL_TO_STDOUT:
                     exposing = name
-                skip = "=" not in a and name in CURL_VALUE_LONG | {"--cookie", "--cookie-jar", "--dump-header"}
-            elif a.startswith("-"):
-                for i, ch in enumerate(a[1:], start=1):
-                    with_cookie = with_cookie or ch == "b"
-                    if ch in "iIvDc":
-                        exposing = f"-{ch}"
-                    if ch in CURL_VALUE_LETTERS:
-                        skip = i == len(a) - 1
-                        break
+                elif name in ("-w", "--write-out") and CURL_WRITES_HEADERS.search(value):
+                    exposing = f"{name}（応答ヘッダ）"
         if with_cookie and exposing:
             return f"Cookie を付けた `curl {exposing}` はセッショントークンを出力や jar に残す"
     return None
@@ -773,7 +786,12 @@ def check_bash(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Opti
         positions, main = command_positions(cmd.args)
         if cmd.stdout_discarded:
             # 出力を捨てていても sops は TTY の問題で止める。入れ子のシェルの中も調べる
-            reason = rule_sops(cmd, positions) or rule_nested_shell(cmd, positions, cwd, _depth)
+            # curl は標準エラーやファイルにも出すので、捨てていても調べる
+            reason = (
+                rule_sops(cmd, positions)
+                or rule_nested_shell(cmd, positions, cwd, _depth)
+                or rule_curl(cmd, positions)
+            )
             if reason:
                 return reason
             continue

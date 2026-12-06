@@ -29,10 +29,11 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 ### フェーズ 1: 索引・リンクの点検
 
-リンク切れ、索引漏れ、「対応する実装」のパスの実在は CI が確かめる（`scripts/check-doc-links.mjs`、`scripts/agent-docs.test.ts`）。残りを見る。
+リンク切れ、`docs/` の guides・reference・perf の索引漏れ、「対応する実装」のパスの実在は CI が確かめる（`scripts/check-doc-links.mjs`、`scripts/agent-docs.test.ts`）。残りを見る。
 
 1. `docs/reference/` の各文書の冒頭の「最終確認」が古くないか
 2. `run-app-locally` が前提にしているコマンド名（`package.json`）や認証の手順が現行と一致するか
+3. `docs/adr/` のファイルが `docs/README.md` から辿れるか（`adr/` のディレクトリへのリンクがあるので、CI は 1 件ずつは見ない）
 
 ### フェーズ 2: ソースとの突き合わせ
 

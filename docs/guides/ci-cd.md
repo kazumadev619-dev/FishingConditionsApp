@@ -20,19 +20,23 @@ PR作成/push → GitHub Actions CI起動
   │
   ├─ Build Verification（Quality Check 通過後）
   │   ├─ Prisma Client生成
+  │   ├─ 生成した Prisma Client がコミット済みかの確認
   │   └─ Next.js Production Build
   │
   ├─ Kubernetes Manifests（Quality Check とは独立に並列実行）
   │   ├─ kustomize build
   │   ├─ kubeconform -strict（k8s 1.34 スキーマ）
   │   ├─ Secret が描画されていないことの確認
-  │   └─ secret.enc.yaml が暗号化されていることの確認
+  │   ├─ secret.enc.yaml が暗号化されていることの確認
+  │   └─ ベースとのレンダリング差分をジョブサマリに出す（PR のみ）
   │
   ├─ Docker Images（migrator と runner のイメージをビルド。Quality Check とは独立に並列実行）
   │
   ├─ E2E Environment（PostgreSQL・Redis の service container + 上流スタブでスモークと Playwright E2E を実行）
   │
-  └─ CI Summary（上の5ジョブを集約。ブランチ保護の必須チェック。E2E Environment は main 向け PR のみ合否に含める）
+  ├─ Repository Rules（Python の単体テスト、リンク、triage ラベル、commitlint、PR の検査）
+  │
+  └─ CI Summary（上の6ジョブを集約。ブランチ保護の必須チェック。E2E Environment は main 向け PR のみ合否に含める）
 ```
 
 ## 🚀 実装済みCI
@@ -46,7 +50,7 @@ PR作成/push → GitHub Actions CI起動
 **実行環境:**
 - OS: `ubuntu-26.04`（`ubuntu-latest` にはしない。Docker Images ジョブは `ubuntu-26.04-arm`）
 - Node.js: `26.x`
-- タイムアウト: Quality Check 10分 / Build 15分 / Manifests 5分 / Docker Images 30分
+- タイムアウト: Quality Check 10分 / Build 15分 / Manifests 5分 / Docker Images 30分 / E2E Environment 15分 / Repository Rules 10分
 
 #### ジョブ1: Code Quality Check
 
@@ -131,7 +135,7 @@ Postgres・Redis を service container で用意し、`npm run e2e:up` で E2E �
 
 #### Repository Rules
 
-Python の単体テスト（hook・mutate.py・deps.py）、Markdown のリンク切れ、triage ラベルの実在を確かめる。PR では加えて、コミットメッセージとタイトルの commitlint（main 向けを除く）と、`scripts/check-pr.mjs`（main 向けは head が `develop` だけ、issue の閉じ方、テストや高リスク箇所を変えたときの本文の掲載）を流す。PR 本文だけを直しても走り直さないので、空のコミットを push するか PR を開き直す。
+Python の単体テスト（hook・mutate.py・deps.py）、Markdown のリンク切れ、triage ラベルの実在を確かめる。PR では加えて、コミットメッセージとタイトルの commitlint（同じリポジトリの `develop` から `main` への昇格 PR を除く）と、`scripts/check-pr.mjs`（main 向けは同じリポジトリの `develop` からだけ、issue の閉じ方、テストや高リスク箇所を変えたときの本文の掲載）を流す。PR 本文だけを直しても走り直さないので、空のコミットを push するか PR を開き直す。
 
 Build Verification は `src/generated` が生成し直されていることを、Kubernetes Manifests はベースとのレンダリング差分をジョブサマリに出すことも行う。
 

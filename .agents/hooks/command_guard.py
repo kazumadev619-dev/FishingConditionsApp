@@ -23,9 +23,14 @@ import secret_guard
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
 GH_VALUE_FLAGS = {"-R", "--repo"}
 GH_API_BODY_LONG = {"--field", "--raw-field", "--input"}
+# 引数を文字列として扱うだけのコマンド。後ろの `run` や `--` を「別のコマンドの始まり」とみなさない
+TEXT_COMMANDS = {"echo", "printf", "grep", "egrep", "fgrep", "rg"}
 GH_WRITES = {
     "pr": {"comment", "review", "create", "edit", "merge", "close", "reopen", "ready"},
     "issue": {"comment", "create", "edit", "close", "reopen", "delete"},
+    "release": {"create", "delete", "delete-asset", "edit", "upload"},
+    "workflow": {"run", "enable", "disable"},
+    "run": {"rerun", "cancel", "delete"},
 }
 
 
@@ -41,21 +46,30 @@ def in_main_worktree(cwd: Optional[str]) -> bool:
 
 
 def gh_api_writes(rest: List[str]) -> bool:
-    """GET 以外のメソッドか、本文を送るフラグがあれば書き込みとみなす。"""
+    """明示したメソッドが GET 以外なら書き込み。指定が無ければ、本文を送るフラグがあると POST になる。"""
+    method = None
+    sends_body = False
     for i, a in enumerate(rest):
         name, _, value = a.partition("=")
         if name in GH_API_BODY_LONG or a.startswith(("-f", "-F")):
-            return True
-        method = None
-        if a in ("-X", "--method"):
+            sends_body = True
+        elif a in ("-X", "--method"):
             method = rest[i + 1] if i + 1 < len(rest) else ""
         elif name == "--method":
             method = value
         elif a.startswith("-X"):
             method = a[2:].lstrip("=")
-        if method is not None and method.upper() != "GET":
-            return True
-    return False
+    return sends_body if method is None else method.upper() != "GET"
+
+
+def runs_mutation(name: str, rest: List[str]) -> bool:
+    """mutate.py の run を実行するか。ファイルとして読むだけ・--help・extract-step は含めない。"""
+    args = [name, *rest]
+    if secret_guard.INTERPRETER.match(name):
+        args = args[1:]
+        while args and args[0].startswith("-"):
+            args = args[1:]
+    return bool(args) and secret_guard.program(args[0]) == "mutate.py" and args[1:2] == ["run"]
 
 
 def verifier_reason(name: str, rest: List[str], cwd: Optional[str]) -> Optional[str]:
@@ -71,19 +85,20 @@ def verifier_reason(name: str, rest: List[str], cwd: Optional[str]) -> Optional[
     if name == "kubectl":
         return "pr-verifier は本番クラスタに kubectl を向けない"
     changes_files = (
-        (name == "git" and words[:1] in (["checkout"], ["switch"]))
-        or (name == "npm" and words[:1] == ["ci"])
-        or any(secret_guard.program(a) == "mutate.py" for a in [name, *rest])
+        (name == "git" and words[:1] in (["checkout"], ["switch"], ["reset"], ["restore"], ["clean"]))
+        or (name == "npm" and words[:1] in (["ci"], ["install"], ["i"]))
+        or (name == "gh" and secret_guard.non_flag_words(rest, GH_VALUE_FLAGS)[:2] == ["pr", "checkout"])
+        or runs_mutation(name, rest)
     )
     if changes_files and in_main_worktree(cwd):
-        return "本体の作業ツリーでは読むだけのレビューにする（checkout・npm ci・変異の注入をしない）"
+        return "本体の作業ツリーでは読むだけのレビューにする（checkout・reset・npm install・変異の注入をしない）"
     return None
 
 
 def check(command: str, agent_type: Optional[str] = None, cwd: Optional[str] = None, depth: int = 0) -> Optional[str]:
     """止める理由を返す。止めないなら None。"""
     if depth > secret_guard.MAX_DEPTH:
-        return None
+        return "コマンド置換やシェルの入れ子が深すぎて判定しきれない"
     main_part, heredoc_substitutions = secret_guard.strip_heredocs(command)
     outer, substitutions = secret_guard.extract_substitutions(main_part)
     for inner in heredoc_substitutions + substitutions:
@@ -91,11 +106,14 @@ def check(command: str, agent_type: Optional[str] = None, cwd: Optional[str] = N
         if reason:
             return reason
     for cmd in secret_guard.split_commands(secret_guard.tokenize(outer)):
-        positions, _ = secret_guard.command_positions(cmd.args)
+        positions, program_at = secret_guard.command_positions(cmd.args)
+        if program_at is not None and secret_guard.program(cmd.args[program_at]) in TEXT_COMMANDS:
+            positions = {program_at}
         for k in sorted(positions):
             name = secret_guard.program(cmd.args[k])
             rest = cmd.args[k + 1 :]
-            if name == "ocr" and rest[:1] == ["review"]:
+            # フラグやその値が先に来ても、サブコマンドは review か delegate のうち先に現れた方
+            if name == "ocr" and next((a for a in rest if a in ("review", "delegate")), None) == "review":
                 return "`ocr review` は使わない。`ocr delegate preview` / `ocr delegate rule` を使う"
             if name in secret_guard.SHELLS:
                 # `-lc` や `-ec` のような結合したフラグも見る（secret_guard の rule_nested_shell と同じ）
