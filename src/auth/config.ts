@@ -11,8 +11,10 @@ export const baseAuthConfig = {
   // JWTセッション戦略（Edge Runtime対応）
   session: {
     strategy: 'jwt',
-    maxAge: 7 * 24 * 60 * 60, // 7日間
-    updateAge: 24 * 60 * 60, // 24時間ごとにトークンを更新
+    // ログインから7日。使っても延びない（#553）。Auth.js は JWT でも読むたびにトークンを
+    // 署名し直して期限を延ばすが、その再発行は proxy.ts と /api/auth/session の応答から除く。
+    // updateAge は JWT では使われないので置かない
+    maxAge: 7 * 24 * 60 * 60,
   },
   pages: {
     signIn: '/login',

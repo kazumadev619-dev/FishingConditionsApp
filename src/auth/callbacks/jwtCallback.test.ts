@@ -170,3 +170,16 @@ it.each([
 
   expect(logger.error).not.toHaveBeenCalled();
 });
+
+// 守る状態（#553 で再発行をやめたあと）: 引き直した id は Cookie に保存されないので、古いトークンは
+// 次の要求でも、同じトークンのまま渡される。そのたびに、メールで DB の id に引き直す（#375、#482）。
+// 引き直しが一度きりだと思い込んで省くと、id が空のまま、お気に入りが 401 になる状態が戻る。
+it('保存されない古いトークンは、要求のたびに、同じ id に引き直す', async () => {
+  const stale = { email: 'owner@example.com', id: '' } as JWT;
+
+  const first = await jwtCallback({ token: { ...stale } });
+  const second = await jwtCallback({ token: { ...stale } });
+
+  expect(first.id).toBe(DB_ID);
+  expect(second.id).toBe(DB_ID);
+});

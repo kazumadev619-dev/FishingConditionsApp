@@ -34,6 +34,5 @@
 
 ## 参照
 
-- 文書の索引: `docs/README.md`
 - issue と PR の扱い: `docs/agents/issue-tracker.md`。triage ラベル: `docs/agents/triage-labels.md`（AI factory の `agent:*` とは混ぜない）
 - ドメイン文書の読み方: `docs/agents/domain.md`

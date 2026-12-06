@@ -2,7 +2,7 @@
 
 > - **状態**: 仕様（正）
 > - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`formatters.level`・`serializers`・`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
-> - **最終確認**: 2026-12-06（#547 で、例外の中のメールアドレスを伏せる扱いを足した）。2026-12-05（#482 で、本文の検証で弾いた天気・潮汐の応答も成功として数えることを足した）。2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
+> - **最終確認**: 2026-12-06（#547 で、例外の中のメールアドレスを伏せる扱いを足した。#551 で、HTTP 200 で本文の JSON が壊れた応答をエラーとして数えるようにした）。2026-12-05（#482 で、本文の検証で弾いた天気・潮汐の応答も成功として数えることを足した）。2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
 
 アプリが何を、どこで、どんな名前で計測しているかを書く。監視の構成（Grafana Cloud と Alloy）を選んだ理由は [ADR-005](../adr/005-monitoring-platform.md) にある。ダッシュボードとアラートはここに書いた名前を使うので、名前やラベルを変える PR は、この文書と fishing-infra のダッシュボードも直す。
 
@@ -73,7 +73,7 @@ Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,co
 - 次のものは成功として数える。HTTP は成功していて、`ApiClient.request` のあとで失敗になるため
   - Google Geocoding が HTTP 200 の本文で返す異常の status（`OVER_QUERY_LIMIT` など）。`src/lib/googleMapsClient.ts` が `ApiError`（`RATE_LIMITED`・`CLIENT_ERROR` など）を投げるが、メトリクスには出ない
   - OpenWeather の風速・気圧、tide736 の応答の形と `status` の検証で弾いたとき（本文の検証は `ApiClient.request` のあと）
-  - HTTP 200 で本文の JSON が壊れていたとき
+- HTTP 200 で本文の JSON が壊れていたときは、成功ではなく `error.type: SERVER_ERROR` で 1 回数える（#551）。本文の読み取り中の切断は `NETWORK_ERROR`
 - API キーが未設定で呼ばなかったときは記録しない
 
 ### キャッシュのヒット／ミス

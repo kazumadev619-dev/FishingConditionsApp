@@ -8,10 +8,20 @@ const script = resolve(import.meta.dirname, 'promotion-issues.sh');
 const dir = mkdtempSync(join(tmpdir(), 'promotion-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+// git の hook 内では GIT_DIR・GIT_INDEX_FILE などが入る。引き継ぐと一時フォルダの操作が本物のリポジトリに効く
+const cleanEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
+  return env;
+};
+
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
     cwd: dir,
     encoding: 'utf8',
+    env: cleanEnv(),
   });
 const commit = (subject: string) => git('commit', '-q', '--allow-empty', '-m', subject);
 
@@ -36,7 +46,7 @@ describe('昇格に含まれる issue の列挙', () => {
     const out = execFileSync('bash', [script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}` },
     });
 
     expect(out.trim().split('\n')).toEqual([
