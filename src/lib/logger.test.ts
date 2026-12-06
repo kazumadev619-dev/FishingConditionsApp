@@ -135,6 +135,19 @@ describe('logger の例外出力のメールアドレス（#547）', () => {
     expect(out.error).toEqual({ detail: masked, self: '[Circular]' });
   });
 
+  // 期待値の出どころ: observability.md の「入れ子まで対象」と、PR 本文の「循環参照は [Circular] にする」。
+  // 同じオブジェクトを兄弟に2回持つだけでは循環ではないので、どちらも中身を残して伏せる
+  it.each([
+    ['オブジェクトの値', (shared: object) => ({ first: shared, second: shared })],
+    ['配列の要素', (shared: object) => [shared, shared]],
+  ])('循環でない共有参照（%s）は、2回目も [Circular] にせず伏せる', (_case, build) => {
+    const out = captureLine((l) => l.error({ error: build({ detail: email }) }, 'failed'));
+
+    expect(JSON.stringify(out.error)).not.toContain('[Circular]');
+    expect(JSON.stringify(out.error)).not.toContain(email);
+    expect(JSON.stringify(out.error).split(masked)).toHaveLength(3);
+  });
+
   // 守る状態: 調査に使うスタックトレースの「パッケージ名@版」や、日付などの値を壊さない
   it('メールアドレスでない値は変えない', () => {
     const error = {
