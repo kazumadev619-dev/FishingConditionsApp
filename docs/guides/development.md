@@ -282,6 +282,7 @@ npm run prisma:studio
 redis-cli ping
 
 # キャッシュクリア
+# 次はローカルの Redis の全キーを消す。消してよいことを確かめてから実行する
 redis-cli flushall
 ```
 
