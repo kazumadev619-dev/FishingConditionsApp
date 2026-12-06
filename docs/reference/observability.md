@@ -95,6 +95,8 @@ Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,co
 
 `err`・`error` キーに渡した値と、メッセージ（`msg`）の中のメールアドレスは、`al***@example.com` の形（`maskEmail`）に伏せて出す（`src/lib/logger.ts` の `serializers`、#547）。例外の `message`・`stack`・`cause`・追加の項目（Prisma の `meta` など）と、Error でない値（Resend のエラー応答など）の入れ子まで対象にする。呼び出し側が `email` を伏せても、例外の文言に生のアドレスが入ることがあるため。例外は `err` か `error` キーで渡す。
 
+引用符で囲んだローカル部（`"alice secret"@example.com`）も伏せる（引用符の中に `@` や改行があるものは対象外）。getter や `toJSON` が例外を投げて直列化できない値は、元の値を出さずに `[Unserializable]` にする（その値だけで、ほかの項目は残る）。ログの出力で例外を出さないため。循環参照は `[Circular]` にする。
+
 対象外は次のとおり。
 
 - ほかのキー（`message`、`email`、`clientError` など）の値と、オブジェクトのキー名。`email` は呼び出し側で `maskEmail` を通す

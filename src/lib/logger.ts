@@ -7,29 +7,41 @@ const logLevel = process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug');
 // 最後のラベルを英字にして、スタックトレースの「パッケージ名@1.2.3」を拾わない。
 // 先頭の否定後読みは、長い文字列で照合が文字数の2乗にならないように、語の先頭からだけ試すためのもの
 const EMAIL_PATTERN =
-  /(?<![A-Za-z0-9._%+'-])[A-Za-z0-9._%+'-]+@(?:[A-Za-z0-9-]+\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,})/g;
+  /(?:(?<![A-Za-z0-9._%+'-])[A-Za-z0-9._%+'-]+|"[^"@\r\n]+")@(?:[A-Za-z0-9-]+\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,})/g;
 
 const maskEmailsInText = (text: string) =>
   text.includes('@') ? text.replace(EMAIL_PATTERN, (email) => maskEmail(email)) : text;
 
-// 元のオブジェクトは呼び出し元がこの後も使うので、書き換えずに写しを返す
+// 伏せられない値（getter や toJSON が例外を投げる）の代わりに出す。元の値は出さない
+const UNSERIALIZABLE = '[Unserializable]';
+
+// 元のオブジェクトは呼び出し元がこの後も使うので、書き換えずに写しを返す。
+// ログの出力で例外を出さない（素の pino は出さないので、退行にしない）。
+// ancestors には toJSON を呼ぶ前に入れる。toJSON が this や this を含む値を返しても、循環として止める
 function maskEmailsDeep(value: unknown, ancestors = new Set<object>()): unknown {
   if (typeof value === 'string') return maskEmailsInText(value);
   if (typeof value !== 'object' || value === null) return value;
-  if ('toJSON' in value && typeof value.toJSON === 'function') {
-    return maskEmailsDeep(value.toJSON(), ancestors);
-  }
   if (ancestors.has(value)) return '[Circular]';
 
   ancestors.add(value);
-  const masked = Array.isArray(value)
-    ? value.map((item) => maskEmailsDeep(item, ancestors))
-    : // 例外を直列化した結果は、type や message をプロトタイプではなく自身の列挙できる項目に持つ
-      Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [key, maskEmailsDeep(item, ancestors)]),
-      );
-  ancestors.delete(value);
-  return masked;
+  try {
+    if ('toJSON' in value && typeof value.toJSON === 'function') {
+      const json: unknown = value.toJSON();
+      // this を返すときは、JSON.stringify と同じく自身の項目を出す
+      if (json !== value) return maskEmailsDeep(json, ancestors);
+    }
+    return Array.isArray(value)
+      ? value.map((item) => maskEmailsDeep(item, ancestors))
+      : // 例外を直列化した結果は、type や message をプロトタイプではなく自身の列挙できる項目に持つ
+        Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [key, maskEmailsDeep(item, ancestors)]),
+        );
+  } catch {
+    // 例外の文言にもアドレスが入りうるので、握りつぶして固定の文字列にする（ログに出さない）
+    return UNSERIALIZABLE;
+  } finally {
+    ancestors.delete(value);
+  }
 }
 
 // 呼び出し元が email を伏せても、例外の文言に生のアドレスが入ることがある（#547）。
