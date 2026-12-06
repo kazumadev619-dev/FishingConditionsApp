@@ -7,6 +7,12 @@ import { loadSpecDocs } from './check-spec-docs.mjs';
 // エージェント向けの文章に書いていた決まりのうち、機械で確かめられるもの。
 const root = resolve(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
+const listMarkdown = (dir: string): string[] =>
+  readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return listMarkdown(path);
+    return entry.name.endsWith('.md') ? [path] : [];
+  });
 
 describe('複数エージェントの共有構成（ADR-013）', () => {
   it.each([
@@ -28,6 +34,15 @@ describe('複数エージェントの共有構成（ADR-013）', () => {
 });
 
 describe('索引と仕様文書の対応する実装', () => {
+  // docs/README.md は人向けの地図。エージェントには読ませず、判断の入口は AGENTS.md と skill に置く
+  it('エージェントの指示（AGENTS.md・skill・agent）は docs/README.md を参照しない', () => {
+    const files = [
+      'AGENTS.md',
+      ...['.agents/skills', '.agents/agents'].flatMap((dir) => listMarkdown(dir)),
+    ];
+    expect(files.filter((path) => read(path).includes('docs/README.md'))).toEqual([]);
+  });
+
   it('guides・reference・perf の文書は docs/README.md から辿れる', () => {
     const index = read('docs/README.md');
     const missing = ['guides', 'reference', 'perf'].flatMap((dir) =>

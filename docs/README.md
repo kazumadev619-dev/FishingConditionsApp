@@ -2,6 +2,21 @@
 
 Fishing Conditions App のドキュメント一覧。目的から探せるように分類している。
 
+## 地図（人向け）
+
+何がどこにあるか。
+
+- 仕様の正: API の形は [openapi/fishing-api.yaml](../openapi/fishing-api.yaml)、振る舞いは `src/` の隣にあるテスト（`*.test.ts`）、データの形は [src/types/](../src/types/) と [prisma/migrations/](../prisma/migrations/)
+- 決めた理由: [adr/](./adr/)（なぜ A ではなく B を選んだか。経緯は [ADR-010](./adr/010-spec-source-of-truth.md)）
+- 実装の説明: [reference/](./reference/)（アーキテクチャ、認証、スコア算出式、エラーの扱い）
+- 手順: [guides/](./guides/)（開発環境、Docker、CI、E2E。k8s は [../k8s/README.md](../k8s/README.md)）
+- 測定の記録: [perf/](./perf/)（日付つき。後から書き換えない）
+- 進捗と予定: [roadmap.md](./roadmap.md)
+
+文書と実装が食い違ったときは、上の「仕様の正」を読む。ここに書いたパスは、CI のリンク検査（`scripts/check-doc-links.mjs`）が実在を確かめる。
+
+以降は、目的から文書を探す索引。
+
 ## 目的から探す
 
 | 知りたいこと | 読むもの |

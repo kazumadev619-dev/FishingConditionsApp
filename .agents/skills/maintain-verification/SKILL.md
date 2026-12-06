@@ -20,7 +20,7 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 - **`docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの（一覧は [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)）**:
   - 調べ方: `grep -l '状態\*\*: 仕様（正）' docs/reference/*.md`
-- **索引と検証ガイド**: `docs/README.md`、`docs/guides/e2e-env.md`、`docs/guides/chrome-visual-check.md` などの検証ガイド
+- **検証ガイド**: `docs/guides/e2e-env.md`、`docs/guides/chrome-visual-check.md` などの検証ガイド
 - **検証スキルとハーネス**:
   - `.agents/skills/run-app-locally/SKILL.md`・`session-cookie.mjs`
   - `scripts/e2e/`（`up.sh` / `smoke.sh` / `down.sh` / `session-cookie.mjs`）
@@ -33,7 +33,6 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 1. `docs/reference/` の各文書の冒頭の「最終確認」が古くないか
 2. `run-app-locally` が前提にしているコマンド名（`package.json`）や認証の手順が現行と一致するか
-3. `docs/adr/` のファイルが `docs/README.md` から辿れるか（`adr/` のディレクトリへのリンクがあるので、CI は 1 件ずつは見ない）
 
 ### フェーズ 2: ソースとの突き合わせ
 
