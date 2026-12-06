@@ -271,6 +271,19 @@ describe('鍵や接続先の値が不正でも、Go を呼ばず 502 にする�
     ['FISHING_API_BASE_URL', '/relative-marker'],
     ['FISHING_API_BASE_URL', 'ftp://ftp-marker.test'],
     ['FISHING_API_BASE_URL', 'http://user:password-marker@fishing-api.test'],
+    ['FISHING_API_BASE_URL', 'http://user-marker@fishing-api.test'],
+    ['FISHING_API_BASE_URL', 'http://:password-marker@fishing-api.test'],
+    // 以下は URL としては解釈できるが、パスを後ろにつなぐと壊れる
+    ['FISHING_API_BASE_URL', 'http://space-marker.test '],
+    ['FISHING_API_BASE_URL', ' http://space-marker.test'],
+    ['FISHING_API_BASE_URL', 'http://newline-marker.test\n'],
+    ['FISHING_API_BASE_URL', 'http://fishing-api.test\nhttp://evil-marker.test'],
+    ['FISHING_API_BASE_URL', 'http://tab-marker.test\t'],
+    ['FISHING_API_BASE_URL', 'http://control-marker.test\u0001'],
+    ['FISHING_API_BASE_URL', 'http://fishing-api.test?token=query-marker'],
+    ['FISHING_API_BASE_URL', 'http://empty-query-marker.test?'],
+    ['FISHING_API_BASE_URL', 'http://fishing-api.test#fragment-marker'],
+    ['FISHING_API_BASE_URL', 'http://empty-fragment-marker.test#'],
   ])('%s = %j', async (name, value) => {
     vi.stubEnv(name, value);
 
@@ -327,6 +340,20 @@ export const routeShape = (limit: typeof withUserRateLimit) =>
       go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
     ),
   );
+
+describe('期限のタイマーは残さない（#536）', () => {
+  it.each([
+    ['成功', () => goResponds(200, '{}')],
+    ['接続の失敗', () => fetchMock.mockRejectedValue(new TypeError('fetch failed'))],
+  ])('%s のあと', async (_name, arrange) => {
+    vi.useFakeTimers();
+    arrange();
+
+    await relayWeather();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe('応答とログに秘密を出さない', () => {
   it('Go の 401 でも、鍵・トークン・Go の本文は応答とログに入らない', async () => {

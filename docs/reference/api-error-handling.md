@@ -366,7 +366,7 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 | それ以外（401・403・404・3xx など） | 502（`code` は `SERVER_ERROR`） | `error`（`goStatus` に Go のステータス） |
 | 繋がらない、本文の途中で切れる | 502（`NETWORK_ERROR`） | `error`（原因のコードがあれば `causeCode`） |
 | 期限切れ | 504（`TIMEOUT`） | `error` |
-| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、認証情報を含まない http(s) の URL でない | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
+| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
 
 401 は OpenAPI にあるが、内部トークンの誤りなので、画面には返さない。Next が作る応答の文言は、`getErrorMessage` の固定文言（`src/lib/apiErrorUtils.ts`）で、Go の本文は入れない。自動で Next の実装には戻さない。
 

@@ -7,9 +7,11 @@ import createClient, { type ClientOptions } from 'openapi-fetch';
 import type { paths } from './fishing-api.gen';
 import { FishingApiConfigError } from './types';
 
-// 認証情報の入った URL は new Request() が受け付けず、例外の文言に URL が載る
+// openapi-fetch は値を加工せず、後ろにパスをつなぐ。URL.canParse が許す空白や改行、
+// クエリ、フラグメントがあると壊れた URL になる。認証情報の入った URL は new Request() が
+// 受け付けず、例外の文言に URL が載る
 function isUsableBaseUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
+  if (/[\s\p{Cc}?#]/u.test(value) || !URL.canParse(value)) return false;
   const { protocol, username, password } = new URL(value);
   return (protocol === 'http:' || protocol === 'https:') && !username && !password;
 }
