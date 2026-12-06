@@ -22,13 +22,32 @@ export function specUrl(lock) {
   return `https://raw.githubusercontent.com/kazumadev619-dev/Fishing-api/${sha}/api/openapi.yaml`;
 }
 
+/**
+ * 接続の失敗、タイムアウト、5xx は一時的なことがあるので、3 回まで試す。4xx はやり直さない。
+ * @param {string} url
+ * @param {number} [delayMs] 1 回目の失敗のあとに待つ時間。回を追って延ばす
+ * @returns {Promise<string>}
+ */
+export async function fetchSpec(url, delayMs = 1000) {
+  for (let attempt = 1; ; attempt++) {
+    let permanent = false;
+    try {
+      const response = await globalThis.fetch(url, {
+        signal: globalThis.AbortSignal.timeout(30_000),
+      });
+      if (response.ok) return await response.text();
+      permanent = response.status < 500;
+      throw new Error(`仕様を取得できない（HTTP ${response.status}）: ${url}`);
+    } catch (error) {
+      if (permanent || attempt === 3) throw error;
+      await new Promise((resolve) => globalThis.setTimeout(resolve, delayMs * attempt));
+    }
+  }
+}
+
 async function main() {
   const url = specUrl(readFileSync(LOCK, 'utf8'));
-  const response = await globalThis.fetch(url, { signal: globalThis.AbortSignal.timeout(30_000) });
-  if (!response.ok) {
-    throw new Error(`仕様を取得できない（HTTP ${response.status}）: ${url}`);
-  }
-  writeFileSync(SPEC, await response.text());
+  writeFileSync(SPEC, await fetchSpec(url));
   console.log(`openapi/fishing-api.yaml <- ${url}`);
 }
 
