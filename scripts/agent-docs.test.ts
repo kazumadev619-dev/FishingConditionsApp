@@ -91,6 +91,7 @@ describe('複数エージェントの共有構成（ADR-013）', () => {
       .replace(/^---[\s\S]*?\n---\n/, '')
       .trim();
     expect(body.split('\n')).toHaveLength(1);
+    expect(body).toContain('.agents/agents/pr-verifier.md');
   });
 });
 
