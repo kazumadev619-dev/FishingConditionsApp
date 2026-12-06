@@ -1,0 +1,270 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '@/lib/logger';
+import { relayToFishingApi } from './fishingApiRelay';
+
+// 期待値の出どころ: issue #536、Fishing-api の ADR 0009「中継の失敗と戻し方」、
+// docs/reference/fishing-api-relay.md。差し替えるのは外へ出る fetch とログだけ。
+
+vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+
+const USER_ID = '0b8f3c1e-5a2d-4f7b-9c10-2d6e8a4b7f01';
+const SECRET = 'test-only-internal-token-secret-0123456789';
+
+const SERVER_ERROR_MESSAGE = 'サーバーで問題が発生しました。サポートに連絡してください。';
+
+const fetchMock = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.stubEnv('INTERNAL_TOKEN_SECRET', SECRET);
+  vi.stubEnv('FISHING_API_BASE_URL', 'http://fishing-api.test');
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+const relayWeather = (userId = USER_ID) =>
+  relayToFishingApi({ userId, endpoint: '/api/weather' }, (go) =>
+    go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
+  );
+
+const sentRequest = () => {
+  const [input, init] = fetchMock.mock.calls[0] ?? [];
+  return new Request(input as Request, init);
+};
+
+const goResponds = (status: number, body: string, headers: Record<string, string> = {}) =>
+  fetchMock.mockImplementation(
+    async () =>
+      new Response(body, {
+        status,
+        headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+      }),
+  );
+
+const loggedText = () => JSON.stringify(vi.mocked(logger.error).mock.calls);
+
+describe('Go への要求（#536）', () => {
+  it.each([USER_ID, '7c2a9d40-1e6b-4a35-8f92-b5c0d3e1a642'])(
+    'その利用者（%s）の内部トークンを X-Internal-Token に付ける',
+    async (userId) => {
+      goResponds(200, '{}');
+
+      await relayWeather(userId);
+
+      const request = sentRequest();
+      expect(request.url).toBe('http://fishing-api.test/api/weather?lat=35&lon=139');
+      const payload = request.headers.get('x-internal-token')?.split('.')[1] ?? '';
+      expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toMatchObject({
+        sub: userId,
+      });
+      expect(request.headers.has('authorization')).toBe(false);
+    },
+  );
+
+  // 追うと、内部トークンを付けた要求が別の接続先へ出る
+  it('リダイレクトは追わない', async () => {
+    goResponds(302, '', { location: 'http://elsewhere.test/' });
+
+    const response = await relayWeather();
+
+    expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe('manual');
+    expect(response.status).toBe(502);
+  });
+});
+
+describe('OpenAPI の 200・400・500・502・503・504 はそのまま返す（#536）', () => {
+  it.each([200, 400, 500, 502, 503, 504])('%i', async (status) => {
+    // 整形し直したら分かるように、空白と順序に癖のある本文にする
+    const body = `{ "z": ${status},  "a": "本文" }`;
+    goResponds(status, body, { 'cache-control': 'private, max-age=7', 'x-go-internal': 'x' });
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe(body);
+    expect(response.headers.get('cache-control')).toBe('private, max-age=7');
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(response.headers.has('x-go-internal')).toBe(false);
+  });
+
+  it('Go が Cache-Control を付けなければ、足さない', async () => {
+    goResponds(200, '{}');
+
+    expect((await relayWeather()).headers.has('cache-control')).toBe(false);
+  });
+
+  // api-error-handling.md: 異常なエラーは error を残し、正常なエラーは残さない
+  it.each([
+    [200, 0],
+    [400, 0],
+    [500, 1],
+    [503, 1],
+  ])('%i の error ログは %i 件', async (status, count) => {
+    goResponds(status, '{}');
+
+    await relayWeather();
+
+    expect(logger.error).toHaveBeenCalledTimes(count);
+  });
+});
+
+describe('それ以外のステータスは 502 にしてログに残す（#536）', () => {
+  // 401 は OpenAPI にあるが、内部トークンの誤りなので画面に返さない
+  it.each([201, 401, 403, 404, 429, 501])('%i', async (status) => {
+    goResponds(status, '{"error":"invalid or missing internal token"}');
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: SERVER_ERROR_MESSAGE,
+      code: 'SERVER_ERROR',
+      retryable: true,
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: '/api/weather', goStatus: status }),
+      expect.any(String),
+    );
+  });
+});
+
+describe('Go に繋がらないとき（ADR 0009）', () => {
+  it('接続の失敗は 502 NETWORK_ERROR の固定文言', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: 'ネットワーク接続を確認してください。',
+      code: 'NETWORK_ERROR',
+      retryable: true,
+    });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('本文の読み取り中に切れても 502 NETWORK_ERROR', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), {
+        status: 200,
+      }),
+    );
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ code: 'NETWORK_ERROR' });
+  });
+
+  const hangUntilAborted = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    });
+
+  // Fishing-api#27: 期限は 10 秒。時間切れは 504
+  it('10 秒で打ち切り、504 TIMEOUT の固定文言', async () => {
+    vi.useFakeTimers();
+    // 期限のタイマーは呼び出しの直前に始まる。呼ばれてから時間を進める
+    const called = Promise.withResolvers<void>();
+    fetchMock.mockImplementation((input, init) => {
+      called.resolve();
+      return hangUntilAborted(new Request(input, init).signal);
+    });
+
+    let response: Response | undefined;
+    const pending = relayWeather().then((r) => {
+      response = r;
+    });
+    await called.promise;
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(response).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    expect(response?.status).toBe(504);
+    expect(await response?.json()).toEqual({
+      error: '通信がタイムアウトしました。インターネット接続を確認して、もう一度お試しください。',
+      code: 'TIMEOUT',
+      retryable: true,
+    });
+  });
+
+  it('ヘッダーのあと本文が止まっても、期限で 504', async () => {
+    vi.useFakeTimers();
+    const called = Promise.withResolvers<void>();
+    fetchMock.mockImplementation(async (input, init) => {
+      called.resolve();
+      const { signal } = new Request(input, init);
+      return new Response(
+        new ReadableStream({
+          start: (c) => signal.addEventListener('abort', () => c.error(signal.reason)),
+        }),
+        { status: 200 },
+      );
+    });
+
+    const pending = relayWeather();
+    await called.promise;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect((await pending).status).toBe(504);
+  });
+
+  // 二重の呼び出しで上流の消費を増やさない
+  it('やり直さない', async () => {
+    goResponds(503, '{}');
+
+    await relayWeather();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('設定が無いときは、Go を呼ばず 502 にしてログに残す（#536）', () => {
+  it.each(['INTERNAL_TOKEN_SECRET', 'FISHING_API_BASE_URL'])('%s が無い', async (name) => {
+    vi.stubEnv(name, undefined);
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: SERVER_ERROR_MESSAGE,
+      code: 'SERVER_ERROR',
+      retryable: false,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(loggedText()).toContain(name);
+  });
+});
+
+describe('応答とログに秘密を出さない', () => {
+  it('Go の 401 でも、鍵・トークン・Go の本文は応答とログに入らない', async () => {
+    goResponds(401, '{"error":"go-body-marker"}');
+
+    const response = await relayWeather();
+
+    const token = sentRequest().headers.get('x-internal-token') ?? '';
+    const output = `${await response.text()}${loggedText()}`;
+    expect(token).not.toBe('');
+    expect(output).not.toContain(token);
+    expect(output).not.toContain(SECRET);
+    expect(output).not.toContain('go-body-marker');
+  });
+
+  it('呼び出し元の追加の項目は、Next が作る応答に入る', async () => {
+    goResponds(404, '{}');
+
+    const response = await relayToFishingApi(
+      { userId: USER_ID, endpoint: '/api/weather', errorFields: { success: false } },
+      (go) => go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
+    );
+
+    expect(await response.json()).toMatchObject({ success: false, code: 'SERVER_ERROR' });
+  });
+});

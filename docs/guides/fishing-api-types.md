@@ -46,4 +46,4 @@ weather は、`type` が `current` の応答を `Extract` で取り出してか�
 
 ## クライアント
 
-`createFishingApiClient()`（`src/lib/api/fishingApiClient.ts`）は、環境変数 `FISHING_API_BASE_URL` を接続先にする。呼び出し側はまだ無い（Route Handler を中継に置き換えるときに足す。Fishing-api#27）。
+`createFishingApiClient()`（`src/lib/api/fishingApiClient.ts`）は、環境変数 `FISHING_API_BASE_URL` を接続先にする。Go への呼び出しは `relayToFishingApi()` を通す（[api-error-handling.md](../reference/api-error-handling.md#fishing-apigoへの中継)）。Route Handler からの呼び出しはまだ無い（#537）。
