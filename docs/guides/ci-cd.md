@@ -15,7 +15,8 @@ PR作成/push → GitHub Actions CI起動
   │   ├─ Biome Format Check
   │   ├─ TypeScript Type Check
   │   ├─ Vitest（ユニットテスト）
-  │   └─ actionlint（ワークフローの検査）
+  │   ├─ actionlint（ワークフローの検査）
+  │   └─ 仕様（正）文書の確認（develop 向けの pull_request 時のみ）
   │
   ├─ Build Verification（Quality Check 通過後）
   │   ├─ Prisma Client生成
@@ -58,6 +59,22 @@ PR作成/push → GitHub Actions CI起動
 | **TypeScript** | `npm run type-check` | 型安全性の検証 |
 | **Vitest** | `npm run test` | ユニットテストの実行 |
 | **actionlint** | （ワークフローの検査） | `.github/workflows/` の構文・式の誤りの検出 |
+| **仕様（正）文書の確認** | `node scripts/check-spec-docs.mjs`（`pull_request` 時のみ。`main` 向けの昇格 PR では飛ばす） | 仕様（正）文書の「対応する実装」を変えた PR で文書の確認漏れを検出 |
+
+##### 仕様（正）文書の確認（develop 向けの `pull_request` 時のみ）
+
+`docs/reference/*.md` のうち冒頭が `**状態**: 仕様（正）` の文書について、その「対応する実装」にあるファイルを変えた PR で文書の見直しを求めるチェック（#509、[ADR-010](../adr/010-spec-source-of-truth.md)）。
+
+- **昇格 PR では飛ばす**: `main` 向けの PR（develop → main の昇格）では、このステップを実行しない（`github.base_ref != 'main'`）。昇格 PR の差分には複数の PR の実装がまとまって入り、確認行が無くて落ちる（昇格 #497 で再現）。develop 向けの各 PR で確認済みのため。
+- **対象**: PR の変更ファイルのうち、テストファイル（`*.test.*`、`*.spec.*`、`__tests__/`、`e2e/`）を除いたファイル。文書側のディレクトリ指定（末尾 `/`）は前方一致、ファイル指定は完全一致で突き合わせる。
+- **通過条件**: 該当する仕様（正）文書ごとに、次のいずれかを満たすこと。複数文書に当たる場合は、それぞれの文書で満たす必要がある。
+  1. 同じ PR で `docs/reference/<文書名>` を更新している
+  2. 仕様に変更がない場合、PR 本文に次の形式で1行書く（理由は空不可、全角・半角括弧のどちらも可）:
+     ```text
+     仕様の確認: <文書名>: 変更なし（理由）
+     ```
+     本文を直したら、空のコミットを push するか、PR を閉じて開き直す。`pull_request` の既定の types に `edited` が無く、本文を編集しても CI は再実行されない（Re-run しても、イベントの内容は元の本文のまま）。
+- **セキュリティ**: PR 本文はワークフローの `env:`（`PR_BODY`）で渡し、`run:` に `${{ }}` で直接埋め込まない。
 
 **注意点:**
 - フォーマットチェックは **チェックのみ** で自動修正はしません
@@ -117,6 +134,14 @@ Code Quality Check、Build、Manifests、Docker Images、E2E Environment の結�
 🟢 E2E だけ失敗（必須でないとき）: "🟢 Required checks passed! (E2E Environment: failure)"
 ❌ 失敗時: 各ジョブの結果を個別表示
 ```
+
+#### main 向けだけのステップを確かめる方法
+
+`main` 向けの PR でだけ動くステップは、develop 向けの PR で条件を一時的に `if: true` にした WIP の commit を push すると確かめられます。この方法で確かめられるのは、Code Quality Check に従属しないジョブ（いまは E2E Environment）のステップに限ります。
+
+- actionlint が定数の条件を指摘して落ちます。その run の Code Quality Check の失敗は想定どおりです（後続の Build Verification は飛び、CI Summary も失敗します）。
+- 条件を戻す commit を、同じ PR に入れます。
+- PR 本文に、確かめた run の URL を書きます。
 
 ### 2. ブランチ保護
 
@@ -295,5 +320,5 @@ CI構築完了の確認:
 
 ---
 
-**Last Updated**: 2026-11-22
+**Last Updated**: 2026-11-28
 **Maintained by**: @kazumadev619-dev

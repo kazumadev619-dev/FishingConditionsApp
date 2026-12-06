@@ -1,15 +1,8 @@
-import { logger, maskEmail } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 
+// DB の失敗は握らない。null にすると「パスワードが違う」と見える。分類は authenticate（src/lib/actions.ts）
 export async function getUser(email: string) {
-  try {
-    const normalizedEmail = email.toLowerCase().trim();
-    const user = await prisma.users.findUnique({
-      where: { email: normalizedEmail },
-    });
-    return user;
-  } catch (error) {
-    logger.error({ email: maskEmail(email), error }, 'Failed to fetch user from database');
-    return null;
-  }
+  return prisma.users.findUnique({
+    where: { email: email.toLowerCase().trim() },
+  });
 }

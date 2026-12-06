@@ -2,7 +2,7 @@
 
 > - **状態**: 説明（参考）
 > - **対応する実装**: `src/` 全体
-> - **最終確認**: 2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
+> - **最終確認**: 2026-12-05（#520 で、「キャッシュの層」に `/api/weather` の値を足した）。2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
 
 ## システム全体構成
 
@@ -451,7 +451,7 @@ WHERE l.id = ${locationId};
 層は2つ。
 
 - **アプリケーションキャッシュ（Redis）**: 上の表のとおり。外部 API の結果を保つ。レート制限のカウンタにも使う（`src/lib/rateLimit.ts`）。
-- **ブラウザキャッシュ**: `Cache-Control` ヘッダで効かせる。`/api/scores` は `private, max-age=1800`（30分）、`/api/locations/search`・`/api/conditions/tide` は `private, max-age=3600`（Redis から返したとき。そうでなければ 300）。認証必須の API なので、`public` にして共有キャッシュに載せない。
+- **ブラウザキャッシュ**: `Cache-Control` ヘッダで効かせる。`/api/scores` は `private, max-age=1800`（30分）、`/api/locations/search`・`/api/conditions/tide` は `private, max-age=3600`（Redis から返したとき。そうでなければ 300）、`/api/weather` は `no-store`。認証必須の API なので、`public` にして共有キャッシュに載せない。
 
 Service Worker のキャッシュは無い。セッションは JWT の Cookie（Auth.js）で、Redis には持たない。
 

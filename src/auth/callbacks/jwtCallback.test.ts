@@ -1,10 +1,15 @@
 import type { Account, User } from 'next-auth';
 import type { JWT } from 'next-auth/jwt';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { Prisma } from '@/generated/prisma/client';
+import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { jwtCallback } from './jwtCallback';
 
-vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() }, maskEmail: vi.fn() }));
+vi.mock('@/lib/logger', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/logger')>()),
+  logger: { error: vi.fn() },
+}));
 vi.mock('@/lib/prisma', () => ({ default: { users: { findUnique: vi.fn() } } }));
 
 // DB には owner@example.com の行だけがある
@@ -13,6 +18,7 @@ const DB_ID = '11111111-1111-4111-8111-111111111111';
 const AUTHJS_ID = '22222222-2222-4222-8222-222222222222';
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.mocked(prisma.users.findUnique).mockImplementation((async (args: {
     where: { email?: string };
   }) => (args.where.email === 'owner@example.com' ? { id: DB_ID } : null)) as never);
@@ -111,4 +117,56 @@ it('前後に空白のあるメールのトークンでも、DB の id に直す
   const result = await jwtCallback({ token: { email: '  Owner@Example.com ', id: '' } as JWT });
 
   expect(result.id).toBe(DB_ID);
+});
+
+// ここから DB 障害（#482 の3）。期待値: docs/reference/api-error-handling.md「DB を使う入口」の8・9
+const dbDown = () =>
+  new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+    code: 'P1001',
+    clientVersion: 'test',
+  });
+const dbErrorLog = [
+  [
+    expect.objectContaining({ type: 'DB_ERROR', code: 'P1001', email: 'ow***@example.com' }),
+    'Database request failed',
+  ],
+];
+const googleLogin = () =>
+  jwtCallback({
+    token: {} as JWT,
+    user: { id: AUTHJS_ID, email: 'owner@example.com' } as User,
+    account: { provider: 'google' } as Account,
+  });
+
+it('Google のログイン直後の DB 障害は、DB_ERROR を残して投げ直す', async () => {
+  const failure = dbDown();
+  vi.mocked(prisma.users.findUnique).mockRejectedValue(failure);
+
+  await expect(googleLogin()).rejects.toBe(failure);
+
+  expect(vi.mocked(logger.error).mock.calls).toEqual(dbErrorLog);
+});
+
+// 守る状態（オーナーの決定 Q4）: DB に届かないのは認証の失敗ではないので、旧トークンを捨てない
+it.each([
+  ['UUID でない id', { email: 'owner@example.com', id: 'legacy-id' }],
+  ['空の id', { email: 'owner@example.com', id: '' }],
+])('旧トークン（%s）の引き直しが DB 障害なら、トークンを変えずに返す', async (_case, token) => {
+  vi.mocked(prisma.users.findUnique).mockRejectedValue(dbDown());
+
+  await expect(jwtCallback({ token: { ...token } as JWT })).resolves.toEqual(token);
+
+  expect(vi.mocked(logger.error).mock.calls).toEqual(dbErrorLog);
+});
+
+it.each([
+  ['Google のログイン直後', googleLogin],
+  ['旧トークンの引き直し', () => jwtCallback({ token: { email: 'owner@example.com' } as JWT })],
+])('%sの DB 障害でない例外は、そのまま投げ、DB_ERROR を出さない', async (_case, run) => {
+  const failure = new Error('column does not exist');
+  vi.mocked(prisma.users.findUnique).mockRejectedValue(failure);
+
+  await expect(run()).rejects.toBe(failure);
+
+  expect(logger.error).not.toHaveBeenCalled();
 });

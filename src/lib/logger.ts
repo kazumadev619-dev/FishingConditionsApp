@@ -7,6 +7,11 @@ const logLevel = process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug');
 export const loggerOptions: pino.LoggerOptions = {
   level: logLevel,
 
+  // 既定の数値だと Grafana の Loki が UNK と表示し、レベルで絞り込めない（#506）
+  formatters: {
+    level: (label) => ({ level: label }),
+  },
+
   // 本番環境: JSON形式のみ（pretty OFF）
   // 開発環境: pino-prettyで読みやすい形式
   // target は絶対パスで渡す。名前だと next dev の再評価で解決に失敗し、以後 500 になる（#332）

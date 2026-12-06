@@ -12,6 +12,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | CI が落ちた原因を知りたい | [guides/ci-cd.md](./guides/ci-cd.md) |
 | 依存の自動更新（Renovate）の PR を扱いたい | [guides/renovate.md](./guides/renovate.md) |
 | E2E 用の環境（DB・Redis・上流スタブ付き）を立てたい | [guides/e2e-env.md](./guides/e2e-env.md)（手順） ／ [adr/012-e2e-dev-env-per-worktree.md](./adr/012-e2e-dev-env-per-worktree.md)（選んだ理由） |
+| 地図・狭い幅・コンソールのエラーを、Claude in Chrome で確かめたい（昇格前の確認） | [guides/chrome-visual-check.md](./guides/chrome-visual-check.md) |
 | テストを書きたい | [guides/testing-policy.md](./guides/testing-policy.md)（方針） ／ [guides/development.md](./guides/development.md#テスト戦略)（置き場所・コマンド） |
 | ルール・スキル・フックを複数のエージェントでどう共有しているかを知りたい | [adr/013-multi-agent-customizations.md](./adr/013-multi-agent-customizations.md) |
 | 仕様の正がどこにあるかを知りたい | [adr/010-spec-source-of-truth.md](./adr/010-spec-source-of-truth.md) |
@@ -27,7 +28,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | `/api/scores` の並列化・同時要求の相乗りの、直す前後の数値を知りたい | [perf/2026-11-22-scores-parallel-and-dedupe.md](./perf/2026-11-22-scores-parallel-and-dedupe.md) |
 | 性能計測（Server-Timing）の対象を増やしたい／読み方を知りたい | [src/lib/serverTiming.ts](../src/lib/serverTiming.ts)（JSDoc） |
 | 監視の構成と選定理由を知りたい | [adr/005-monitoring-platform.md](./adr/005-monitoring-platform.md) |
-| アプリが何をどんな名前で計測しているか（トレース・メトリクス・ログの `trace_id`）を知りたい | [reference/observability.md](./reference/observability.md) |
+| アプリが何をどんな名前で計測しているか（トレース・メトリクス・ログの `trace_id`・スポット取得ログ）を知りたい | [reference/observability.md](./reference/observability.md) |
 | 画面デザインの方針を知りたい | [adr/006-design-system.md](./adr/006-design-system.md) |
 | なぜこの技術を選んだか知りたい | [adr/](./adr/) |
 | 開発の進捗と今後の予定を知りたい | [roadmap.md](./roadmap.md) |
@@ -44,6 +45,8 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | `perf/` | 測った日・commit・条件つきの数値の記録か？ 記録は後から書き換えず、新しい日付のファイルを足す（[perf/README.md](./perf/README.md)） | パフォーマンス計測結果、カバレッジ・変異テストの結果 |
 | `agents/` | エージェントスキルが読む設定か？ | issue tracker の場所、triage ラベル、ドメイン文書の読み方 |
 | 直下 | 上のどれでもなく、プロジェクト全体を俯瞰するものか？ | この索引、ロードマップ |
+
+ほかの文書、データ、別のリポジトリが持つ値と一覧は写さず、リンクする。
 
 ## git 管理外のディレクトリ
 

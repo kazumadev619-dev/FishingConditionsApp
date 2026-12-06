@@ -5,6 +5,8 @@ description: GitHub issue を1本ずつ仕上げて本番まで届けるスキ�
 
 # Issue を仕上げて本番へ届ける
 
+> **参考にした考え方:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`poteto-mode`](https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode) / [`show-me-your-work`](https://github.com/cursor/plugins/tree/main/pstack/skills/show-me-your-work) / [`principle-subtract-before-you-add`](https://github.com/cursor/plugins/tree/main/pstack/skills/principle-subtract-before-you-add) / [`principle-make-operations-idempotent`](https://github.com/cursor/plugins/tree/main/pstack/skills/principle-make-operations-idempotent)
+
 このスキルは「issue を選ぶ → 前提を検証する → 実装する → 実証する → レビューさせる → 昇格させる」の流れを扱う。
 コミット書式・PR テンプレートの詳細は **`github-push-pr` スキル**に従うこと。ここでは重複を書かない。
 
@@ -35,6 +37,14 @@ gh pr view <N> --json files --jq '.files[].path'
 
 重なっていなければ別ブランチで並行して進められる。重なっていたら順番に片付ける。
 
+### 二重着手を防ぐ（複数セッション・エージェント並行時）
+
+複数のセッションやエージェントが同じ待ち Issue を同時に拾うと、同じ作業のブランチ・worktree が 2 つ立つ。**着手する直前に「この Issue で作業を始めた」印を残す。**
+
+1. 既に開いている PR（`gh pr list --search "#<N>"`）や直近の作業開始コメントが無いかを確かめる
+2. **主な目印として、Issue の作業開始コメントにブランチ名を書く。** `/wayfinder` を使うときの Claim 手順（`gh issue edit <N> --add-assignee @me`）は [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md) を参照する。ただし、どのエージェントも同じ GitHub アカウントで `gh` を使うため、**assignee だけではオーナーが事前に付けた担当や別セッションと区別できない**
+3. 別セッションの作業や、Orca bot が整理した issue から引き継ぐときは、先に [`recall`](../recall/SKILL.md) で現在地を復元する
+
 優先の考え方:
 
 - 本番に実害が出ているもの（P0）が最優先
@@ -52,9 +62,18 @@ CLAUDE.md の禁止事項を守る。
 
 **スコープを勝手に広げない。** 作業中に見つけた無関係な問題は、このブランチに混ぜず別 issue にする（ステップ5参照）。
 
+設計・実装の原則（`pstack` より取り込み）:
+
+- **足す前に引く**: 新しい抽象・フラグ・補助層を足す前に、不要な分岐・重複・死んだコードの削除で単純にできないかを先に見る
+- **操作を冪等にする**: スクリプト・マイグレーション・シード・CI ステップを書く・直すときは、途中で失敗して再実行しても壊れず目標状態へ収束する作りにする
+
 ## ステップ3: 実証する
 
 **「型チェックとビルドが通った」は検証ではない。壊れることを確かめて初めて検証になる。**
+
+- **共通モジュール・認証・スコア・DB スキーマ・3リポジトリ契約に触れたとき**: [`blast-radius`](../blast-radius/SKILL.md) で diff 外の急所を洗い出し、実行して安全を証明する
+- **性能改善や応答時間を主張するとき**: [`benchmark-checklist`](../benchmark-checklist/SKILL.md) の 7 問を実測で満たしてから報告する
+- **長時間の作業や引き継ぎ時の経過記録**: 途中で中断・引き継ぎしうる作業では、実行したコマンド・判断理由・詰まった点を PR 本文や Issue コメントに段階的に残し、止まっても次の担当者やオーナーがそのまま引き継げる状態にする
 
 ### 回帰テストや CI ガードを書いたとき: 変異テスト
 
@@ -181,7 +200,11 @@ git worktree remove --force "$W"
 
 ### 0. 仕様と実装を突き合わせる
 
-昇格に含まれる差分が、「仕様（正）」の文書（`docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの）の「対応する実装」に触れているときだけ行う（ADR-010）。仕様と実装を書いた担当とは別の新しいエージェントに、その文書と実装を突き合わせてもらい、食い違いを一覧にする。文書の誤りは同じ昇格に含め、実装の誤りと、どちらか判断が要るものは、ユーザーに確認してから進める。
+昇格に含まれる差分が、「仕様（正）」の文書（`docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの）の「対応する実装」に触れているときだけ行う（ADR-010）。仕様と実装を書いた担当とは別の新しいエージェントに、[`maintain-verification`](../maintain-verification/SKILL.md) のフェーズ 2（ソースとの突き合わせ）の手順で文書と実装を突き合わせてもらい、食い違いを一覧にする。文書の誤りは同じ昇格に含め、実装の誤りと、どちらか判断が要るものは、ユーザーに確認してから進める。
+
+### 0.5 画面を Chrome で確かめる
+
+`docs/guides/chrome-visual-check.md` の必須の項目（地図、狭い幅、コンソールのエラー）を、昇格する `develop` の commit で流す。地図は localhost:3000 で立てる（理由はガイドの「準備」）。結果は昇格 PR の本文に書く。不合格が出たら、昇格を止めるかをユーザーに確認する（#287 が開いている間の狭い幅の不合格は除く）。
 
 ### 1. 対象の issue を機械的に列挙する
 
@@ -241,6 +264,10 @@ gh run watch <run-id>
 - この昇格に含まれる変更それぞれについて、変わったことが外から見える点（画面、ヘッダ、デプロイログの `configured` / `created` 行など）
 
 最後に手順2で `Closes` にした issue が CLOSED、`Refs` にした issue が OPEN のままであることを確かめる。
+
+## ステップ7: 振り返り（任意）
+
+手間取ったタスクや、同じ指摘を繰り返した昇格のあとには [`reflect`](../reflect/SKILL.md) で学びを仕分け、機械的に防げるものは [`correct`](../correct/SKILL.md) でガード化する。
 
 ## commitlint の落とし穴（github-push-pr に加えて）
 

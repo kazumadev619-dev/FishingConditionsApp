@@ -265,7 +265,7 @@ describe('GET /api/scores の上流の呼び出し（#432）', () => {
   });
 
   // 根拠: docs/reference/api-error-handling.md「エラーの分類と扱い」（#428）
-  it('天気または潮汐が ApiError を投げたら 502/504 と API_ERROR ログを返し、キャッシュに保存せず上流本文は出さない', async () => {
+  it('潮汐が ApiError（SERVER_ERROR）を投げたら 502 と API_ERROR ログを返し、キャッシュに保存せず上流本文は出さない', async () => {
     tideMock.mockRejectedValue(createApiError(502, 'secret tide error body'));
 
     const res = await GET(request());

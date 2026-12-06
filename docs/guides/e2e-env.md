@@ -1,6 +1,6 @@
 # E2E 環境
 
-E2E（画面を通した確認）を、毎回同じ条件で流すための環境の立て方と使い方。Playwright の E2E テスト本体は #439（基盤と 10 シナリオ）と #451（Maps の初期化の失敗）、実キーでの地図の確認は #440 が受け持つ。worktree ごとに分けた理由は [ADR-012](../adr/012-e2e-dev-env-per-worktree.md)。
+E2E（画面を通した確認）を、毎回同じ条件で流すための環境の立て方と使い方。Playwright の E2E テスト本体は #439（基盤と 10 シナリオ）と #451（Maps の初期化の失敗）、実キーでの地図の確認は #440（[chrome-visual-check.md](./chrome-visual-check.md)）が受け持つ。worktree ごとに分けた理由は [ADR-012](../adr/012-e2e-dev-env-per-worktree.md)。
 
 ## 立てる・片付ける
 
@@ -92,7 +92,7 @@ npm run e2e:up        # キーが空のビルドに戻す（ほかのテスト�
 - `SKIP_BUILD=1` で立てると、`MAPS_KEY_SET` と既存の `.next` が食い違うことがある。キーを切り替えるときはビルドを省かない
 - テストは `page.route` で Maps の JS（`https://maps.googleapis.com/maps/api/js?...`）への要求を、初期化に失敗する最小のスクリプトで `route.fulfill` する。要求を打ち切るだけ（`route.abort`）では、#237 の「読めたが初期化に失敗した」状態にならない。スクリプトは `gm_authFailure` を呼び、マーカーの `position` の2回目以降の設定で #237 と同じ例外を投げる
 - Google には要求が出ない。差し替えた要求のほかに Google 宛てがあれば、`context` fixture が記録してテストを落とす
-- 実キーで地図を出す確認は #440
+- 実キーで地図を出す確認は [chrome-visual-check.md](./chrome-visual-check.md)（#440。localhost:3000 で立てる。`E2E_APP_PORT` でアプリのポートを固定できる）
 
 ## CI
 
@@ -129,7 +129,7 @@ npm run e2e:down      # 環境を片付ける
 | `E2E-LOC-02` | P2 | 実装済み | 自由検索で場所を選ぶとその場所のダッシュボードに切り替わる | #439、`scripts/perf/stub.mjs`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
 | `E2E-AUTH-03` | P2 | 実装済み | 新規登録 → 確認メール → 確認確定 → ログイン（未確認のままのログイン拒否と、リンクを開くだけでは確定しないことも含む） | [authentication.md](../reference/authentication.md)（1・2節） | `e2e/auth.spec.ts` |
 | `E2E-ERR-01` | P2 | 実装済み | 上流 API が失敗したときエラー画面（「一時的に利用できません」と「再試行」）が表示され、上流の応答本文は漏れない | [api-error-handling.md](../reference/api-error-handling.md) | `e2e/error.spec.ts` |
-| `E2E-AUTH-04` | P1 | 実装済み | サイドバーからログアウトすると `/login` に移り `/dashboard` に戻れない | [authentication.md](../reference/authentication.md)（3節）、#439 | `e2e/auth.spec.ts` |
+| `E2E-AUTH-04` | P1 | 実装済み | サイドバーからログアウトすると `/login` に移り `/dashboard` に戻れない | [authentication.md](../reference/authentication.md)（3・5節） | `e2e/auth.spec.ts` |
 | `E2E-AUTH-05` | P2 | 実装済み | ログイン済みで `/login` と `/register` を開くと `/dashboard` にリダイレクトされる | [authentication.md](../reference/authentication.md)（3節） | `e2e/auth.spec.ts` |
 | `E2E-MAP-02` | P4 | 実装済み | （ダミーの Maps のキーのビルドだけ）Maps の初期化に失敗した状態でハートを押しても、地図の場所だけが「マップを表示できませんでした」になり、ほかのカードとハートの状態は出たまま。CI では `main` 向け PR だけで流す | #237 の完了条件、#451 | `e2e/map-init-failure.spec.ts` |
 

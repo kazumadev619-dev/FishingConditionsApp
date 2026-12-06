@@ -80,6 +80,51 @@ describe('ヘルスチェックを計測から外す', () => {
   });
 });
 
+// 期待値は issue #504。落とすのはセッションの確認だけで、ログインのトレースは残す
+describe('セッションの確認を計測から外す', () => {
+  // 本番のスパンは2段になる。Next の handleRequest が外側（名前 GET）、route module が内側
+  // （名前 GET /api/auth/[...nextauth]）で、どちらも開始時に http.target を持つ
+  function nestedRequest(target: string) {
+    request(target, () =>
+      tracer.startActiveSpan(
+        'GET /api/auth/[...nextauth]',
+        { kind: SpanKind.SERVER, attributes: { 'http.method': 'GET', 'http.target': target } },
+        (inner) => {
+          tracer.startSpan('executing api route (app) /api/auth/[...nextauth]').end();
+          inner.end();
+        },
+      ),
+    );
+  }
+
+  it.each(['/api/auth/session', '/api/auth/session?update=1'])(
+    '%s は外側・内側・子のどのスパンも送らない',
+    async (target) => {
+      nestedRequest(target);
+      expect(await finished()).toEqual([]);
+    },
+  );
+
+  it('内側のスパンの親が traceparent から来ていても送らない', async () => {
+    const remote = trace.setSpanContext(context.active(), {
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      spanId: 'b7ad6b7169203331',
+      traceFlags: 1,
+      isRemote: true,
+    });
+    context.with(remote, () => nestedRequest('/api/auth/session'));
+    expect(await finished()).toEqual([]);
+  });
+
+  it.each(['/api/auth/callback/google?code=x', '/api/auth/signin', '/api/auth/sessions'])(
+    '%s のスパンは送る',
+    async (target) => {
+      nestedRequest(target);
+      expect(await finished()).toHaveLength(3);
+    },
+  );
+});
+
 describe('URL のクエリを送らない', () => {
   it('fetch のスパンの名前と属性からクエリ（API キー）を消す', async () => {
     const url = 'https://api.openweathermap.org/data/2.5/weather?lat=35&lon=139&appid=SECRET';

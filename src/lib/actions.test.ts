@@ -4,6 +4,7 @@ import { AuthError } from 'next-auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signIn } from '@/auth';
 import { EmailNotVerifiedError } from '@/auth/providers/credentials';
+import { Prisma } from '@/generated/prisma/client';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
@@ -113,6 +114,12 @@ describe('signup', () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  const dbDown = () =>
+    new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+      code: 'P1001',
+      clientVersion: '7.10.1',
+    });
 
   it('登録したら確認メールを送る', async () => {
     await expect(signup(undefined, signupForm())).rejects.toMatchObject({
@@ -231,14 +238,152 @@ describe('signup', () => {
   it.each([
     ['users', () => vi.mocked(prisma.users.deleteMany)],
     ['verification_tokens', () => vi.mocked(prisma.verification_tokens.deleteMany)],
-  ])('%s の削除に失敗しても登録は続け、ログに残す', async (_table, deleteMany) => {
+  ])('%s の削除が DB 障害でない失敗なら、登録を続け、ログに残す', async (_table, deleteMany) => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const failure = new Error('db down');
+    const failure = new Error('unexpected');
     deleteMany().mockRejectedValue(failure);
 
     await expect(signup(undefined, signupForm())).rejects.toThrow('NEXT_REDIRECT');
 
     expect(prisma.users.create).toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith({ err: failure }, 'Failed to purge stale signups');
+  });
+
+  const pgDisconnected = () => new Error('Connection terminated unexpectedly');
+  const purgeUsers = () => vi.mocked(prisma.users.deleteMany);
+  const purgeTokens = () => vi.mocked(prisma.verification_tokens.deleteMany);
+  const createUser = () => vi.mocked(prisma.users.create);
+
+  // 守る状態: DB 障害の signup が1件の DB_ERROR になる（何件も出すと率の通知が歪み、type が無いと障害と分からない）。
+  // 判定は P1001 だけでなく pg の接続断も含む。古い行の削除で DB 障害なら登録を止める（users.create を呼ばない）。
+  // 期待値: #482 の3の設計の一覧の 5（docs/reference/api-error-handling.md「DB を使う入口」）、
+  // authentication.md「1. ユーザー登録」。ログの件数は仕様
+  it.each([
+    ['古い users の削除', 'P1001', purgeUsers, dbDown, 0],
+    ['古い users の削除', 'pg の切断', purgeUsers, pgDisconnected, 0],
+    ['期限切れトークンの削除', 'P1001', purgeTokens, dbDown, 0],
+    ['期限切れトークンの削除', 'pg の切断', purgeTokens, pgDisconnected, 0],
+    ['利用者の作成', 'P1001', createUser, dbDown, 1],
+    ['利用者の作成', 'pg の切断', createUser, pgDisconnected, 1],
+  ])(
+    '%sが DB 障害（%s）なら、DB_ERROR を1件だけ残し、時間をおいた再試行を案内する',
+    async (_step, _kind, call, makeError, createCalls) => {
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const outage = makeError();
+      call().mockRejectedValueOnce(outage);
+
+      await expect(signup(undefined, signupForm())).resolves.toBe(
+        'ユーザーの作成に失敗しました。時間をおいて再度お試しください。',
+      );
+
+      expect(error.mock.calls).toEqual([
+        [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
+      ]);
+      expect(prisma.users.create).toHaveBeenCalledTimes(createCalls);
+      expect(redirect).not.toHaveBeenCalled();
+      expect(issueVerificationEmail).not.toHaveBeenCalled();
+    },
+  );
+
+  // 期待値: 同上（登録は済んでいるので sent=0。ログインすると確認メールを送り直す）
+  it('登録のあと確認トークンの作成が DB 障害なら、sent=0 に進み、DB_ERROR を1件だけ残す', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const outage = dbDown();
+    vi.mocked(issueVerificationEmail).mockRejectedValue(outage);
+
+    await expect(signup(undefined, signupForm())).rejects.toMatchObject({
+      url: '/auth/check-email?sent=0',
+    });
+
+    expect(error.mock.calls).toEqual([
+      [
+        expect.objectContaining({ type: 'DB_ERROR', err: outage, email: 'ow***@example.com' }),
+        'Database request failed',
+      ],
+    ]);
+  });
+
+  // 守る状態: 初期化の失敗も DB 障害として扱う。期待値: 同上の判定
+  it('DB に接続できない（初期化の失敗）なら、DB_ERROR を1件だけ残す', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const outage = new Prisma.PrismaClientInitializationError(
+      "Can't reach database server",
+      '7.10.1',
+      'P1001',
+    );
+    vi.mocked(prisma.users.create).mockRejectedValueOnce(outage);
+
+    await expect(signup(undefined, signupForm())).resolves.toBe(
+      'ユーザーの作成に失敗しました。時間をおいて再度お試しください。',
+    );
+    expect(error.mock.calls).toEqual([
+      [expect.objectContaining({ type: 'DB_ERROR', err: outage }), 'Database request failed'],
+    ]);
+  });
+
+  // 守る状態: ログにメールアドレスを生で出さない
+  it.each([
+    ['古い users の削除', () => vi.mocked(prisma.users.deleteMany)],
+    ['利用者の作成', () => vi.mocked(prisma.users.create)],
+    ['確認トークンの作成', () => vi.mocked(issueVerificationEmail)],
+  ])('%sが DB 障害でも、ログにメールアドレスを生で出さない', async (_step, call) => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    call().mockRejectedValueOnce(dbDown());
+
+    await signup(undefined, signupForm()).catch(() => undefined);
+
+    expect(error).toHaveBeenCalled();
+    const logged = JSON.stringify(
+      error.mock.calls.map(([fields]) => ({ ...(fields as object), err: undefined })),
+    );
+    expect(logged.toLowerCase()).not.toContain('owner@example.com');
+  });
+
+  // 守る状態: DB 障害でない送信の失敗も、ログに残す（DB_ERROR にはしない）。
+  // 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」（メール送信の障害は error を出す）
+  it('確認メールの送信が DB 障害でない例外なら、DB_ERROR にせず、送信の失敗をログに残す', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const failure = new Error('smtp');
+    vi.mocked(issueVerificationEmail).mockRejectedValueOnce(failure);
+
+    await expect(signup(undefined, signupForm())).rejects.toMatchObject({
+      url: '/auth/check-email?sent=0',
+    });
+    expect(error.mock.calls).toEqual([
+      [expect.objectContaining({ email: 'ow***@example.com', error: failure }), expect.any(String)],
+    ]);
+    expect(error.mock.calls[0][0]).not.toHaveProperty('type', 'DB_ERROR');
+  });
+
+  // 守る状態: 重複メールは、DB 障害の案内にならない（#161）
+  it('登録済みのメールアドレスなら、使用中と案内する', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    // prismaConstraints.test.ts の usersEmailDuplicate（@prisma/adapter-pg 7.10.0 で採取した形）と同じ値
+    vi.mocked(prisma.users.create).mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed on the constraint: `users_email_key`',
+        {
+          code: 'P2002',
+          clientVersion: '7.10.0',
+          meta: {
+            driverAdapterError: {
+              name: 'DriverAdapterError',
+              cause: {
+                originalCode: '23505',
+                originalMessage: 'duplicate key value violates unique constraint "users_email_key"',
+                kind: 'UniqueConstraintViolation',
+                constraint: { index: 'users_email_key' },
+                table: 'users',
+              },
+            },
+            modelName: 'users',
+          },
+        },
+      ),
+    );
+
+    await expect(signup(undefined, signupForm())).resolves.toBe(
+      'このメールアドレスは既に使用されています。',
+    );
   });
 });

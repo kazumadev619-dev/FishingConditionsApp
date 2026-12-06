@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "schedule:weekly"],
+  "extends": ["config:recommended", "schedule:weekly", "helpers:pinGitHubActionDigests"],
   "timezone": "Asia/Tokyo",
   "baseBranchPatterns": ["develop"],
   "semanticCommits": "disabled",
@@ -10,6 +10,8 @@
   "labels": ["dependencies"],
   "assignees": ["kazumadev619-dev"],
   "osvVulnerabilityAlerts": true,
+  "description": "platformAutomerge は false のままにする。GitHub の auto-merge に任せると必須のステータスチェック（CI Summary）しか待たないので、Renovate 自身がブランチのチェックすべての成功を確かめてからマージする",
+  "platformAutomerge": false,
   "customManagers": [
     {
       "customType": "regex",
@@ -22,10 +24,12 @@
   ],
   "packageRules": [
     {
-      "description": "パッチとマイナーは1本の PR にまとめる。ツールは SHA256 の書き換えが要るので外す",
+      "description": "パッチとマイナーは1本の PR にまとめ、チェックが通れば merge commit で自動マージする。ツールは SHA256 の書き換えが要るので外す",
       "matchUpdateTypes": ["minor", "patch"],
       "matchManagers": ["!custom.regex"],
-      "groupName": "all non-major dependencies"
+      "groupName": "all non-major dependencies",
+      "automerge": true,
+      "automergeStrategy": "merge-commit"
     },
     {
       "description": "メジャーとパッケージの置き換え（framer-motion → motion など）は個別 PR。Dependency Dashboard で承認したものだけ作る（Node 26 や TypeScript 7 のように保留中のものがあるため）",

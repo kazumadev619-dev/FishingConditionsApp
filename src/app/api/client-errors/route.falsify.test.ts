@@ -188,7 +188,7 @@ describe('反証: POST /api/client-errors（#247）', () => {
     const entry = JSON.parse(lines[0] as string);
     expect(entry.msg).toBe('Client-side error reported');
     expect(entry.userId).toBe('user-1');
-    expect(entry.level).toBe(50);
+    expect(entry.level).toBe('error');
     expect(entry.clientError.message).toBe(forged);
   });
 });

@@ -24,3 +24,11 @@ export interface RequestOptions {
 
 // 429 は入れない。絞られている上流を叩き直すと呼び出しが増えるだけ
 export const RETRYABLE_STATUS_CODES = [408, 500, 502, 503, 504];
+
+/** tide736 が知らない港コード。上流の障害ではなく入力の誤りなので、ApiError にしない（#479） */
+export class UnknownPortError extends Error {
+  constructor() {
+    super('Unknown prefectureCode or portCode');
+    this.name = 'UnknownPortError';
+  }
+}

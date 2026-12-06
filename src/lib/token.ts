@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { logger, maskEmail } from '@/lib/logger';
+import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 
 /**
@@ -20,26 +20,22 @@ export async function createVerificationToken(email: string): Promise<string> {
   const expiresAt = new Date();
   expiresAt.setHours(expiresAt.getHours() + 1); // 1時間後に期限切れ
 
-  try {
-    // 既存の同じメールアドレスのトークンを削除（重複防止）
-    await prisma.verification_tokens.deleteMany({
-      where: { email },
-    });
+  // 失敗は包み直さずに投げる。呼び出し元が DB 障害かどうかを判定する（#482）
+  // 既存の同じメールアドレスのトークンを削除（重複防止）
+  await prisma.verification_tokens.deleteMany({
+    where: { email },
+  });
 
-    // 新しいトークンを保存
-    await prisma.verification_tokens.create({
-      data: {
-        email,
-        token,
-        expires_at: expiresAt,
-      },
-    });
+  // 新しいトークンを保存
+  await prisma.verification_tokens.create({
+    data: {
+      email,
+      token,
+      expires_at: expiresAt,
+    },
+  });
 
-    return token;
-  } catch (error) {
-    logger.error({ err: error, email: maskEmail(email) }, 'Failed to create verification token');
-    throw new Error('Failed to create verification token', { cause: error });
-  }
+  return token;
 }
 
 /**
@@ -48,29 +44,23 @@ export async function createVerificationToken(email: string): Promise<string> {
  * @returns 有効な場合はメールアドレス、無効な場合はnull
  */
 export async function verifyToken(token: string): Promise<string | null> {
-  try {
-    const verificationToken = await prisma.verification_tokens.findUnique({
-      where: { token },
-    });
+  // 照会の失敗は投げる。null（無効）にすると、有効なリンクを期限切れと見せる（#482）
+  const verificationToken = await prisma.verification_tokens.findUnique({
+    where: { token },
+  });
 
-    if (!verificationToken) {
-      return null; // トークンが見つからない
-    }
+  if (!verificationToken) {
+    return null; // トークンが見つからない
+  }
 
-    // 有効期限チェック
-    if (verificationToken.expires_at < new Date()) {
-      // 期限切れトークンを削除
-      await prisma.verification_tokens.delete({
-        where: { token },
-      });
-      return null;
-    }
-
-    return verificationToken.email;
-  } catch (error) {
-    logger.error({ err: error }, 'Failed to verify token');
+  // 有効期限チェック
+  if (verificationToken.expires_at < new Date()) {
+    // 期限切れトークンを削除（失敗しても、無効であることは変わらない）
+    await deleteVerificationToken(token);
     return null;
   }
+
+  return verificationToken.email;
 }
 
 /**

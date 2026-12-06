@@ -1,7 +1,7 @@
 import { type Counter, type Histogram, metrics } from '@opentelemetry/api';
 import type { ApiErrorType } from '../api/types';
 
-// 名前とラベルの一覧は PR #283 の1本目の本文にある（docs/reference/observability.md は次の PR で書く）。ラベルにスポット（港コードなど）を入れない。
+// 名前とラベルの一覧は docs/reference/observability.md を正とする。ラベルにスポット（港コードなど）を入れない。
 // metrics の API にはプロキシが無く、SDK の起動前に作った計器は no-op のまま残る。最初の記録のときに作る。
 let instruments: { upstreamDuration: Histogram; cacheLookups: Counter } | undefined;
 

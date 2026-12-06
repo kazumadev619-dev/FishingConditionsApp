@@ -37,11 +37,11 @@ jobs:
     steps:
       # 1. リポジトリのチェックアウト
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 2. Node.js環境のセットアップ
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
@@ -85,6 +85,26 @@ jobs:
           tar xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           /tmp/actionlint
 
+      # 9. 仕様（正）の「対応する実装」を変えた PR で文書確認を求める（#509）
+      # develop → main の昇格 PR は、複数の PR の実装がまとまって入り確認行が無いので飛ばす（develop 向けの PR で確認済み）。
+      # PR 本文は env: で渡し、run: の中に ${{ }} で埋め込まない（スクリプト注入を防ぐ）。
+      # actions/checkout@v7 は既定で浅いクローン（depth=1）なので、base.sha がローカルに
+      # 無ければ単一コミットだけ取得してから 2-dot diff で PR 差分を取る。
+      - name: Check spec docs for implementation changes
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          : "${BASE_SHA:?BASE_SHA must be set}"
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          CHANGED_FILES=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA" HEAD)
+          export CHANGED_FILES
+          node scripts/check-spec-docs.mjs
+
   # ============================================
   # ビルド検証
   # ============================================
@@ -101,11 +121,11 @@ jobs:
     steps:
       # 1. リポジトリのチェックアウト
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 2. Node.js環境のセットアップ
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
@@ -138,7 +158,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # バージョンは固定する。master / latest 参照だと上流の更新だけで
       # CI が赤にも緑にも変わり、失敗の原因を差分から追えなくなる。
@@ -189,6 +209,8 @@ jobs:
           echo "$(v SOPS_SHA256)  /tmp/sops" | sha256sum -c -
           curl -fsSL "https://github.com/mikefarah/yq/releases/download/$(v YQ_VERSION)/yq_linux_amd64" -o /tmp/yq
           echo "$(v YQ_SHA256)  /tmp/yq" | sha256sum -c -
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/$(v CLOUDFLARED_VERSION)/cloudflared-linux-amd64.deb" -o /tmp/deploy-cloudflared.deb
+          echo "$(v CLOUDFLARED_SHA256)  /tmp/deploy-cloudflared.deb" | sha256sum -c -
 
       # -kubernetes-version を付けないと上流 master のスキーマで検証してしまい、
       # 本番の k3s とズレる。Pi は k3s v1.34.6+k3s1。
@@ -324,7 +346,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build migrator image
         run: docker build --file docker/Dockerfile --target migrator .
@@ -374,10 +396,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 26.x
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.x
           cache: 'npm'
@@ -427,7 +449,7 @@ jobs:
 
       - name: Upload Playwright artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: |

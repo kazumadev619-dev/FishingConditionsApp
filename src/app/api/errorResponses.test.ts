@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '@/auth';
 import { Prisma } from '@/generated/prisma/client';
 import { createApiError } from '@/lib/api/errorHandler';
-import { ApiError, ApiErrorType } from '@/lib/api/types';
+import { ApiError, ApiErrorType, UnknownPortError } from '@/lib/api/types';
 import { isLocationSearchConfigured, searchLocations } from '@/lib/locationService';
 import { logger } from '@/lib/logger';
 import { getCurrentWeather, getForecast, isWeatherApiConfigured } from '@/lib/openWeatherService';
@@ -28,6 +28,7 @@ vi.mock('@/lib/prisma', () => ({
   default: {
     ports: { findMany: vi.fn(), findUnique: vi.fn() },
     user_favorites: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+    locations: { createMany: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   },
 }));
 vi.mock('@/lib/rateLimit', () => ({
@@ -349,6 +350,31 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
     });
   });
 
+  // 根拠: docs/reference/api-error-handling.md「上流の応答が不正なとき」（#479）。
+  // tide736 に無い港コードは入力の誤り（正常なエラー）なので、港コードの形式の誤りと同じ 400 で、ログは出さない
+  describe('tide736 に無い港コード（#479）', () => {
+    const message = 'Unknown prefectureCode or portCode';
+
+    it.each([
+      [
+        'conditions/tide',
+        () => tide(request('/api/conditions/tide?prefectureCode=13&portCode=9999')),
+        { error: message, status: 400 },
+      ],
+      ['scores', () => scores(request(scoresUrl)), { error: message }],
+    ] as const)('%s は 400 と固定文言を返し、ログを出さない', async (_name, call, body) => {
+      vi.mocked(getCurrentWeather).mockResolvedValue({} as never);
+      vi.mocked(getTideData).mockRejectedValueOnce(new UnknownPortError());
+
+      const response = await call();
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual(body);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+  });
+
   // 根拠: docs/reference/api-error-handling.md「エラーの分類と扱い」および #428
   // Prisma の接続・到達不能エラーは 503 と DB_ERROR で返し、想定外（500）と区別する。
   // error.meta の形はアダプタで変わるため（#161）、meta を持たないエラーでも判定できること。
@@ -358,6 +384,22 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
         code,
         clientVersion: '7.10.1',
       });
+
+    const addByCoordinates = () =>
+      addFavorite(
+        request('/api/favorites', {
+          method: 'POST',
+          body: JSON.stringify({ coordinates: { lat: 35.6, lng: 139.7, name: '地点' } }),
+        }),
+      );
+
+    const addByPort = () =>
+      addFavorite(
+        request('/api/favorites', {
+          method: 'POST',
+          body: JSON.stringify({ portId: userId }),
+        }),
+      );
 
     const dbRoutes = [
       [
@@ -387,13 +429,7 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
       [
         'favorites POST (resolveLocationId)',
         () => vi.mocked(prisma.ports.findUnique),
-        () =>
-          addFavorite(
-            request('/api/favorites', {
-              method: 'POST',
-              body: JSON.stringify({ portId: userId }),
-            }),
-          ),
+        addByPort,
         'Failed to add favorite',
       ],
       [
@@ -401,6 +437,39 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
         () => vi.mocked(prisma.user_favorites.deleteMany),
         () => deleteFavorite(request(`/api/favorites?locationId=${userId}`, { method: 'DELETE' })),
         'Failed to delete favorite',
+      ],
+      // #474: 地点を作って引き直す経路（locationResolver）。mockRejectedValue はテストをまたいで
+      // 残るので、手前の呼び出しは成功に戻してから、対象だけを失敗させる
+      [
+        'favorites POST (coordinates: locations.createMany)',
+        () => vi.mocked(prisma.locations.createMany),
+        addByCoordinates,
+        'Failed to add favorite',
+      ],
+      [
+        'favorites POST (coordinates: locations.findUniqueOrThrow)',
+        () => {
+          vi.mocked(prisma.locations.createMany).mockResolvedValue({ count: 1 });
+          return vi.mocked(prisma.locations.findUniqueOrThrow);
+        },
+        addByCoordinates,
+        'Failed to add favorite',
+      ],
+      // updateMany は港の指定のときだけ呼ばれる（座標の指定では呼ばれない）
+      [
+        'favorites POST (portId: locations.updateMany)',
+        () => {
+          vi.mocked(prisma.ports.findUnique).mockResolvedValue({
+            id: userId,
+            name: '築地',
+            latitude: 35.6,
+            longitude: 139.7,
+          } as never);
+          vi.mocked(prisma.locations.createMany).mockResolvedValue({ count: 0 });
+          return vi.mocked(prisma.locations.updateMany);
+        },
+        addByPort,
+        'Failed to add favorite',
       ],
     ] as const;
 

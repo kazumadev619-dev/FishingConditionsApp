@@ -1,6 +1,8 @@
 /**
  * 港の基本情報を表すインターフェース
  *
+ * 存在しない港コードの応答では、全項目が null になる（#479）。
+ *
  * 注意: tide736.net API は数値フィールドを JSON number で返す。
  * 以前は latitude / longitude を string と宣言していたが実際は number で、
  * しかも値は度分形式（DD.MM）である。十進度として扱うと最大約44km ずれるため、
@@ -8,9 +10,9 @@
  * 十進度として扱わないこと（#71）。
  */
 export interface PortInfo {
-  prefecture_code: number; // 都道府県コード (例: 13)
-  harbor_code: number; // 港コード (例: 1)
-  harbor_namej: string; // 日本語の港名
+  prefecture_code: number | null; // 都道府県コード (例: 13)
+  harbor_code: number | null; // 港コード (例: 1)
+  harbor_namej: string | null; // 日本語の港名
   harbor_name: string; // ローマ字の港名
   latitude: number; // 緯度（度分形式 DD.MM。例: 35.4 = 35度40分）
   longitude: number; // 経度（度分形式 DD.MM。例: 139.46 = 139度46分）

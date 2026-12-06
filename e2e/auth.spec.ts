@@ -150,7 +150,7 @@ test.describe('認証とアクセス制御（docs/reference/authentication.md）
     }
   });
 
-  test('E2E-AUTH-04 サイドバーからログアウトすると /login に移り /dashboard に戻れない（docs/reference/authentication.md 3. アクセス制御, #439）', async ({
+  test('E2E-AUTH-04 サイドバーからログアウトすると /login に移り /dashboard に戻れない（docs/reference/authentication.md 3. アクセス制御・5. ログアウト）', async ({
     testUserPage: page,
   }) => {
     await page.goto('/dashboard');

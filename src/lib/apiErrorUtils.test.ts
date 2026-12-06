@@ -16,6 +16,7 @@ import {
   createDatabaseErrorResponse,
   isDatabaseUnavailableError,
   logApiError,
+  logDatabaseError,
 } from './apiErrorUtils';
 import { logger } from './logger';
 
@@ -93,7 +94,7 @@ const pgSyntaxError42601 = knownError(
         originalMessage: 'syntax error at or near "BAD"',
         kind: 'postgres',
         code: '42601',
-        severity: 'FATAL',
+        severity: 'ERROR',
       },
     },
   },
@@ -208,6 +209,10 @@ describe('apiErrorUtils（#428）', () => {
     ['pg-pool プール枯渇（生の Error）', new Error('timeout exceeded when trying to connect')],
     ['pg 途中切断（生の Error）', new Error('Connection terminated unexpectedly')],
     ['pg 明示終了時の切断（生の Error）', new Error('Connection terminated')],
+    [
+      'pg の接続が壊れたあとのクエリ（トランザクション中）',
+      new Error('Client has encountered a connection error and is not queryable'),
+    ],
     ['P2039 / SQLSTATE 57P02', p2039WithSqlState('57P02')],
     ['P2039 / SQLSTATE 53400', p2039WithSqlState('53400')],
     ['P2039 / SQLSTATE 53300', p2039WithSqlState('53300')],
@@ -282,6 +287,57 @@ describe('apiErrorUtils（#428）', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['pg の生の Error', new Error('Connection terminated')],
+    [
+      'errorCode なしの PrismaClientInitializationError',
+      new Prisma.PrismaClientInitializationError('db init failed', '7.10.1'),
+    ],
+  ])('例外に code が無いとき context の code はログに出ない（#474）: %s', (_label, err) => {
+    createDatabaseErrorResponse(err, { endpoint: '/api/ports', code: 'FORGED' });
+
+    const loggedMeta = vi.mocked(logger.error).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(loggedMeta).toMatchObject({ type: 'DB_ERROR', endpoint: '/api/ports', err });
+    expect('code' in loggedMeta).toBe(false);
+  });
+
+  it('例外に code があるとき context の code では上書きできない（#474）', () => {
+    createDatabaseErrorResponse(knownError('P1001', 'db down'), { code: 'FORGED' });
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'P1001' }),
+      'Database request failed',
+    );
+  });
+
+  it('呼び出し元の context は書き換えない（#474）', () => {
+    const context = { endpoint: '/api/ports', code: 'CALLER' };
+
+    createDatabaseErrorResponse(knownError('P1001', 'db down'), context);
+
+    expect(context).toEqual({ endpoint: '/api/ports', code: 'CALLER' });
+  });
+
+  it('context に err があっても、ログの err は例外になる（#474）', () => {
+    const error = knownError('P1001', 'db down');
+
+    createDatabaseErrorResponse(error, { err: 'FORGED' });
+
+    const loggedMeta = vi.mocked(logger.error).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(loggedMeta.err).toBe(error);
+  });
+
+  it('PrismaClientInitializationError の errorCode はログの code に出る（#474）', () => {
+    const error = new Prisma.PrismaClientInitializationError('db init failed', '7.10.1', 'P1001');
+
+    createDatabaseErrorResponse(error);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'P1001' }),
+      'Database request failed',
+    );
+  });
+
   it('createDatabaseErrorResponse は DB 障害時に type: DB_ERROR を保持して 503 を返す', () => {
     const error = knownError('P1001', 'db down');
 
@@ -292,5 +348,44 @@ describe('apiErrorUtils（#428）', () => {
       expect.objectContaining({ type: 'DB_ERROR', code: 'P1001', err: error }),
       'Database request failed',
     );
+  });
+});
+
+// 仕様: api-error-handling.md「エラー表示とログのヘルパー」の logDatabaseError
+describe('logDatabaseError', () => {
+  it('DB 障害なら DB_ERROR のログを 1 件出して true を返す', () => {
+    const error = knownError('P1001', 'db down');
+
+    const result = logDatabaseError(error, {
+      operation: 'signup',
+      type: 'FORGED',
+      code: 'FORGED',
+      err: 'FORGED',
+    });
+
+    expect(result).toBe(true);
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [
+        { operation: 'signup', type: 'DB_ERROR', code: 'P1001', err: error },
+        'Database request failed',
+      ],
+    ]);
+  });
+
+  it('DB 障害でなければ何も出さずに false を返す', () => {
+    expect(logDatabaseError(new Error('bug'), { operation: 'signup' })).toBe(false);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+// 仕様: api-error-handling.md の createDatabaseErrorResponse
+describe('createDatabaseErrorResponse の応答本文', () => {
+  it('固定の文言と code: DB_UNAVAILABLE を返し、例外の内容は出さない', async () => {
+    const response = createDatabaseErrorResponse(knownError('P1001', 'db down'));
+
+    await expect(response?.json()).resolves.toEqual({
+      error: '一時的に利用できません。時間をおいて再度お試しください。',
+      code: 'DB_UNAVAILABLE',
+    });
   });
 });

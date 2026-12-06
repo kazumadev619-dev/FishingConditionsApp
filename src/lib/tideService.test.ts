@@ -9,7 +9,7 @@ vi.mock('./api/client', async (importOriginal) => ({
   ...apiMock,
 }));
 
-import { ApiError, ApiErrorType } from './api/types';
+import { ApiError, ApiErrorType, UnknownPortError } from './api/types';
 import { getTideData } from './tideService';
 
 const validTideResponse = {
@@ -205,5 +205,60 @@ describe('getTideData のエラー分類（#428）', () => {
     expect(recovered.data.port.port_name).toBe('東京');
     expect(apiMock.tide736Client.get).toHaveBeenCalledTimes(2);
     expect(cacheMock.set).toHaveBeenCalledOnce();
+  });
+});
+
+// 根拠: docs/reference/api-error-handling.md「上流の応答が不正なとき」（#479）。
+// tide736 は存在しない港コードにも status=1 を返し、tide.port の全項目が null になる（2026-12-05 に実測）
+describe('getTideData に tide736 が知らない港コードを渡す（#479）', () => {
+  const unknownPortResponse = {
+    ...validTideResponse,
+    tide: {
+      ...validTideResponse.tide,
+      port: { prefecture_code: null, harbor_code: null, harbor_namej: null },
+    },
+  };
+
+  it.each([false, true])(
+    'skipCache=%s: ApiError でなく UnknownPortError を投げ、キャッシュしない',
+    async (skipCache) => {
+      apiMock.tide736Client.get.mockResolvedValue(unknownPortResponse);
+
+      const error = await getTideData('13', '9999', '2026-10-12', { skipCache }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(UnknownPortError);
+      expect(error).not.toBeInstanceOf(ApiError);
+      expect(cacheMock.set).not.toHaveBeenCalled();
+    },
+  );
+
+  // 判定は harbor_code だけで行う。キーが無い応答も、港コードを返せないので同じ扱いにする
+  it.each([
+    ['harbor_code だけが null', { prefecture_code: 13, harbor_code: null, harbor_namej: '東京' }],
+    ['harbor_code のキーが無い', { prefecture_code: 13, harbor_namej: '東京' }],
+  ])('%s なら UnknownPortError を投げ、キャッシュしない', async (_label, port) => {
+    apiMock.tide736Client.get.mockResolvedValue({
+      ...validTideResponse,
+      tide: { ...validTideResponse.tide, port },
+    });
+
+    await expect(getTideData('13', '9999', '2026-10-12')).rejects.toBeInstanceOf(UnknownPortError);
+    expect(cacheMock.set).not.toHaveBeenCalled();
+  });
+
+  it('県コード 0・港コード 0 は存在しない港とみなさない', async () => {
+    apiMock.tide736Client.get.mockResolvedValue({
+      ...validTideResponse,
+      tide: {
+        ...validTideResponse.tide,
+        port: { prefecture_code: 0, harbor_code: 0, harbor_namej: '港' },
+      },
+    });
+
+    await expect(getTideData('0', '0', '2026-10-12')).resolves.toMatchObject({
+      data: { port: { prefecture_code: '0', port_code: '0' } },
+    });
   });
 });
