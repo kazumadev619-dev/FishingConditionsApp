@@ -235,24 +235,6 @@ jobs:
           curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/$(v CLOUDFLARED_VERSION)/cloudflared-linux-amd64.deb" -o /tmp/deploy-cloudflared.deb
           echo "$(v CLOUDFLARED_SHA256)  /tmp/deploy-cloudflared.deb" | sha256sum -c -
 
-      # 意図した行だけが変わったかをレビューで見られるように、ベースとの差分を出す。差分があっても落とさない
-      - name: Show rendered manifest diff
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git worktree add --detach /tmp/base "$BASE_SHA"
-          kustomize build /tmp/base/k8s/ > /tmp/base.yaml
-          kustomize build k8s/ > /tmp/head.yaml
-          {
-            echo '## kustomize build の差分（ベース → この PR）'
-            echo '```diff'
-            diff -u /tmp/base.yaml /tmp/head.yaml || [ $? -eq 1 ]
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       # -kubernetes-version を付けないと上流 master のスキーマで検証してしまい、
       # 本番の k3s とズレる。Pi は k3s v1.34.6+k3s1。
       - name: Build and validate manifests
@@ -347,6 +329,28 @@ jobs:
             echo "::error::secret.enc.yaml が kustomization に含まれている。暗号文が適用される事故になる"
             exit 1
           fi
+
+      # 意図した行だけが変わったかをレビューで見られるように、ベースとの差分を出す。差分があっても落とさない。
+      # 描画結果をサマリに載せるので、Secret が描画されていないことを確かめたあとに置く（ベース側も確かめる）
+      - name: Show rendered manifest diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach /tmp/base "$BASE_SHA"
+          kustomize build /tmp/base/k8s/ > /tmp/base.yaml
+          if grep -q "^kind: Secret" /tmp/base.yaml; then
+            echo "::warning::ベースの描画に Secret があるので、差分を出さない"
+            exit 0
+          fi
+          {
+            echo '## kustomize build の差分（ベース → この PR）'
+            echo '```diff'
+            diff -u /tmp/base.yaml /tmp/rendered.yaml || [ $? -eq 1 ]
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # secret.enc.yaml はどのステップも触らないため、`sops -d > secret.enc.yaml`
       # のような取り違えで平文がコミットされても CI が無言で緑になる。
@@ -546,27 +550,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          existing=$(gh label list --limit 200 --json name --jq '.[].name')
-          # バッククォートは文字として探すので、展開させない
-          # shellcheck disable=SC2016
-          wanted=$(awk -F'|' '/^\| `/ { print $3 }' docs/agents/triage-labels.md | grep -oE '`[^`]+`' | tr -d '`')
-          while read -r label; do
-            if ! grep -qxF "$label" <<<"$existing"; then
-              echo "::error::docs/agents/triage-labels.md のラベル ${label} がリポジトリに無い"
-              exit 1
-            fi
-          done <<<"$wanted"
+          gh label list --limit 200 --json name --jq '.[].name' | node scripts/check-triage-labels.mjs
 
       # --no-verify で飛ばしたコミットも止める。昇格 PR のコミットは develop 向けの PR で確認済み。
+      # fork の develop は昇格ではないので、head のリポジトリも確かめる。
       # PR のタイトルや本文は env: で渡し、run: の中に ${{ }} で埋め込まない
       - name: Lint commit messages and PR title
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
+          if [ "$BASE_REF" = main ] && [ "$HEAD_REF" = develop ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            echo "昇格 PR なので飛ばす"
+            exit 0
+          fi
           npx --no-install commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
           printf '%s\n' "$PR_TITLE" | npx --no-install commitlint
 
@@ -578,6 +581,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
           CHANGED_FILES=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA" HEAD)
