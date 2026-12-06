@@ -228,6 +228,13 @@ describe('apiErrorUtils（#428）', () => {
         'Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 5002 ms passed since the start of the transaction.',
       ),
     ],
+    [
+      'トランザクションの実行の時間切れ（P2028、操作名に空白がある batch query、#546）',
+      knownError(
+        'P2028',
+        'Transaction API error: A batch query cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 5002 ms passed since the start of the transaction.',
+      ),
+    ],
     ['P2039 / SQLSTATE 57P02', p2039WithSqlState('57P02')],
     ['P2039 / SQLSTATE 53400', p2039WithSqlState('53400')],
     ['P2039 / SQLSTATE 53300', p2039WithSqlState('53300')],

@@ -158,6 +158,16 @@ describe('prisma のタイムアウト（#546）', () => {
     expect(error.message).toContain('Query read timeout');
   });
 
+  it('正常に終わったクエリとトランザクションの接続は、次のクエリに使い回す', async () => {
+    const prisma = await connectPrisma();
+
+    await prisma.$executeRawUnsafe('SELECT first');
+    await prisma.$transaction((tx) => tx.$executeRawUnsafe('SELECT in_tx'));
+    await prisma.$executeRawUnsafe('SELECT last');
+
+    expect(new Set(fake.received.map((q) => q.connection))).toEqual(new Set([1]));
+  });
+
   it('トランザクション中に打ち切った接続は、次のクエリに使わない', async () => {
     const prisma = await connectPrisma();
     await prisma.$executeRawUnsafe('SELECT 1');

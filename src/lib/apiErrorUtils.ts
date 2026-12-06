@@ -69,10 +69,10 @@ const PG_CONNECTION_ERROR_MESSAGES = new Set([
 
 /**
  * `P2028`（トランザクションの API エラー）のうち時間切れの文言。コードの誤り
- * （`Transaction already closed` など）も同じコードで、見分ける meta が無い（#546）。
+ * （`Transaction already closed` など）も同じコードで、開始待ちと実行の時間切れをまとめて見分ける meta が無い（#546）。
  */
 const TRANSACTION_TIMEOUT_MESSAGE =
-  /Transaction API error: (Unable to start a transaction in the given time\.|A \w+ cannot be executed on an expired transaction\.)/;
+  /Transaction API error: (Unable to start a transaction in the given time\.|A (?:batch )?\w+ cannot be executed on an expired transaction\.)/;
 
 /**
  * P2039 は `error.code` だけでは一時的な障害とクエリの誤りを区別できないため、例外として
