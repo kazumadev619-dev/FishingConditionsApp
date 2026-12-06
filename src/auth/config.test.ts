@@ -21,3 +21,11 @@ it.each([
     'https://app.test/dashboard',
   );
 });
+
+// 守る状態（#553）: セッションはログインから7日で切れ、使っても延びない。
+// 期待値: docs/reference/authentication.md「5. ログアウト」の制約（固定の期限）
+// JWT では使われない updateAge を置くと、「N 時間ごとに更新する」と読めてしまうので、置かない
+it('セッションの期限はログインから7日で、更新の間隔は持たない', () => {
+  expect(baseAuthConfig.session.maxAge).toBe(7 * 24 * 60 * 60);
+  expect(baseAuthConfig.session).not.toHaveProperty('updateAge');
+});

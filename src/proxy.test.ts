@@ -483,18 +483,73 @@ describe('nonce 入りの CSP（#147）', () => {
     expect(a).not.toBe(b);
   });
 
-  it('認証済みのページにも付け、セッション更新の Set-Cookie を落とさない', async () => {
-    const token = await encode({
+  async function validToken(): Promise<string> {
+    return encode({
       token: { id: 'test-user', email: 'test@example.com', sub: 'test-user' },
       secret: AUTH_SECRET,
       salt: COOKIE,
     });
-    const response = await callProxy('/dashboard', token);
+  }
+
+  it('認証済みのページにも nonce 入りの CSP を付ける', async () => {
+    const response = await callProxy('/dashboard', await validToken());
 
     expect(response.headers.get('x-middleware-next')).toBe('1');
     expect(scriptSrc(csps(response).request)).toContainEqual(expect.stringMatching(/^'nonce-/));
-    // Auth.js はリクエストのたびにトークンを作り直して返す。落とすとセッションが延びない
-    expect(response.headers.getSetCookie().some((c) => c.startsWith(`${COOKIE}=`))).toBe(true);
+  });
+
+  // 守る状態（#553）: ログアウトのあとに届いた応答で、セッション Cookie が書き戻らない。
+  // Auth.js は有効な Cookie 付きの要求のたびに、セッション Cookie を再発行する。
+  // 通過させる応答に引き継ぐと、ログアウトのあとに届いた応答で、ログインした状態に戻る。
+  // 期待値: docs/reference/authentication.md「5. ログアウト」
+  it.each([
+    ['ページ', '/dashboard'],
+    ['API', '/api/ports'],
+    ['存在しないパス', '/no-such-page'],
+  ])('通過させる応答（%s）にセッション Cookie を再発行しない', async (_n, pathname) => {
+    const response = await callProxy(pathname, await validToken());
+
+    expect(response.headers.get('x-middleware-next')).toBe('1');
+    expect(response.headers.getSetCookie().filter((c) => c.includes('session-token'))).toEqual([]);
+  });
+
+  it.each(['/login', '/register', '/auth/check-email', '/'])(
+    'ログイン済みの %s の早期リダイレクト応答にも、セッション Cookie を再発行しない',
+    async (pathname) => {
+      const response = await callProxy(pathname, await validToken());
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(`${ORIGIN}/dashboard`);
+      expect(response.headers.getSetCookie().filter((c) => c.includes('session-token'))).toEqual(
+        [],
+      );
+    },
+  );
+
+  // 守る状態: 読めないトークン（署名違い・壊れた値）の削除の Set-Cookie は、応答に残る。
+  // 残さないと、壊れたトークンが期限まで居座る
+  it('読めないトークンの削除の Set-Cookie は残し、値のある再発行は付けない', async () => {
+    const response = await callProxy('/dashboard', 'not-a-valid-token');
+    const sessionCookies = response.headers
+      .getSetCookie()
+      .filter((c) => c.includes('session-token'));
+
+    expect(sessionCookies.length).toBeGreaterThan(0);
+    for (const c of sessionCookies) {
+      expect(c).toMatch(/^__Secure-authjs\.session-token(\.\d+)?=;/);
+      expect(c).toMatch(/Max-Age=0/i);
+    }
+  });
+
+  it('通過させる公開ページでも、読めないトークンの削除の Set-Cookie は引き継ぐ', async () => {
+    const response = await callProxy('/login', 'not-a-valid-token');
+    const sessionCookies = response.headers
+      .getSetCookie()
+      .filter((c) => c.includes('session-token'));
+
+    expect(response.headers.get('x-middleware-next')).toBe('1');
+    expect(sessionCookies.length).toBeGreaterThan(0);
+    for (const c of sessionCookies) expect(c).toMatch(/^__Secure-authjs\.session-token(\.\d+)?=;/);
   });
 
   it('認証判定は proxy を通しても効いている（401 / ログインへのリダイレクト）', async () => {
