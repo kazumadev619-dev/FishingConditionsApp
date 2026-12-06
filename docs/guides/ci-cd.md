@@ -20,19 +20,23 @@ PR作成/push → GitHub Actions CI起動
   │
   ├─ Build Verification（Quality Check 通過後）
   │   ├─ Prisma Client生成
+  │   ├─ 生成した Prisma Client がコミット済みかの確認
   │   └─ Next.js Production Build
   │
   ├─ Kubernetes Manifests（Quality Check とは独立に並列実行）
   │   ├─ kustomize build
   │   ├─ kubeconform -strict（k8s 1.34 スキーマ）
   │   ├─ Secret が描画されていないことの確認
-  │   └─ secret.enc.yaml が暗号化されていることの確認
+  │   ├─ secret.enc.yaml が暗号化されていることの確認
+  │   └─ ベースとのレンダリング差分をジョブサマリに出す（PR のみ）
   │
   ├─ Docker Images（migrator と runner のイメージをビルド。Quality Check とは独立に並列実行）
   │
   ├─ E2E Environment（PostgreSQL・Redis の service container + 上流スタブでスモークと Playwright E2E を実行）
   │
-  └─ CI Summary（上の5ジョブを集約。ブランチ保護の必須チェック。E2E Environment は main 向け PR のみ合否に含める）
+  ├─ Repository Rules（Python の単体テスト、リンク、triage ラベル、commitlint、PR の検査）
+  │
+  └─ CI Summary（上の6ジョブを集約。ブランチ保護の必須チェック。E2E Environment は main 向け PR のみ合否に含める）
 ```
 
 ## 🚀 実装済みCI
@@ -46,7 +50,7 @@ PR作成/push → GitHub Actions CI起動
 **実行環境:**
 - OS: `ubuntu-26.04`（`ubuntu-latest` にはしない。Docker Images ジョブは `ubuntu-26.04-arm`）
 - Node.js: `26.x`
-- タイムアウト: Quality Check 10分 / Build 15分 / Manifests 5分 / Docker Images 30分
+- タイムアウト: Quality Check 10分 / Build 15分 / Manifests 5分 / Docker Images 30分 / E2E Environment 15分 / Repository Rules 10分
 
 #### ジョブ1: Code Quality Check
 
@@ -80,6 +84,10 @@ PR作成/push → GitHub Actions CI起動
 - フォーマットチェックは **チェックのみ** で自動修正はしません
 - ローカルでの修正を推奨: `npm run lint-and-format`
 - Huskyによりコミット時に自動整形されます
+
+##### Prisma の migration の凍結
+
+`prisma/migrations/` に新しいフォルダやファイルを足すと、Vitest の `scripts/prisma-migrations.test.ts` が落ちます（[#538](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/538)）。スキーマの変更は Fishing-api の goose で行います。
 
 #### ジョブ2: Build Verification
 
@@ -125,9 +133,15 @@ steps:
 
 Postgres・Redis を service container で用意し、`npm run e2e:up` で E2E 用の環境を立てて `npm run e2e:smoke` と `npm run test:e2e`（Playwright / Chromium）を流す。`main` 向け PR のときだけ、続けてダミーの Maps のキーで `e2e:up` し直し、Maps の初期化に失敗したときの E2E（#451）を流す（ビルドが1回増えるため）。失敗時は `e2e:down` で `.e2e/` を消す前に `.e2e/app.log`・`.e2e/stub.log` の末尾をログに出し、`playwright-report/` と `test-results/` を 7 日間 artifact として残す。`services:` はジョブをまたいで共有できないので、実 DB のテスト（#354）は、このジョブにステップを足すか、同じ定義を写して使う。詳細は [e2e-env.md](./e2e-env.md)。
 
+#### Repository Rules
+
+Python の単体テスト（hook・mutate.py・deps.py）、Markdown のリンク切れ、triage ラベルの実在を確かめる。PR では加えて、コミットメッセージとタイトルの commitlint（同じリポジトリの `develop` から `main` への昇格 PR を除く）と、`scripts/check-pr.mjs`（main 向けは同じリポジトリの `develop` からだけ、issue の閉じ方、テストや高リスク箇所を変えたときの本文の掲載）を流す。PR 本文だけを直しても走り直さないので、空のコミットを push するか PR を開き直す。
+
+Build Verification は `src/generated` が生成し直されていることを、Kubernetes Manifests はベースとのレンダリング差分をジョブサマリに出すことも行う。
+
 #### ジョブ6: CI Summary
 
-Code Quality Check、Build、Manifests、Docker Images、E2E Environment の結果を集約し、GitHub Actions Summaryに表示します。前4ジョブのいずれかが失敗すると失敗します。E2E Environment は `main` 向け PR（`github.event_name == 'pull_request' && github.base_ref == 'main'`）のときだけ合否に含め、`develop` 向け PR や `push` では参考結果として表示のみ行います。
+Code Quality Check、Build、Manifests、Docker Images、Repository Rules、E2E Environment の結果を集約し、GitHub Actions Summaryに表示します。E2E Environment 以外のいずれかが失敗すると失敗します。E2E Environment は `main` 向け PR（`github.event_name == 'pull_request' && github.base_ref == 'main'`）のときだけ合否に含め、`develop` 向け PR や `push` では参考結果として表示のみ行います。
 
 ```
 ✅ 成功時: "🟢 All checks passed!"
@@ -190,7 +204,6 @@ TypeScriptルール(`@typescript-eslint/*`)が全ファイル(`.js`含む)に適
 
 | ファイル | 形式 | sourceType |
 |---------|------|-----------|
-| `commitlint.config.js` | CommonJS | `commonjs` |
 | `postcss.config.js` | ESM | `module` |
 | `next.config.mjs` | ESM | `module` |
 
@@ -247,7 +260,7 @@ npm run lint:fix
 npm run format
 
 # または再コミット（Huskyが自動整形）
-git add .
+git add <直したファイル>
 git commit --amend --no-edit
 ```
 

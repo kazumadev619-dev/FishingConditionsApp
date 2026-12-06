@@ -323,7 +323,7 @@ Kubernetes へのデプロイ手順（k3s 本番環境、SOPS による Secret �
 マニフェストと同じ場所にある [k8s/README.md](../../k8s/README.md) にまとめている。
 ローカル開発に Kubernetes は使わず、この docker compose 環境に一本化している。
 
-本番環境のデプロイ先として Raspberry Pi 5 上の k3s（Cloudflare Tunnel + Traefik）を用意しているが、初回デプロイはまだ行っていない。
+本番環境のデプロイ先として Raspberry Pi 5 上の k3s（Cloudflare Tunnel + Traefik）を使う。`main` への push で `deploy.yml` がデプロイする。
 
 ---
 
@@ -392,8 +392,8 @@ docker compose exec postgres pg_isready -U postgres
 # データベースが存在するか確認
 docker compose exec postgres psql -U postgres -l
 
-# 接続文字列を確認
-docker compose exec app env | grep DATABASE_URL
+# 接続文字列が設定されているかだけを確かめる（値は出さない）
+docker compose exec app sh -c 'test -n "$DATABASE_URL" && echo set'
 ```
 
 ---

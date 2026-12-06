@@ -8,6 +8,7 @@ import console from 'node:console';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { encode } from 'next-auth/jwt';
+import { sessionTokenFor } from '../session-token.mjs';
 import { E2E_AUTH_SECRET, E2E_USERS } from './users.mjs';
 
 export const COOKIE_NAME = 'authjs.session-token';
@@ -24,7 +25,7 @@ export async function sessionCookie(which = 'verified', secret = E2E_AUTH_SECRET
     throw new Error(`知らない E2E ユーザー: ${String(which)}`);
   }
   const value = await encode({
-    token: { id: u.id, email: u.email, sub: u.id },
+    token: sessionTokenFor(u),
     secret,
     salt: COOKIE_NAME,
     maxAge: 60 * 60 * 6,

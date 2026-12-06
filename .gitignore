@@ -245,3 +245,11 @@ docs/superpowers/
 # Playwright E2E テスト出力
 /test-results/
 /playwright-report/
+
+# 秘密鍵と kubeconfig（scripts/agent-docs.test.ts が確かめる）
+*.key
+*_rsa
+*kubeconfig*
+
+# Python のキャッシュ
+__pycache__/
