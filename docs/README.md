@@ -8,7 +8,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 
 - 仕様の正: [reference/](./reference/) のうち、冒頭の「状態」が「仕様（正）」の5文書（[scoring-algorithm.md](./reference/scoring-algorithm.md)、[authentication.md](./reference/authentication.md)、[api-error-handling.md](./reference/api-error-handling.md)、[api-integration.md](./reference/api-integration.md)、[observability.md](./reference/observability.md)）。実装と違えば、実装の誤りとして扱う（[ADR-010](./adr/010-spec-source-of-truth.md)）
 - API の形（Fishing-api）は [openapi/fishing-api.yaml](../openapi/fishing-api.yaml)。データの形は [src/types/](../src/types/) と [prisma/migrations/](../prisma/migrations/)
-- 説明（参考）: `reference/` のそのほかの文書（アーキテクチャ、認証の図解、外部 API など）。実装と違うときは実装が優先される
+- 説明（参考）: `reference/` のそのほかの文書（アーキテクチャ、認証の図解、Google Maps API、スコア計算のテストケースなど）。実装と違うときは実装が優先される
 - 決めた理由: [adr/](./adr/)（なぜ A ではなく B を選んだか）
 - 手順: [guides/](./guides/)（開発環境、Docker、CI、E2E。k8s は [../k8s/README.md](../k8s/README.md)）
 - 測定の記録: [perf/](./perf/)（日付つき。後から書き換えない）

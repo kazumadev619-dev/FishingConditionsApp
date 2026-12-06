@@ -22,7 +22,7 @@ npx vitest run <関連ディレクトリ> --reporter=verbose && npm run type-che
 ```
 
 CI のガード（ワークフローの `run:`）は、[`mutation-test`](../mutation-test/SKILL.md) の「CI のガードを試す」で抜き出して流す。
-PR で足したテストの名前が、出力にすべてあることを確かめる（include 外のファイルは、緑でも何も検証していない。`.skip`・`.only` は ESLint が落とすが、`skipIf`・`runIf`・`todo` は落とさない）。
+PR で足したテストの名前が、出力にすべてあることを確かめる（include 外のファイルは、緑でも何も検証していない。`.skip`・`.only` は ESLint が落とすが、`skipIf`・`runIf`・`todo` と、`e2e/*.spec.ts` の `test.skip`・`test.only`（対象は `**/*.test.{ts,tsx}`）は落とさない）。
 
 ### 2. 何を保証するテストか
 
@@ -58,7 +58,7 @@ PR で足したテストの名前が、出力にすべてあることを確か�
 ### 5. テストの質
 
 `docs/guides/testing-policy.md` 3節の兆候で見る。そのほかに次を確かめる。
-- スナップショット: ESLint が止めるのは `toMatchSnapshot` だけ。`toMatchInlineSnapshot`・`toMatchFileSnapshot` の追加と `-u` での更新は、いまの出力を期待値にしている（4節）
+- スナップショット: ESLint が止めるのは `toMatchSnapshot` だけ。`toMatchInlineSnapshot`・`toMatchFileSnapshot`・`toThrowErrorMatchingSnapshot` 系の追加と `-u` での更新は、いまの出力を期待値にしている（4節）
 - 名前と中身のずれ（「障害を守る」と言いながら、モックの戻り値を見ているだけ、など）
 - 合算の期待値（`windScore + 20`）。落ちたときに原因を絞れるか
 - 非同期: `.resolves` / `.rejects` の `await` 漏れ（vitest 5 はエラーにする）、fake timers の進め忘れ、`Date.now` の未固定

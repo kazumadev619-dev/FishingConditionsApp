@@ -5,9 +5,13 @@ import { describe, expect, it } from 'vitest';
 // 実際に違反を落とすことを確かめる。設定を直したときに黙って効かなくなるのを防ぐ。
 const eslint = new ESLint({ cwd: process.cwd() });
 
-async function lint(filePath: string, code: string) {
+async function lintMessages(filePath: string, code: string) {
   const [result] = await eslint.lintText(code, { filePath });
-  return result.messages.map((m) => m.ruleId);
+  return result.messages;
+}
+
+async function lint(filePath: string, code: string) {
+  return (await lintMessages(filePath, code)).map((m) => m.ruleId);
 }
 
 describe('テストファイルの ESLint ルール', () => {
@@ -23,6 +27,17 @@ describe('テストファイルの ESLint ルール', () => {
     ],
   ])('%s を落とす', async (_name, code, ruleId) => {
     expect(await lint('src/sample.test.ts', code)).toContain(ruleId);
+  });
+
+  it.each([
+    ['it.skip', "it.skip('x', () => {});\n"],
+    ['it.only', "it.only('x', () => {});\n"],
+    ['toMatchSnapshot', "it('x', () => { expect(1).toMatchSnapshot(); });\n"],
+  ])('%s の重大度は error（warn に緩めると落ちる）', async (_name, code) => {
+    const messages = await lintMessages('src/sample.test.ts', code);
+    expect(messages.length).toBeGreaterThan(0);
+    // 2 = error。警告（1）では CI の lint が落ちない
+    expect(messages.map((m) => m.severity)).toEqual(messages.map(() => 2));
   });
 
   it('ふつうのテストは通す', async () => {
