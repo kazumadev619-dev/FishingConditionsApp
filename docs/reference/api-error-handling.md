@@ -2,7 +2,7 @@
 
 > - **状態**: 仕様（正）
 > - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/email.ts`、`src/lib/token.ts`、`src/app/auth/verification-error/page.tsx`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`
-> - **最終確認**: 2026-12-06（#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
+> - **最終確認**: 2026-12-06（#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した。#546 で、DB の接続とクエリのタイムアウト、`Query read timeout` と時間切れの `P2028` の判定を足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
 
 ## 概要
 
@@ -225,17 +225,31 @@ const RETRYABLE_STATUS_CODES = [
 - `getErrorMessage(error: ApiError): string`: `ApiErrorType` から、利用者向けの日本語のメッセージを返す。
 - `logApiError(error: ApiError, context?)`: `{ ...context, type: 'API_ERROR', errorType, statusCode, message, retryable, timestamp }` を、メッセージ `API request failed` で `logger.error` に出す。`type`・`errorType`・`statusCode`・`message`・`retryable`・`timestamp` は context で上書きできない（固定フィールドが後に来る）。
 - `createApiErrorResponse(error: ApiError, context?, extraFields?)`: `logApiError` で記録したうえで、タイムアウト（`TIMEOUT`）は HTTP 504、それ以外（4xx・429 を含む）は HTTP 502 で固定文言を返す。
-- `logDatabaseError(error, context?)`: Prisma の接続・到達不能・認証・初期化失敗（`P1000`・`P1001`・`P1002`・`P1003`・`P1008`・`P1010`・`P1011`・`P1017`・`P2024`・`P2037`、`ECONNREFUSED` 等のソケットコード、`P2039`（例外、下記）、`PrismaClientInitializationError`、および `pg`/`pg-pool` の接続タイムアウト・プール枯渇・切断メッセージ）を判定して `{ ...context, type: 'DB_ERROR', code, err }`（固定の項目が context より後に来るので、context では上書きできない。`code` は例外から取れたものだけを出し、context の `code` は使わない。例外から取れないときは出さない）を、メッセージ `Database request failed` で `logger.error` に出して `true` を返す。該当しない例外は何もせず `false` を返す。
+- `logDatabaseError(error, context?)`: Prisma の接続・到達不能・認証・初期化失敗（`P1000`・`P1001`・`P1002`・`P1003`・`P1008`・`P1010`・`P1011`・`P1017`・`P2024`・`P2037`、`ECONNREFUSED` 等のソケットコード、`P2039`（例外、下記）、`PrismaClientInitializationError`、`P2028`（例外、下記）、および `pg`/`pg-pool` の接続タイムアウト・クエリタイムアウト（`Query read timeout`）・プール枯渇・切断メッセージ）を判定して `{ ...context, type: 'DB_ERROR', code, err }`（固定の項目が context より後に来るので、context では上書きできない。`code` は例外から取れたものだけを出し、context の `code` は使わない。例外から取れないときは出さない）を、メッセージ `Database request failed` で `logger.error` に出して `true` を返す。該当しない例外は何もせず `false` を返す。
   - `P2039` の例外: `P2039` は DB 停止もクエリの誤りも同じコードで返るため、ここだけ `error.code` で判定できない（#428 に記録済み）。`error.meta.driverAdapterError.cause.originalCode`（SQLSTATE）だけを読み、`08` で始まるもの、`57P01`〜`57P03`、`53` で始まるものは 503、それ以外（`42601` など）は 500 にする。`error.message` は解析しない。meta が読めないときは 500 に倒す。
   - 切断メッセージには、`pg` の `Client has encountered a connection error and is not queryable`（接続が壊れたあとのクエリ。`$transaction` の途中で起きうる）を含む（#482）。
+  - `P2028` の例外（#546）: Prisma はトランザクションの時間切れとコードの誤りを同じ `P2028` で返し、2 種類の時間切れをまとめて見分けられるコードや meta が無いので、ここは `error.message` で判定する。`Unable to start a transaction in the given time.`（開始待ちの時間切れ）と `cannot be executed on an expired transaction`（実行時間の時間切れ）は 503、それ以外（`Transaction already closed`、`Transaction not found` など）は 500 にする。
   - 判定の対象にしない経路（#474）。この判定を使う入口（`createDatabaseErrorResponse` か `logDatabaseError` を呼ぶ所。下の[「DB を使う入口」](#db-を使う入口)の表）は、次の経路を通らない。通るコードを足すときは、対象に含めるかを決め直す。
     - `$queryRaw` 系の `P2010`（認証失敗 `28P01`、DB 不存在 `3D000`、`57P01` などがこのコードになる）: `src/` で `$queryRaw` を使うのは `/readyz` だけで、`/readyz` はこの判定を使わず、すべての失敗を `DB_ERROR` にする。
-    - `pg` の `query_timeout`（`Query read timeout`）: `src/lib/prisma.ts` は `query_timeout` を設定していない。設定するとき（接続文字列での指定を含む）は、対象に含めるかを決め直す。
   - `08` で始まる SQLSTATE は、モデルのクエリでは上の `P2039` の例外で 503 になる。`$queryRaw` 経由は上の `P2010` と同じ扱い。
 
 - `createDatabaseErrorResponse(error, context?)`: `logDatabaseError` が `true` なら HTTP 503 の固定文言（`code` は `DB_UNAVAILABLE`）を返す。`false` なら `null` を返し、呼び出し元で 500（想定外）として扱う。
 
 上流 API を呼ぶルート（`/api/weather`、`/api/scores`、`/api/conditions/tide`、`/api/locations/search`）は `createApiErrorResponse` を使っている。DB を使う入口は、次の節にある。
+
+## DB のタイムアウト（`src/lib/prisma.ts`）
+
+| 設定 | 値 | 打ち切るもの |
+|---|---|---|
+| `connectionTimeoutMillis` | 10,000ms | 接続の確立と、プールの空き接続を待つ時間 |
+| `query_timeout` | 10,000ms | 1 回のクエリの応答を待つ時間 |
+
+- 10 秒にする理由（#546）: 本番の DB（Neon）が autosuspend から復帰する時間は、[Neon の文書](https://neon.com/docs/connect/connection-latency)では通常数百 ms で、同じ文書の `pg` の例も接続タイムアウトを 10,000ms にしている。復帰で誤って打ち切らない余裕がある。本番では実測していない。
+- `$transaction` には、別に Prisma の既定の上限（開始待ち `maxWait` 2 秒、実行 `timeout` 5 秒）がある。超えると `P2028` になる（扱いは上の `P2028` の例外）。
+- トランザクションの中でクエリが打ち切られると、`ROLLBACK` が DB に届かないまま接続が返ることがある。トランザクションが終わっていない接続は、プールに戻さず閉じる。戻すと、次のリクエストの書き込みが同じトランザクションに入り、成功に見えて確定しない。
+- トランザクションの中で DB が止まると、打ち切りまで 10 秒より長くかかる。クエリの打ち切り（10 秒）のあと、`ROLLBACK` の打ち切りも待つため、最悪 15〜20 秒になる（Prisma の既定の `timeout` 5 秒での実測は約 15 秒）。
+- クライアントが打ち切っても、DB 側でそのクエリが止まるとは限らない。打ち切られた書き込みが、あとで反映されることがある。
+- `/readyz` の 3,000ms の打ち切りは、これとは別にある。`prisma/seed.ts` と `scripts/` の接続には設定しない。
 
 ## DB を使う入口
 
