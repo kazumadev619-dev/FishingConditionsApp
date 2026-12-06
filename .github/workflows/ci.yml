@@ -547,6 +547,8 @@ jobs:
         run: |
           set -euo pipefail
           existing=$(gh label list --limit 200 --json name --jq '.[].name')
+          # バッククォートは文字として探すので、展開させない
+          # shellcheck disable=SC2016
           wanted=$(awk -F'|' '/^\| `/ { print $3 }' docs/agents/triage-labels.md | grep -oE '`[^`]+`' | tr -d '`')
           while read -r label; do
             if ! grep -qxF "$label" <<<"$existing"; then
