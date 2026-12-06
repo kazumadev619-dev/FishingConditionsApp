@@ -62,6 +62,20 @@ jobs:
       - name: Run TypeScript type check
         run: npm run type-check
 
+      # 仕様の固定コミットを取り直し、コミットした仕様と生成物に一致することを確かめる（#495）
+      # 取得がまれに fetch failed になるので3回まで試す。不一致は毎回同じ結果なので、そのまま落ちる
+      - name: Check Fishing-api spec and generated types
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if npm run openapi:check; then
+              exit 0
+            fi
+            echo "openapi:check が失敗した（${attempt}/3 回目）"
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          exit 1
+
       # 7. ユニットテスト（Vitest）
       - name: Run unit tests
         run: npm run test
