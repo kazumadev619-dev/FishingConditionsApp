@@ -7,12 +7,13 @@ import { loadSpecDocs } from './check-spec-docs.mjs';
 // エージェント向けの文章に書いていた決まりのうち、機械で確かめられるもの。
 const root = resolve(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
-const listMarkdown = (dir: string): string[] =>
+const listFiles = (dir: string, accept: (name: string) => boolean): string[] =>
   readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return listMarkdown(path);
-    return entry.name.endsWith('.md') ? [path] : [];
+    if (entry.isDirectory()) return listFiles(path, accept);
+    return accept(entry.name) ? [path] : [];
   });
+const isMarkdown = (name: string) => name.endsWith('.md');
 
 describe('複数エージェントの共有構成（ADR-013）', () => {
   it.each([
@@ -35,17 +36,43 @@ describe('複数エージェントの共有構成（ADR-013）', () => {
 
 describe('索引と仕様文書の対応する実装', () => {
   // docs/README.md は人向けの地図。エージェントには読ませず、判断の入口は AGENTS.md と skill に置く
-  it('エージェントの指示（AGENTS.md・skill・agent）は docs/README.md を参照しない', () => {
-    const files = [
+  it('エージェントの指示は docs/README.md を参照しない', () => {
+    const instructions = [
       'AGENTS.md',
-      ...['.agents/skills', '.agents/agents'].flatMap((dir) => listMarkdown(dir)),
+      ...listFiles('.agents/skills', isMarkdown),
+      ...listFiles('.agents/agents', isMarkdown),
+      ...listFiles('.agents/hooks', () => true),
+      ...listFiles('docs/agents', isMarkdown),
     ];
-    expect(files.filter((path) => read(path).includes('docs/README.md'))).toEqual([]);
+    // 対象が空振りしていないこと（置き場所が変わったときに気づく）
+    expect(instructions).toEqual(
+      expect.arrayContaining([
+        'AGENTS.md',
+        '.agents/skills/maintain-verification/SKILL.md',
+        '.agents/agents/pr-verifier.md',
+        '.agents/hooks/command_guard.py',
+        'docs/agents/domain.md',
+      ]),
+    );
+    // docs/README(.md)（拡張子なしも）、docs/ へのリンク、docs/agents からの ../README.md。
+    // 別リポジトリの fishing-infra/docs/README.md のような前置きつきは参照とみなさない
+    const readme = /(?<![\w./-])(?:\.{1,2}\/)*docs\/README(?:\.md)?(?![\w.-])/;
+    const docsDirLink = /\]\((?:\.{1,2}\/|\/)*docs\/?[#)]/;
+    const upLink = /\]\((?:\.{1,2}\/)+README(?:\.md)?[#)]/;
+    const refs = instructions.filter((path) => {
+      const text = read(path);
+      return (
+        readme.test(text) ||
+        docsDirLink.test(text) ||
+        (path.startsWith('docs/agents/') && upLink.test(text))
+      );
+    });
+    expect(refs).toEqual([]);
   });
 
-  it('guides・reference・perf の文書は docs/README.md から辿れる', () => {
+  it('guides・reference・perf・adr の文書は docs/README.md から辿れる', () => {
     const index = read('docs/README.md');
-    const missing = ['guides', 'reference', 'perf'].flatMap((dir) =>
+    const missing = ['guides', 'reference', 'perf', 'adr'].flatMap((dir) =>
       readdirSync(resolve(root, 'docs', dir))
         .filter((name) => name.endsWith('.md'))
         .map((name) => `${dir}/${name}`)

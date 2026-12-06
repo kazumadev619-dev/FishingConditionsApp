@@ -13,7 +13,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 - 測定の記録: [perf/](./perf/)（日付つき。後から書き換えない）
 - 進捗と予定: [roadmap.md](./roadmap.md)
 
-文書と実装が食い違ったときは、上の「仕様の正」を読む。ここに書いたパスは、CI のリンク検査（`scripts/check-doc-links.mjs`）が実在を確かめる。
+文書と実装が食い違ったときは、上の「仕様の正」を読む。リンクにしたパスは、CI のリンク検査（`scripts/check-doc-links.mjs`）が実在を確かめる。
 
 以降は、目的から文書を探す索引。
 
@@ -46,6 +46,9 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | 監視の構成と選定理由を知りたい | [adr/005-monitoring-platform.md](./adr/005-monitoring-platform.md) |
 | アプリが何をどんな名前で計測しているか（トレース・メトリクス・ログの `trace_id`・スポット取得ログ）を知りたい | [reference/observability.md](./reference/observability.md) |
 | 画面デザインの方針を知りたい | [adr/006-design-system.md](./adr/006-design-system.md) |
+| 開発のツールチェーン（リンター・フォーマッター・フック）を選んだ理由を知りたい | [adr/001-harness-tooling.md](./adr/001-harness-tooling.md) |
+| DB への接続が `sslmode=require` な理由を知りたい | [adr/004-db-tls-sslmode.md](./adr/004-db-tls-sslmode.md) |
+| Codex 版 AI factory（Watcher）を削除した理由と、戻し方を知りたい | [adr/011-remove-codex-factory.md](./adr/011-remove-codex-factory.md) |
 | なぜこの技術を選んだか知りたい | [adr/](./adr/) |
 | 開発の進捗と今後の予定を知りたい | [roadmap.md](./roadmap.md) |
 
