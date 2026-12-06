@@ -158,6 +158,8 @@
 ログアウトの時点で処理中だった要求の応答があとから届いても、そのブラウザは未ログインのままです。
 
 - 制約: ログアウトと並行して処理中だった**ログインの要求**（パスワード、Google）は、新しいセッションを発行するので、ログアウトのあとに届くと、ログインした状態になります。再発行ではなく、利用者が送ったログインの結果なので、この変更では防ぎません。
+- 制約: セッションの更新（`useSession().update()`、`POST /api/auth/session` の `data`）の結果は、Cookie に保存されません。いまのコードは使っていません。使い始めるときは、この方式を見直します。
+- 制約: セッション Cookie が分割されるほど大きいトークンで、分割の数が変わる応答（約 3.9KB の境目をまたぐとき）は、古い分割の削除だけが返り、新しい値は返りません。その要求でログアウトした状態になります（安全な側に倒れます）。いまの小さいトークンでは起きません。
 - 制約: セッション Cookie の中の `id` が空・UUID でない古いトークンは、引き直した `id` が Cookie に保存されません。そのため期限まで、要求のたびに DB で引き直します（`jwtCallback`。[#375](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/375)、[#482](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482)）。
 
 実装では、`AppSidebar.tsx` が `next-auth/react` の `signOut({ callbackUrl: '/login' })` を呼びます。ただし `redirect` コールバック（`src/auth/config.ts`）が行き先を `/dashboard` に置き換えるため、`/login` へは、未ログインで `/dashboard` を開いたときのアクセス制御で移ります。

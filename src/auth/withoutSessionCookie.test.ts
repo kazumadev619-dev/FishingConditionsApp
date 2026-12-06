@@ -82,3 +82,12 @@ describe('withoutSessionCookie', () => {
     expect(result.headers.getSetCookie()).toEqual([]);
   });
 });
+
+// 読めない Expires は、削除かどうか決められない。削除の指示を落とすより、再発行を通す方が危ういので、再発行として除く
+it('Expires が日付として読めない値のセッション Cookie は、再発行として除く', () => {
+  const result = withoutSessionCookie(
+    responseWith(['authjs.session-token=VALUE; Path=/; Expires=not-a-date']),
+  );
+
+  expect(result.headers.getSetCookie()).toEqual([]);
+});
