@@ -213,6 +213,21 @@ describe('apiErrorUtils（#428）', () => {
       'pg の接続が壊れたあとのクエリ（トランザクション中）',
       new Error('Client has encountered a connection error and is not queryable'),
     ],
+    ['pg の query_timeout（#546）', new Error('Query read timeout')],
+    [
+      'トランザクションの開始待ちの時間切れ（P2028、#546）',
+      knownError(
+        'P2028',
+        'Transaction API error: Unable to start a transaction in the given time.',
+      ),
+    ],
+    [
+      'トランザクションの実行の時間切れ（P2028、#546）',
+      knownError(
+        'P2028',
+        'Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 5002 ms passed since the start of the transaction.',
+      ),
+    ],
     ['P2039 / SQLSTATE 57P02', p2039WithSqlState('57P02')],
     ['P2039 / SQLSTATE 53400', p2039WithSqlState('53400')],
     ['P2039 / SQLSTATE 53300', p2039WithSqlState('53300')],
@@ -266,7 +281,23 @@ describe('apiErrorUtils（#428）', () => {
     const partialPgLikeErr = new Error('unexpected error: Connection terminated unexpectedly');
     const subclassErr = new TypeError('Connection terminated');
 
+    // P2028 はコードの誤りにも使われる。時間切れ以外は DB 障害にしない（#546）
+    const closedTxErr = knownError(
+      'P2028',
+      'Transaction API error: Transaction already closed: A query cannot be executed on a committed transaction.',
+    );
+    const missingTxErr = knownError('P2028', 'Transaction API error: Transaction not found.');
+
+    // 時間切れの文言があっても、P2028 でなければ DB 障害にしない
+    const otherCodeTimeoutMessageErr = knownError(
+      'P2002',
+      'Transaction API error: Unable to start a transaction in the given time.',
+    );
+
     for (const err of [
+      otherCodeTimeoutMessageErr,
+      closedTxErr,
+      missingTxErr,
       uniqueErr,
       notFoundErr,
       tableMissingErr,
