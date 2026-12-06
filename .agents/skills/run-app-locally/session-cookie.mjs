@@ -10,7 +10,7 @@ import process from 'node:process';
 import { URL } from 'node:url';
 import { encode } from 'next-auth/jwt';
 import pg from 'pg';
-import { sessionTokenFor } from './session-token.mjs';
+import { sessionTokenFor } from '../../../scripts/session-token.mjs';
 
 const [jarPath, email] = process.argv.slice(2);
 if (!jarPath) {

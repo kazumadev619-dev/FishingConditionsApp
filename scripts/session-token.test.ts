@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionTokenFor } from '../.agents/skills/run-app-locally/session-token.mjs';
+import { sessionTokenFor } from './session-token.mjs';
 import { jwtCallback } from '../src/auth/callbacks/jwtCallback';
 import { sessionCallback } from '../src/auth/callbacks/sessionCallback';
 
