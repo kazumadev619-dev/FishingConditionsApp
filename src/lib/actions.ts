@@ -169,13 +169,13 @@ export async function signup(_prevState: string | undefined, formData: FormData)
 
     // Prisma Validation Error
     if (error instanceof Prisma.PrismaClientValidationError) {
-      logger.error({ message: error.message }, 'Prisma validation error');
+      logger.error({ err: error }, 'Prisma validation error');
       return 'データの検証に失敗しました。入力内容を確認してください。';
     }
 
     // Generic error fallback
     if (error instanceof Error) {
-      logger.error({ message: error.message }, 'Unexpected error');
+      logger.error({ err: error }, 'Unexpected error');
     }
 
     return 'ユーザーの作成に失敗しました。時間をおいて再度お試しください。';
