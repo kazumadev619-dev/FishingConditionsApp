@@ -715,6 +715,9 @@ CURL_VALUE_LETTERS = set("bcdDeEFhHmoPQrtTuUwxXyYzCAK")
 CURL_VALUE_LONG = {"--data", "--data-raw", "--data-binary", "--header", "--output", "--write-out", "--request", "--user-agent"}
 
 
+CURL_WRITES_HEADERS = re.compile(r"%header\{|%\{header_json\}")
+
+
 def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
     """Cookie を付けた curl は、応答の Set-Cookie（作り直されたトークン）を出力や jar に残さない。"""
     args = cmd.args
@@ -724,19 +727,25 @@ def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
         with_cookie = False
         exposing: Optional[str] = None
         skip = False
-        for a in args[k + 1 :]:
+        rest = args[k + 1 :]
+        for index, a in enumerate(rest):
+            # `-w` / `--write-out` の書式に応答ヘッダを出す指定がある
+            if CURL_WRITES_HEADERS.search(a):
+                previous = rest[index - 1] if index else ""
+                if a.startswith(("-w", "--write-out=")) or previous == "--write-out" or re.match(r"^-[A-Za-z]*w$", previous):
+                    exposing = "-w（応答ヘッダ）"
             if skip:
                 skip = False
             elif a.startswith("--"):
                 name = a.split("=", 1)[0]
                 with_cookie = with_cookie or name == "--cookie"
-                if name in ("--include", "--verbose", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii"):
+                if name in ("--include", "--head", "--verbose", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii"):
                     exposing = name
                 skip = "=" not in a and name in CURL_VALUE_LONG | {"--cookie", "--cookie-jar", "--dump-header"}
             elif a.startswith("-"):
                 for i, ch in enumerate(a[1:], start=1):
                     with_cookie = with_cookie or ch == "b"
-                    if ch in "ivDc":
+                    if ch in "iIvDc":
                         exposing = f"-{ch}"
                     if ch in CURL_VALUE_LETTERS:
                         skip = i == len(a) - 1

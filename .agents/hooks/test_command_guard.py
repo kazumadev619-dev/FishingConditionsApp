@@ -44,6 +44,19 @@ class VerifierTest(unittest.TestCase):
         "gh pr review 1 --approve",
         "gh issue create --title x",
         "kubectl get pods",
+        "gh pr ready 1",
+        "gh --repo o/r pr comment 1 --body x",
+        "gh pr -R o/r comment 1 --body x",
+        "gh api -X POST repos/o/r/issues/1/comments",
+        "gh api -XDELETE repos/o/r/issues/comments/1",
+        "gh api --method=PATCH repos/o/r/pulls/1",
+        "gh api repos/o/r/issues/1/comments -f body=x",
+        "gh api repos/o/r/issues/1/comments -F body=@x.md",
+        "gh api repos/o/r/issues --field=title=x",
+        "gh api repos/o/r/issues --input body.json",
+        'bash -c "git push"',
+        'bash -lc "git push"',
+        "sh -ec 'git commit -m x'",
     ]
 
     def test_block_writes_by_verifier(self):
@@ -58,7 +71,10 @@ class VerifierTest(unittest.TestCase):
                 self.assertIsNone(command_guard.check(command, agent_type="general-purpose"))
 
     def test_verifier_can_read(self):
-        for command in ["gh pr view 1 --json files", "gh pr diff 1", "git fetch origin", "git diff --stat", "gh issue view 2"]:
+        for command in ["gh pr view 1 --json files", "gh pr diff 1", "git fetch origin", "git diff --stat", "gh issue view 2",
+                        "gh --repo o/r pr view 1", "gh pr -R o/r diff 1",
+                        "gh api repos/o/r/pulls/1/comments", "gh api -X GET repos/o/r/pulls --paginate",
+                        "gh api --method=get repos/o/r/pulls", 'bash -lc "git log -1"']:
             with self.subTest(command=command):
                 self.assertIsNone(command_guard.check(command, agent_type="pr-verifier"))
 

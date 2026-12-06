@@ -40,6 +40,11 @@ describe('ベースブランチと issue の閉じ方', () => {
     },
   );
 
+  it('コードブロックの中の書き方の例は、閉じ方の指定とみなさない', () => {
+    const body = '悪い例:\n```\nCloses #1 #2\n```\nCloses #3';
+    expect(run({ base: 'main', head: 'develop', body }).errors).toEqual([]);
+  });
+
   it('main 向けで1行1件なら通る', () => {
     const body = 'Closes #129\nCloses #133, closes #134\n\nRefs #110 #111';
     expect(run({ base: 'main', head: 'develop', body }).errors).toEqual([]);

@@ -56,7 +56,7 @@ curl -s -b "$J" -o /dev/null -w '%{http_code}\n' http://localhost:3000/dashboard
 
 - email を省くと最初に作られたユーザーを使う。有効期限は1時間
 - jar は作った時点から権限 600。既にあるファイルには書かないので、同じパスに作り直すときは先に消す
-- curl に `-i` `-v` `-D` `-c` を付けない（`Set-Cookie` のトークンが出る。`secret_guard` が止める）
+- curl に `-i` `-I` `-v` `-D` `-c` や、応答ヘッダを出す `-w` を付けない（`Set-Cookie` のトークンが出る。`secret_guard` が止める）
 - 終わったら jar を消す
 
 ## 4. 実際の DB で挙動を確かめる

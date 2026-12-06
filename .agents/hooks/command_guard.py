@@ -21,6 +21,8 @@ from typing import List, Optional
 import secret_guard
 
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
+GH_VALUE_FLAGS = {"-R", "--repo"}
+GH_API_BODY_LONG = {"--field", "--raw-field", "--input"}
 GH_WRITES = {
     "pr": {"comment", "review", "create", "edit", "merge", "close", "reopen", "ready"},
     "issue": {"comment", "create", "edit", "close", "reopen", "delete"},
@@ -38,12 +40,34 @@ def in_main_worktree(cwd: Optional[str]) -> bool:
     return result.returncode == 0 and lines[0] == lines[1]
 
 
+def gh_api_writes(rest: List[str]) -> bool:
+    """GET 以外のメソッドか、本文を送るフラグがあれば書き込みとみなす。"""
+    for i, a in enumerate(rest):
+        name, _, value = a.partition("=")
+        if name in GH_API_BODY_LONG or a.startswith(("-f", "-F")):
+            return True
+        method = None
+        if a in ("-X", "--method"):
+            method = rest[i + 1] if i + 1 < len(rest) else ""
+        elif name == "--method":
+            method = value
+        elif a.startswith("-X"):
+            method = a[2:].lstrip("=")
+        if method is not None and method.upper() != "GET":
+            return True
+    return False
+
+
 def verifier_reason(name: str, rest: List[str], cwd: Optional[str]) -> Optional[str]:
     words = secret_guard.non_flag_words(rest, GIT_VALUE_FLAGS)
     if name == "git" and words[:1] in (["commit"], ["push"]):
         return f"pr-verifier はコミットも push もしない（`git {words[0]}`）"
-    if name == "gh" and words[1:2] and words[1] in GH_WRITES.get(words[0], set()):
-        return f"pr-verifier は GitHub へ書き込まない（`gh {words[0]} {words[1]}`）"
+    if name == "gh":
+        gh_words = secret_guard.non_flag_words(rest, GH_VALUE_FLAGS)
+        if gh_words[1:2] and gh_words[1] in GH_WRITES.get(gh_words[0], set()):
+            return f"pr-verifier は GitHub へ書き込まない（`gh {gh_words[0]} {gh_words[1]}`）"
+        if gh_words[:1] == ["api"] and gh_api_writes(rest):
+            return "pr-verifier は GitHub へ書き込まない（`gh api` の GET 以外・本文つき）"
     if name == "kubectl":
         return "pr-verifier は本番クラスタに kubectl を向けない"
     changes_files = (
@@ -73,10 +97,14 @@ def check(command: str, agent_type: Optional[str] = None, cwd: Optional[str] = N
             rest = cmd.args[k + 1 :]
             if name == "ocr" and rest[:1] == ["review"]:
                 return "`ocr review` は使わない。`ocr delegate preview` / `ocr delegate rule` を使う"
-            if name in secret_guard.SHELLS and "-c" in rest[:-1]:
-                reason = check(rest[rest.index("-c") + 1], agent_type, cwd, depth + 1)
-                if reason:
-                    return reason
+            if name in secret_guard.SHELLS:
+                # `-lc` や `-ec` のような結合したフラグも見る（secret_guard の rule_nested_shell と同じ）
+                for i, a in enumerate(rest[:-1]):
+                    if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
+                        reason = check(rest[i + 1], agent_type, cwd, depth + 1)
+                        if reason:
+                            return reason
+                        break
             if agent_type == "pr-verifier":
                 reason = verifier_reason(name, rest, cwd)
                 if reason:

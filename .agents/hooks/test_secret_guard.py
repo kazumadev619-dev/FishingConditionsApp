@@ -281,6 +281,14 @@ class CurlSessionCookieTest(unittest.TestCase):
             "curl -b jar.txt -c jar.txt http://localhost:3000/api/ports",
             "curl --cookie=jar.txt --include http://localhost:3000/api/ports",
             "curl -bjar.txt --dump-header h.txt http://localhost:3000/",
+            "curl -b jar.txt --cookie-jar jar.txt http://localhost:3000/api/ports",
+            "curl -b jar.txt -I http://localhost:3000/api/ports",
+            "curl -sIb jar.txt http://localhost:3000/api/ports",
+            "curl -b jar.txt --head http://localhost:3000/api/ports",
+            "curl -s -b jar.txt -w '%header{set-cookie}' http://localhost:3000/api/ports",
+            "curl -s -b jar.txt -w'%{header_json}' http://localhost:3000/api/ports",
+            "curl -s -b jar.txt --write-out '%{header_json}' http://localhost:3000/api/ports",
+            "curl -s -b jar.txt --write-out=%header{set-cookie} http://localhost:3000/api/ports",
         ]:
             with self.subTest(command=command):
                 self.assertIsNotNone(secret_guard.check_bash(command))
@@ -289,6 +297,8 @@ class CurlSessionCookieTest(unittest.TestCase):
         for command in [
             "curl -s -b jar.txt -o /dev/null -w '%{http_code}\\n' http://localhost:3000/api/ports",
             "curl -sI https://example.com/",
+            "curl -s -w '%header{content-type}' https://example.com/",
+            "curl -s -b jar.txt --write-out '%{http_code}' http://localhost:3000/api/ports",
             "curl -i http://localhost:3000/healthz",
             "curl -s -b jar.txt -d 'q=-v' http://localhost:3000/api/ports",
         ]:
