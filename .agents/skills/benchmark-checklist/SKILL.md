@@ -5,8 +5,6 @@ description: 性能計測を行うとき、応答時間・キャッシュ効果�
 
 # benchmark-checklist
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`benchmark-checklist`](https://github.com/cursor/plugins/tree/main/pstack/skills/benchmark-checklist)
-
 「速くなった」「重くなった」という主張を、**再現可能で偏りのない実測証拠**で裏打ちするための検証チェックリスト。計測スクリプトの配置は `scripts/perf/`、記録の決まりは [`docs/perf/README.md`](../../../docs/perf/README.md) に従う。
 
 ## 報告前に必ず実測で答える 7 つの質問

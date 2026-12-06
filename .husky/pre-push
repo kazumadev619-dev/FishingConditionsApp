@@ -1,3 +1,4 @@
+sh scripts/check-push-ref.sh || exit 1
 echo "Running pre-push checks..."
 npm run format:check
 npm run type-check

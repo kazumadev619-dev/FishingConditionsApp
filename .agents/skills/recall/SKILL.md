@@ -5,8 +5,6 @@ description: 作業を再開するとき、別セッションの作業や Orca b
 
 # recall
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`recall`](https://github.com/cursor/plugins/tree/main/pstack/skills/recall)
-
 別セッション・別エージェントの作業や、Orca bot が起票・整理した issue を引き継ぐ前に、**いまの正確な現在地と未決事項を 1 画面のブリーフに復元する**スキル。
 
 ## 守ること
@@ -32,7 +30,7 @@ git worktree list
 
 ```bash
 gh pr list --state open --json number,title,headRefName,isDraft,updatedAt,labels
-gh issue list --state open --label ready-for-agent --json number,title,assignees,updatedAt
+gh issue list --state open --json number,title,labels,assignees,updatedAt
 ```
 
 - 特定の Issue / PR を引き継ぐ場合は、`gh pr view <N> --comments` または `gh issue view <N> --comments` で直近の判断・レビュー指摘・残課題を読む

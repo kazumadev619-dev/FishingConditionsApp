@@ -156,6 +156,15 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
+      # src/generated は git で追跡している。schema や Prisma の版を変えたのに生成し直していなければ落とす
+      - name: Ensure generated Prisma Client is committed
+        run: |
+          if [ -n "$(git status --porcelain -- src/generated)" ]; then
+            git status --short -- src/generated
+            echo "::error::src/generated が古い。npm run prisma:generate の結果をコミットする"
+            exit 1
+          fi
+
       # 6. Next.jsビルド
       - name: Build Next.js application
         run: npm run build
@@ -321,6 +330,28 @@ jobs:
             exit 1
           fi
 
+      # 意図した行だけが変わったかをレビューで見られるように、ベースとの差分を出す。差分があっても落とさない。
+      # 描画結果をサマリに載せるので、Secret が描画されていないことを確かめたあとに置く（ベース側も確かめる）
+      - name: Show rendered manifest diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach /tmp/base "$BASE_SHA"
+          kustomize build /tmp/base/k8s/ > /tmp/base.yaml
+          if grep -q "^kind: Secret" /tmp/base.yaml; then
+            echo "::warning::ベースの描画に Secret があるので、差分を出さない"
+            exit 0
+          fi
+          {
+            echo '## kustomize build の差分（ベース → この PR）'
+            echo '```diff'
+            diff -u /tmp/base.yaml /tmp/rendered.yaml || [ $? -eq 1 ]
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # secret.enc.yaml はどのステップも触らないため、`sops -d > secret.enc.yaml`
       # のような取り違えで平文がコミットされても CI が無言で緑になる。
       # .gitignore は secret.yaml しか守らないので、ここで明示的に確かめる。
@@ -477,12 +508,93 @@ jobs:
         run: npm run e2e:down
 
   # ============================================
+  # リポジトリの決まり
+  # ============================================
+  # エージェント向けの文章に書いていた決まりのうち、vitest に入らないもの。
+  # PR 本文だけを直しても CI は走り直さないので、空のコミットを push するか PR を開き直す
+  repo-checks:
+    name: Repository Rules
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 26.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Python unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s .agents/hooks
+          python3 .agents/skills/mutation-test/test_mutate.py
+          python3 .agents/skills/updating-dependencies/test_deps.py
+
+      - name: Check Markdown links
+        run: node scripts/check-doc-links.mjs
+
+      - name: Check triage labels exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh label list --limit 200 --json name --jq '.[].name' | node scripts/check-triage-labels.mjs
+
+      # --no-verify で飛ばしたコミットも止める。昇格 PR のコミットは develop 向けの PR で確認済み。
+      # fork の develop は昇格ではないので、head のリポジトリも確かめる。
+      # PR のタイトルや本文は env: で渡し、run: の中に ${{ }} で埋め込まない
+      - name: Lint commit messages and PR title
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE_REF" = main ] && [ "$HEAD_REF" = develop ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            echo "昇格 PR なので飛ばす"
+            exit 0
+          fi
+          npx --no-install commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          printf '%s\n' "$PR_TITLE" | npx --no-install commitlint
+
+      - name: Check pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          CHANGED_FILES=$(git -c core.quotepath=false diff --name-only --no-renames "$BASE_SHA" HEAD)
+          export CHANGED_FILES
+          node scripts/check-pr.mjs
+
+  # ============================================
   # CIサマリー
   # ============================================
   ci-summary:
     name: CI Summary
     runs-on: ubuntu-26.04
-    needs: [quality-check, build, manifests, docker, e2e-env]
+    needs: [quality-check, build, manifests, docker, e2e-env, repo-checks]
     if: always() # 失敗してもサマリーは表示
 
     steps:
@@ -493,13 +605,14 @@ jobs:
           MANIFESTS_RESULT: ${{ needs.manifests.result }}
           DOCKER_RESULT: ${{ needs.docker.result }}
           E2E_RESULT: ${{ needs.e2e-env.result }}
+          REPO_RESULT: ${{ needs.repo-checks.result }}
           E2E_REQUIRED: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         run: |
           set -euo pipefail
           icon() { [ "$1" = "success" ] && echo "🟢" || echo "❌"; }
 
           core_ok=true
-          for r in "$QUALITY_RESULT" "$BUILD_RESULT" "$MANIFESTS_RESULT" "$DOCKER_RESULT"; do
+          for r in "$QUALITY_RESULT" "$BUILD_RESULT" "$MANIFESTS_RESULT" "$DOCKER_RESULT" "$REPO_RESULT"; do
             if [ "$r" != "success" ]; then
               core_ok=false
             fi
@@ -535,6 +648,7 @@ jobs:
             echo "- $(icon "$MANIFESTS_RESULT") Kubernetes Manifests"
             echo "- $(icon "$DOCKER_RESULT") Docker Images"
             echo "- $(icon "$E2E_RESULT") E2E Environment${e2e_note}"
+            echo "- $(icon "$REPO_RESULT") Repository Rules"
 
             if [ "$core_ok" != "true" ] || [ "$e2e_ok" != "true" ]; then
               exit 1

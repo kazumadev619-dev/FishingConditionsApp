@@ -100,9 +100,9 @@ Zenn は、スタブを何回呼んだかは内部の作りなので確かめな
 
 ### 暫定規則
 
-Zenn は、自アプリだけが使う DB はモックにせず、実DBの統合テストで確かめるとしている。いまの CI（`.github/workflows/ci.yml`）には Postgres も Redis もないので、実DBを使うテストは1つもない。そのため、Prisma と Redis の扱いは上の暫定規則にしている。
+Zenn は、自アプリだけが使う DB はモックにせず、実DBの統合テストで確かめるとしている。いまの CI（`.github/workflows/ci.yml`）で Postgres と Redis を使うのは E2E（Playwright）だけで、実DBを使う単体テストは1つもない。そのため、Prisma と Redis の扱いは上の暫定規則にしている。
 
-解除の条件: CI に Postgres と Redis が入り、実DBを使うテストの基盤ができたとき（[#354](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/354)）。解除したら、Prisma と Redis は実物で確かめる。
+解除の条件: 実DBを使うテストの基盤ができたとき（[#354](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/354)）。解除したら、Prisma と Redis は実物で確かめる。
 
 ## 6. 判断の切り出し
 
@@ -136,7 +136,7 @@ PR で次を行う。
 - 反証テストが落ちたら、実装を直す。期待値の根拠が仕様に見つからなければ、テストを書き換える前にユーザーへ確認する。
 - GitHub Actions 版の AI factory（ADR-007。まだマージされていない）の PR は、Bash が使えず `mutation-test` を流せない。移行後、高リスク箇所に触れる場合は、マージ前に人か Claude が流して、結果を PR に追記する。
 
-この要件は PR テンプレート（`github-push-pr` の「テスト計画」）と人のレビューで確かめる。CI での強制は [#355](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/355) で扱う。
+CI（`scripts/check-pr.mjs`）は、上の表のパスを変えた PR の本文に結果と出典の記載があるかだけを確かめる。表の形を変えるときはスクリプトも確かめる。中身は人のレビューで確かめる。残りは [#355](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/355) で扱う。
 
 ## 8. カバレッジ
 
@@ -146,7 +146,7 @@ PR で次を行う。
 
 - このガイドが適用されるのは、新しく書くテストと、変更するテストである。リファクタで誤報により落ちた既存のテストを直す場合も、変更に含める。
 - 既存のテストの見直しは、[#353](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/353) で扱う。
-- `src/lib/validators/` のようにテストが1つもないディレクトリへ新しくテストを書くときも、このガイドに従う。
+- テストが1つもないディレクトリへ新しくテストを書くときも、このガイドに従う。
 
 ## 10. 関連
 

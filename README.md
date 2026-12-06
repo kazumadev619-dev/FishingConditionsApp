@@ -73,8 +73,8 @@
 | ORM            | Prisma                       | 7.10.1                  | 型安全な DB アクセス                                               |
 | データベース   | PostgreSQL (Neon)            | 17                      | マネージドクラウド、Go バックエンドと共用                          |
 | キャッシュ     | Redis (k3s Pod)              | 7.x                     | 外部API結果のキャッシュ、レート制限                                |
-| テスト         | Vitest                       | 5.1.1                   | 単体・Route Handler・コンポーネントテスト（`npm run test`）        |
-| E2E テスト     | Playwright                   | 1.65.1                  | ブラウザ操作の E2E（Chromium のみ。`npm run test:e2e`）            |
+| テスト         | Vitest                       | 5.1.2                   | 単体・Route Handler・コンポーネントテスト（`npm run test`）        |
+| E2E テスト     | Playwright                   | 1.65.2                  | ブラウザ操作の E2E（Chromium のみ。`npm run test:e2e`）            |
 | デプロイ       | Raspberry Pi 5 + k3s         | -                       | Cloudflare Tunnel + Traefik、arm64 本番                            |
 | CI/CD          | GitHub Actions → GHCR / k3s  | -                       | PR で品質・ビルド・k8s・Docker を検証、`main` push で自動デプロイ |
 
