@@ -10,10 +10,11 @@ import {
 
 const withoutQuery = (value: string) => value.split('?')[0] as string;
 
-// プローブ（10秒おき）のスパンは送らない（#283）。子のスパンも親に従って落ちる。
-const EXCLUDED_PATHS = ['/healthz', '/readyz'];
+// プローブ（10秒おき、#283）と、画面を開くたびに来るセッションの確認（#504）のスパンは送らない。
+// 子のスパンも親に従って落ちる。
+const EXCLUDED_PATHS = ['/healthz', '/readyz', '/api/auth/session'];
 
-const excludeHealthChecks: Sampler = {
+const excludePaths: Sampler = {
   shouldSample(_context, _traceId, _name, _kind, attributes) {
     // Next の handleRequest のスパンは、開始時に http.target（パス + クエリ）を持つ
     const path = withoutQuery(String(attributes['http.target'] ?? ''));
@@ -23,14 +24,14 @@ const excludeHealthChecks: Sampler = {
         : SamplingDecision.RECORD_AND_SAMPLED,
     };
   },
-  toString: () => 'ExcludeHealthChecks',
+  toString: () => 'ExcludePaths',
 };
 
 // トレースは 100% 送る（ADR-005）。外から来た traceparent の sampled フラグには従わない。
 export const sampler = new ParentBasedSampler({
-  root: excludeHealthChecks,
-  remoteParentSampled: excludeHealthChecks,
-  remoteParentNotSampled: excludeHealthChecks,
+  root: excludePaths,
+  remoteParentSampled: excludePaths,
+  remoteParentNotSampled: excludePaths,
 });
 
 /**
