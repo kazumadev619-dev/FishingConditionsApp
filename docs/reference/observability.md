@@ -1,8 +1,8 @@
 # 計測（OpenTelemetry）
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`formatters.level`・`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
-> - **最終確認**: 2026-12-06（#551 で、HTTP 200 で本文の JSON が壊れた応答をエラーとして数えるようにした）。2026-12-05（#482 で、本文の検証で弾いた天気・潮汐の応答も成功として数えることを足した）。2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
+> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`formatters.level`・`serializers`・`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
+> - **最終確認**: 2026-12-06（#547 で、例外の中のメールアドレスを伏せる扱いを足した。#551 で、HTTP 200 で本文の JSON が壊れた応答をエラーとして数えるようにした）。2026-12-05（#482 で、本文の検証で弾いた天気・潮汐の応答も成功として数えることを足した）。2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
 
 アプリが何を、どこで、どんな名前で計測しているかを書く。監視の構成（Grafana Cloud と Alloy）を選んだ理由は [ADR-005](../adr/005-monitoring-platform.md) にある。ダッシュボードとアラートはここに書いた名前を使うので、名前やラベルを変える PR は、この文書と fishing-infra のダッシュボードも直す。
 
@@ -90,6 +90,21 @@ Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,co
 ### レベル
 
 `level` は文字列（`info`・`warn`・`error` など）で出す（`src/lib/logger.ts` の `formatters.level`）。Pino の既定の数値のままだと、Grafana の Loki 画面で `UNK` と表示され、レベルで絞り込めないため（#506）。Loki では `| json | level="error"` で絞り込む。
+
+### 例外の中のメールアドレス
+
+`err`・`error` キーに渡した値と、メッセージ（`msg`）の中のメールアドレスは、`al***@example.com` の形（`maskEmail`）に伏せて出す（`src/lib/logger.ts` の `serializers`、#547）。例外の `message`・`stack`・`cause`・追加の項目（Prisma の `meta` など）と、Error でない値（Resend のエラー応答など）の入れ子まで対象にする。呼び出し側が `email` を伏せても、例外の文言に生のアドレスが入ることがあるため。例外は `err` か `error` キーで渡す。
+
+引用符で囲んだローカル部（`"alice secret"@example.com`）も伏せる（引用符の中に `@` や改行があるものは対象外）。getter や `toJSON` が例外を投げて直列化できない値は、元の値を出さずに `[Unserializable]` にする（その値だけで、ほかの項目は残る）。ログの出力で例外を出さないため。循環参照は `[Circular]` にする。
+
+対象外は次のとおり。
+
+- ほかのキー（`message`、`email`、`clientError` など）の値と、オブジェクトのキー名。`email` は呼び出し側で `maskEmail` を通す
+- URL エンコードされた形（`%40`）と、英数字以外の文字を含むドメイン（日本語ドメインをそのまま書いた形など）
+- ローカル部が ASCII 以外のアドレス（`josé@example.com` など）、ドットの無いドメイン（`root@localhost`）、IP リテラル（`bob@[10.0.0.1]`）。伏せずに出る
+- 引用符で囲んだローカル部の直前に `'` がある形（`'"a b"@example.com`）。`'` は引用符のないローカル部には含めて伏せるが、引用符つきでは含めない
+- ブラウザの `logger`（console に出るだけで、サーバーに届かない）
+- pino を通らない出力（Auth.js の console 出力など）
 
 ### トレースとの紐づけ
 
