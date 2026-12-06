@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@/lib/logger';
+import type { withUserRateLimit } from '@/lib/rateLimit';
 import { relayToFishingApi } from './fishingApiRelay';
 
 // 期待値の出どころ: issue #536、Fishing-api の ADR 0009「中継の失敗と戻し方」、
-// docs/reference/fishing-api-relay.md。差し替えるのは外へ出る fetch とログだけ。
+// docs/reference/api-error-handling.md#fishing-apigoへの中継。差し替えるのは外へ出る fetch とログだけ。
 
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -47,6 +48,12 @@ const goResponds = (status: number, body: string, headers: Record<string, string
   );
 
 const loggedText = () => JSON.stringify(vi.mocked(logger.error).mock.calls);
+
+const expectErrorLog = (fields: Record<string, unknown>) =>
+  expect(logger.error).toHaveBeenCalledWith(
+    expect.objectContaining({ endpoint: '/api/weather', ...fields }),
+    expect.any(String),
+  );
 
 describe('Go への要求（#536）', () => {
   it.each([USER_ID, '7c2a9d40-1e6b-4a35-8f92-b5c0d3e1a642'])(
@@ -99,18 +106,26 @@ describe('OpenAPI の 200・400・500・502・503・504 はそのまま返す（
   });
 
   // api-error-handling.md: 異常なエラーは error を残し、正常なエラーは残さない
-  it.each([
-    [200, 0],
-    [400, 0],
-    [500, 1],
-    [503, 1],
-  ])('%i の error ログは %i 件', async (status, count) => {
+  it.each([200, 400])('%i は error ログを出さない', async (status) => {
     goResponds(status, '{}');
 
     await relayWeather();
 
-    expect(logger.error).toHaveBeenCalledTimes(count);
+    expect(logger.error).not.toHaveBeenCalled();
   });
+
+  it.each([500, 502, 503, 504])(
+    '%i は、ルートと Go のステータスだけを error ログに残す',
+    async (status) => {
+      goResponds(status, '{"error":"go-body-marker"}');
+
+      await relayWeather();
+
+      expect(vi.mocked(logger.error).mock.calls).toEqual([
+        [{ type: 'API_ERROR', endpoint: '/api/weather', goStatus: status }, expect.any(String)],
+      ]);
+    },
+  );
 });
 
 describe('それ以外のステータスは 502 にしてログに残す（#536）', () => {
@@ -135,7 +150,8 @@ describe('それ以外のステータスは 502 にしてログに残す（#536�
 
 describe('Go に繋がらないとき（ADR 0009）', () => {
   it('接続の失敗は 502 NETWORK_ERROR の固定文言', async () => {
-    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    const cause = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
+    fetchMock.mockRejectedValue(new TypeError('fetch failed', { cause }));
 
     const response = await relayWeather();
 
@@ -146,6 +162,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
       retryable: true,
     });
     expect(logger.error).toHaveBeenCalledTimes(1);
+    expectErrorLog({ errorType: 'NETWORK_ERROR', causeCode: 'ECONNREFUSED' });
   });
 
   it('本文の読み取り中に切れても 502 NETWORK_ERROR', async () => {
@@ -159,6 +176,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
 
     expect(response.status).toBe(502);
     expect(await response.json()).toMatchObject({ code: 'NETWORK_ERROR' });
+    expectErrorLog({ errorType: 'NETWORK_ERROR' });
   });
 
   const hangUntilAborted = (signal: AbortSignal) =>
@@ -192,6 +210,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
       code: 'TIMEOUT',
       retryable: true,
     });
+    expectErrorLog({ errorType: 'TIMEOUT' });
   });
 
   it('ヘッダーのあと本文が止まっても、期限で 504', async () => {
@@ -213,6 +232,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect((await pending).status).toBe(504);
+    expectErrorLog({ errorType: 'TIMEOUT' });
   });
 
   // 二重の呼び出しで上流の消費を増やさない
@@ -242,6 +262,71 @@ describe('設定が無いときは、Go を呼ばず 502 にしてログに残�
     expect(loggedText()).toContain(name);
   });
 });
+
+describe('鍵や接続先の値が不正でも、Go を呼ばず 502 にする（#536）', () => {
+  it.each([
+    ['INTERNAL_TOKEN_SECRET', 'short-key-marker-0123456789abcd'], // 31 バイト
+    ['FISHING_API_BASE_URL', '   '],
+    ['FISHING_API_BASE_URL', 'fishing-api.test:8080'],
+    ['FISHING_API_BASE_URL', '/relative-marker'],
+    ['FISHING_API_BASE_URL', 'ftp://ftp-marker.test'],
+    ['FISHING_API_BASE_URL', 'http://user:password-marker@fishing-api.test'],
+  ])('%s = %j', async (name, value) => {
+    vi.stubEnv(name, value);
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(502);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({ code: 'SERVER_ERROR', retryable: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loggedText()).toContain(name);
+    // 設定の値は、応答にもログにも出さない
+    if (value.trim()) expect(`${body}${loggedText()}`).not.toContain(value);
+  });
+});
+
+// api-error-handling.md: コードの誤りは想定外。通信の失敗（502）にせず、投げて 500 にする
+describe('呼び出し側の誤りは、そのまま投げる（#536）', () => {
+  const options = { userId: USER_ID, endpoint: '/api/weather' };
+  const bug = new TypeError('caller-bug');
+
+  it('Go を呼ばなかった', async () => {
+    await expect(relayToFishingApi(options, async () => {})).rejects.toThrow('not called');
+  });
+
+  it('呼ぶ前に例外', async () => {
+    await expect(
+      relayToFishingApi(options, async () => {
+        throw bug;
+      }),
+    ).rejects.toBe(bug);
+  });
+
+  it('応答を受けたあとに例外', async () => {
+    goResponds(200, '{}');
+
+    await expect(
+      relayToFishingApi(options, async (go) => {
+        await go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } });
+        throw bug;
+      }),
+    ).rejects.toBe(bug);
+  });
+
+  it.each(['', '  '])('userId が %j なら、Go を呼ばない', async (userId) => {
+    await expect(relayWeather(userId)).rejects.toThrow('userId');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// #537 の Route Handler は withUserRateLimit の中から返す。型が合わなければ type-check が落ちる
+export const routeShape = (limit: typeof withUserRateLimit) =>
+  limit('weather', (userId) =>
+    relayToFishingApi({ userId, endpoint: '/api/weather' }, (go) =>
+      go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
+    ),
+  );
 
 describe('応答とログに秘密を出さない', () => {
   it('Go の 401 でも、鍵・トークン・Go の本文は応答とログに入らない', async () => {

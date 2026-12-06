@@ -1,5 +1,5 @@
 /**
- * Go（Fishing-api）への中継の共通部分（#536）。仕様は docs/reference/fishing-api-relay.md。
+ * Go（Fishing-api）への中継の共通部分（#536）。仕様は docs/reference/api-error-handling.md#fishing-apigoへの中継。
  * 呼び出し側（weather と tide の Route Handler）は #537 で足す。
  */
 import { NextResponse } from 'next/server';
@@ -8,7 +8,7 @@ import { logger } from '../logger';
 import { createApiError } from './errorHandler';
 import { createFishingApiClient } from './fishingApiClient';
 import { createInternalToken } from './internalToken';
-import { ApiError, ApiErrorType } from './types';
+import { ApiError, ApiErrorType, FishingApiConfigError } from './types';
 
 const TIMEOUT_MS = 10_000;
 
@@ -36,12 +36,14 @@ interface GoResponse {
 export async function relayToFishingApi(
   { userId, endpoint, errorFields }: RelayOptions,
   call: (go: FishingApiClient) => Promise<unknown>,
-): Promise<Response> {
+): Promise<NextResponse> {
   const fail = (error: ApiError, context?: Record<string, unknown>) =>
     createApiErrorResponse(error, { endpoint, ...context }, errorFields);
 
   const controller = new AbortController();
   let received: GoResponse | undefined;
+  // 通信の失敗だけを覚える。ほかの例外はコードの誤りなので、投げて 500 にする
+  let networkFailure: { error: unknown } | undefined;
   let go: FishingApiClient;
 
   try {
@@ -50,32 +52,37 @@ export async function relayToFishingApi(
       // 本文をそのまま返すので、openapi-fetch が解釈する前に受け取っておく
       fetch: async (request) => {
         // リダイレクトを追うと、内部トークンが別の接続先へ出る
-        const response = await fetch(request, { signal: controller.signal, redirect: 'manual' });
-        const body = await response.arrayBuffer();
-        received = { status: response.status, headers: response.headers, body };
+        try {
+          const response = await fetch(request, { signal: controller.signal, redirect: 'manual' });
+          const body = await response.arrayBuffer();
+          received = { status: response.status, headers: response.headers, body };
+        } catch (error) {
+          networkFailure = { error };
+          throw error;
+        }
         return new Response(null, { status: 204 });
       },
     });
   } catch (error) {
+    if (!(error instanceof FishingApiConfigError)) throw error;
     // 鍵か接続先の設定の誤り。やり直しても直らない
-    return fail(
-      new ApiError(
-        error instanceof Error ? error.message : String(error),
-        ApiErrorType.SERVER_ERROR,
-        502,
-        false,
-      ),
-    );
+    return fail(new ApiError(error.message, ApiErrorType.SERVER_ERROR, 502, false));
   }
 
   const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     await call(go);
-    if (!received) {
-      throw new Error('Fishing-api was not called');
-    }
   } catch (error) {
+    if (!networkFailure) throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (networkFailure) {
+    const { error } = networkFailure;
     const timedOut = controller.signal.aborted;
+    // 原因はコード（ECONNREFUSED など）だけを残す。例外の全体には要求の中身が載りうる
+    const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
     return fail(
       new ApiError(
         timedOut
@@ -85,9 +92,11 @@ export async function relayToFishingApi(
         undefined,
         true,
       ),
+      { ...(typeof causeCode === 'string' && { causeCode }) },
     );
-  } finally {
-    clearTimeout(timeoutId);
+  }
+  if (!received) {
+    throw new Error('Fishing-api was not called');
   }
 
   const { status, body } = received;
@@ -95,7 +104,10 @@ export async function relayToFishingApi(
     return fail(createApiError(502, `Fishing-api returned ${status}`), { goStatus: status });
   }
   if (status >= 500) {
-    logger.error({ endpoint, goStatus: status }, 'Fishing-api returned an error');
+    logger.error(
+      { type: 'API_ERROR', endpoint, goStatus: status },
+      'Fishing-api returned an error',
+    );
   }
 
   const headers = new Headers();

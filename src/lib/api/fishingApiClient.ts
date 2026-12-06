@@ -5,11 +5,23 @@
  */
 import createClient, { type ClientOptions } from 'openapi-fetch';
 import type { paths } from './fishing-api.gen';
+import { FishingApiConfigError } from './types';
+
+// 認証情報の入った URL は new Request() が受け付けず、例外の文言に URL が載る
+function isUsableBaseUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol, username, password } = new URL(value);
+  return (protocol === 'http:' || protocol === 'https:') && !username && !password;
+}
 
 export function createFishingApiClient(options?: Omit<ClientOptions, 'baseUrl'>) {
   const baseUrl = process.env.FISHING_API_BASE_URL;
   if (!baseUrl) {
-    throw new Error('FISHING_API_BASE_URL is not configured');
+    throw new FishingApiConfigError('FISHING_API_BASE_URL is not configured');
+  }
+  // 値はログに出るので、文言に入れない
+  if (!isUsableBaseUrl(baseUrl)) {
+    throw new FishingApiConfigError('FISHING_API_BASE_URL is not a valid http(s) URL');
   }
   return createClient<paths>({ ...options, baseUrl });
 }

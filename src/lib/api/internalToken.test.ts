@@ -19,6 +19,8 @@ describe('内部トークン（#536、ADR 0009）', () => {
   it.each([
     ['0b8f3c1e-5a2d-4f7b-9c10-2d6e8a4b7f01', SECRET],
     ['7c2a9d40-1e6b-4a35-8f92-b5c0d3e1a642', '釣り条件アプリのテスト用の鍵です'],
+    // 前後の空白や改行も鍵の一部（Go は環境変数のバイト列をそのまま使う）
+    ['0b8f3c1e-5a2d-4f7b-9c10-2d6e8a4b7f01', ' padded-test-secret-0123456789-abcdef\n'],
   ])('HS256 で署名し、claims を入れる（sub=%s）', async (userId, secret) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-06T00:00:00Z'));
@@ -52,6 +54,12 @@ describe('内部トークン（#536、ADR 0009）', () => {
     await expect(createInternalToken('0b8f3c1e-5a2d-4f7b-9c10-2d6e8a4b7f01')).rejects.toThrow(
       'INTERNAL_TOKEN_SECRET',
     );
+  });
+
+  it.each(['', '  '])('userId が %j なら、署名しない', async (userId) => {
+    vi.stubEnv('INTERNAL_TOKEN_SECRET', SECRET);
+
+    await expect(createInternalToken(userId)).rejects.toThrow('userId');
   });
 
   it('32 バイトの鍵は使える（文字数ではなくバイト数で数える）', async () => {
