@@ -28,7 +28,7 @@ Fishing-api の main で仕様が変わったら、次の順に行う。
 | 確かめること | 方法 | いつ流れるか |
 |---|---|---|
 | 型がコミットした仕様と一致する | `scripts/openapi-types.test.ts` | `npm run test`（CI を含む） |
-| 仕様が固定したコミットと一致する | `npm run openapi:check`（ネットワークが要る） | 手で流す。CI にはまだ入っていない |
+| 仕様が固定したコミットと一致する | `npm run openapi:check`（ネットワークが要る） | CI の Code Quality Check（失敗したら 3 回まで流し直す） |
 
 `openapi:check` は取得と生成をやり直し、差分があれば失敗する。比べる相手は git のインデックス（`git add` した内容。何も add していなければ HEAD と同じ）である。
 
