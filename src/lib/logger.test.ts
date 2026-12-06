@@ -25,6 +25,13 @@ describe('logger の error キー（#294）', () => {
   });
 });
 
+// 期待値は issue #506 から決める。数値のままだと Grafana で UNK になり、Loki で絞り込めない
+describe('logger の level（#506）', () => {
+  it.each(['info', 'warn', 'error'] as const)('%s は level を文字列で出す', (level) => {
+    expect(captureLine((l) => l[level]('hello')).level).toBe(level);
+  });
+});
+
 // 期待値は issue #283 の「着手前の決定（2026-11-27）」から決める。Loki のログから Tempo のトレースへ辿れるように、
 // 有効なスパンの中で出したログには trace_id と span_id を載せる。キー名は OTel のログの仕様に合わせる。
 describe('logger の trace_id（#283）', () => {
