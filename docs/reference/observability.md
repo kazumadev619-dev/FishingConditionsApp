@@ -1,7 +1,7 @@
 # 計測（OpenTelemetry）
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
+> - **対応する実装**: `src/instrumentation.ts`、`src/lib/telemetry/`、`src/lib/api/client.ts`（`ApiClient.request`）、`src/lib/cache/helpers.ts`（`withCache`）、`src/lib/logger.ts`（`formatters.level`・`mixin`）、`src/app/dashboard/page.tsx`（スポット取得ログ）、`k8s/config.env`
 > - **最終確認**: 2026-12-05（#482 で、本文の検証で弾いた天気・潮汐の応答も成功として数えることを足した）。2026-11-28（#496 の本番確認 A〜E の結果を反映し（C の上流スパンのクエリは一部のみ確認、残りは継続観察）、`/dashboard` のスポット取得ログとダッシュボード・アラートでの利用名を追加）
 
 アプリが何を、どこで、どんな名前で計測しているかを書く。監視の構成（Grafana Cloud と Alloy）を選んだ理由は [ADR-005](../adr/005-monitoring-platform.md) にある。ダッシュボードとアラートはここに書いた名前を使うので、名前やラベルを変える PR は、この文書と fishing-infra のダッシュボードも直す。
@@ -85,11 +85,13 @@ Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,co
 
 ## ログ
 
+### レベル
+
+`level` は文字列（`info`・`warn`・`error` など）で出す（`src/lib/logger.ts` の `formatters.level`）。Pino の既定の数値のままだと、Grafana の Loki 画面で `UNK` と表示され、レベルで絞り込めないため（#506）。Loki では `| json | level="error"` で絞り込む。
+
 ### トレースとの紐づけ
 
 Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログに `trace_id` と `span_id` を載せる。Loki のログから Tempo のトレースへ辿るためのもの（本番で追加の Derived fields 設定なしに辿れることを確認済み）。SDK が動いていない環境ではスパンが無いので、何も載らない。
-
-なお、Pino の `level` は数値（例: `30`）のまま出力されるため、Grafana の Loki 画面では `UNK` と表示される（別 issue #506）。
 
 ### スポット取得ログ
 
