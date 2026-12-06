@@ -40,7 +40,9 @@ Next がサーバーの起動時に `register()`（`src/instrumentation.ts`）�
 ### 送るものと送らないもの
 
 - トレースは 100% 送る（ADR-005）。外から来た `traceparent` の sampled=0 には従わない
-- `/healthz` と `/readyz` のスパンは送らない。sampler が、開始時の `http.target` のパス（クエリを除く）で判定する。完全一致で比べるので、`/healthzz` は送る。子のスパンも親に従って落ちる
+- `/healthz`・`/readyz`・`/api/auth/session` のスパンは送らない。sampler が、開始時の `http.target` のパス（クエリを除く）で判定する。完全一致で比べるので、`/healthzz` は送る。子のスパンも親に従って落ちる
+- `/api/auth/session` は、画面を開くたびの `useSession` で呼ばれて数が多いので落とす（#504）。パスだけで判定するので、メソッドは問わない。ログイン（`/api/auth/signin`、`/api/auth/callback/*`）など、ほかの `/api/auth/*` は送る
+- 落としたパスは、Tempo から作る span metrics にも入らない。`/api/auth/session` の失敗は、5xx の割合のアラートでは分からない（分子にも分母にも数えない）。このパスで出たログの `trace_id` は、Tempo に無い
 
 ### URL のクエリを消す範囲
 
@@ -109,7 +111,7 @@ Pino の `mixin`（`src/lib/logger.ts`）が、スパンの中で出したログ
 | 用途 | 種別 | データソース | 参照する名前・ラベル・文言 |
 |---|---|---|---|
 | ルートごとの応答時間・件数 | ダッシュボード | Tempo（TraceQL） | `resource.service.name = "fishing-conditions-app"`。API は `span:kind = server`（属性 `http.target`・`http.status_code`）、`/dashboard` の描画は `next.span_type = "AppRender.getBodyResult"` |
-| 5xx の割合（5分で 5% 超え） | アラート | Prometheus（Alloy span metrics） | `traces_span_metrics_calls_total`（`service_name="fishing-conditions-app"`、次元 `http.status_code`） |
+| 5xx の割合（5分で 5% 超え） | アラート | Prometheus（Alloy span metrics） | `traces_span_metrics_calls_total`（`service_name="fishing-conditions-app"`、次元 `http.status_code`）。送らないパス（上の「送るものと送らないもの」）は数えない |
 | 上流の呼び出し数・所要時間・エラー種別 | ダッシュボード | Prometheus | `fishing_upstream_request_duration_seconds_{bucket,count,sum}`（ラベル `server_address`、`error_type`） |
 | 上流のエラー率（10分） | アラート | Prometheus | `fishing_upstream_request_duration_seconds_count`（ラベル `server_address`、`error_type`） |
 | キャッシュのヒット率 | ダッシュボード | Prometheus | `fishing_cache_lookups_total`（ラベル `cache_prefix`、`cache_result`） |
