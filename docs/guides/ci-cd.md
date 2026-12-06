@@ -81,6 +81,10 @@ PR作成/push → GitHub Actions CI起動
 - ローカルでの修正を推奨: `npm run lint-and-format`
 - Huskyによりコミット時に自動整形されます
 
+##### Prisma の migration の凍結
+
+`prisma/migrations/` に新しいフォルダやファイルを足すと、Vitest の `scripts/prisma-migrations.test.ts` が落ちます（[#538](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/538)）。スキーマの変更は Fishing-api の goose で行います。
+
 #### ジョブ2: Build Verification
 
 本番環境向けビルドが成功することを確認します。
