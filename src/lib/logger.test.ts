@@ -137,7 +137,12 @@ describe('logger の例外出力のメールアドレス（#547）', () => {
 
   // 守る状態: 調査に使うスタックトレースの「パッケージ名@版」や、日付などの値を壊さない
   it('メールアドレスでない値は変えない', () => {
-    const error = { path: 'node_modules/pkg@1.2.3/index.js', at: new Date(0), count: 2, no: null };
+    const error = {
+      path: 'node_modules/pkg@10.20.30/index.js',
+      at: new Date(0),
+      count: 2,
+      no: null,
+    };
     const out = captureLine((l) => l.error({ error }, 'failed'));
 
     expect(out.error).toEqual({ ...error, at: '1970-01-01T00:00:00.000Z' });
@@ -145,11 +150,12 @@ describe('logger の例外出力のメールアドレス（#547）', () => {
 
   it('渡したオブジェクトは書き換えない', () => {
     const error = new Error(`failed for ${email}`);
-    const response = { message: email };
+    // message を持たない値は pino が写さず、そのまま伏せる処理に届く
+    const response = { detail: email };
     captureLine((l) => l.error({ err: error, error: response }, 'failed'));
 
     expect(error.message).toBe(`failed for ${email}`);
-    expect(response.message).toBe(email);
+    expect(response.detail).toBe(email);
   });
 });
 
