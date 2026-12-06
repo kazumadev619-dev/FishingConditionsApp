@@ -7,9 +7,9 @@ description: PR をマージしてよいかを判定するときに使う。「�
 
 PR をマージしてよいかを、**コードを変えない**レビュー役が判定する。直すのは実装者、マージはオーナー。この skill の外にある。
 
-**PR コメントと追記コメントは、調整役がオーナーとして書く。** 判定役は文案を報告に添えるだけで、GitHub には投稿しない（`pr-verifier` の約束、AGENTS.md の「投稿は明示承認のあと」）。
+**PR コメントと追記コメントは、調整役がオーナーとして書く。** 判定役は文案を報告に添えるだけで、GitHub には投稿しない（AGENTS.md の「投稿は明示承認のあと」）。
 
-ほかの文書が持つことは写さずリンクする。テストの基準は [`docs/guides/testing-policy.md`](../../../docs/guides/testing-policy.md)、仕様の扱いは [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)、検証役の約束（コミットも push もしない、など）と PR の取り込みは [`pr-verifier`](../../agents/pr-verifier.md)。
+ほかの文書が持つことは写さずリンクする。テストの基準は [`docs/guides/testing-policy.md`](../../../docs/guides/testing-policy.md)、仕様の扱いは [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)。
 
 ## 守ること
 
@@ -49,20 +49,18 @@ PR をマージしてよいかを、**コードを変えない**レビュー役�
 
 ## 手順
 
-1. **取り込む。** 手順は [`test-review`](../test-review/SKILL.md) の「取り込む」と `pr-verifier` に従う。ただし、すでに専用の worktree にいるなら別の一時 worktree は作らず、その中で PR の head に合わせる。develop が head の祖先でなければ `git merge origin/develop` で重ねる（push しない）。`npm ci` し、`gh pr view` で head の SHA を控える
+1. **取り込む。** すでに専用の worktree にいるなら別の一時 worktree は作らず、その中で PR の head に合わせる。develop が head の祖先でなければ `git merge origin/develop` で重ねる（push しない）。`npm ci` し、`gh pr view` で head の SHA を控える
 2. **手元で回す。**
    - `npm run check-code` は必ず
-   - 壊して落ちるかの確認（[`mutation-test`](../mutation-test/SKILL.md)）は、テストを足した・変えた PR だけ
+   - 壊して落ちるかの確認は、テストを足した・変えた PR だけ
    - E2E・build は、変更が関係するときだけ
-   - 共通基盤・認証・DB スキーマ・3リポジトリ契約に触る PR では、[`blast-radius`](../blast-radius/SKILL.md) の観点（diff 外の急所が実行で裏取りされているか）を確かめる
-   - 性能改善を主張する PR では、[`benchmark-checklist`](../benchmark-checklist/SKILL.md) の 7 問が実測で満たされているかを確かめる
 3. **計画と照合する。** 計画・決定がある issue は、項目を表にして「合う・一部・合わない」を書く（必須）。計画・決定のありかは依頼する側が渡す。渡されなければ issue と PR 本文から探し、見つからなければ完了条件だけと照合したと報告に書く。「合わない」「一部」の項目には、中身に応じて重さを付ける（決定に反するなら中以上）
 4. **ほかの skill を使う。**
    - `ponytail:ponytail-review` と testing-policy を、この判定の中で使う
    - `mattpocock-skills:code-review` と OCR（`open-code-review:delegate-review`）は、観点だけ取り込む。サブエージェントは起こさない
    - 大きな PR（`src` の変更が 300 行以上、または CI・認証・DB に触る）だけ、Antigravity による突合が要る。判定役は「突合が要る」と報告に書くところまで。依頼文は調整役が作り、仕様と差分と手順だけを渡す（先の結論は渡さない）
 5. **ほかの開いている PR を見る。** 消えるファイルへのリンク、同じ箇所の変更。マージの順番への注意として書く。止める条件ではない
-6. **PR のラベル・担当者（Assignees）・マイルストーンが埋まっているか見る。** 決まりは [`github-push-pr`](../github-push-pr/SKILL.md) に従う。埋まっていなければ低の指摘（止める条件ではない）
+6. **PR のラベル・担当者（Assignees）・マイルストーンが埋まっているか見る。** 埋まっていなければ低の指摘（止める条件ではない）
 7. **head を確かめ直す。** 報告を書く直前に `gh pr view` で head を見て、控えた SHA と同じか確かめる（止める条件 6）
 8. **後始末。** 一時 worktree を作ったなら消し、`git status` が clean であることを確かめる
 
