@@ -379,6 +379,29 @@ class LockDiffTest(LockRepoCase):
         self.assertIn("^16.3.1 → ^16.3.5", result.stdout)
 
 
+class LockDiffDefaultBaseTest(LockRepoCase):
+    """base を省くと、origin/develop との分岐点と比べる（先に進んだ develop の変更を混ぜない）。"""
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_省略時はmerge_baseと比べる(self):
+        self.commit_lock(self.base())
+        fork = self.git("rev-parse", "HEAD")
+        ahead = self.base()
+        ahead["packages"]["node_modules/next"] = entry("17.0.0", "next")
+        self.commit_lock(ahead)
+        self.git("update-ref", "refs/remotes/origin/develop", "HEAD")
+        self.git("checkout", "-q", "-b", "work", fork)
+        result = run("lockdiff", cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("17.0.0", result.stdout)
+
+    def test_origin_developが無ければ前提不足(self):
+        self.commit_lock(self.base())
+        self.assertEqual(run("lockdiff", cwd=self.root).returncode, 2)
+
+
 class LockDiffSupplyChainTest(LockRepoCase):
     """レビュー（PR #174）で見つかった見逃しと誤検知。"""
 

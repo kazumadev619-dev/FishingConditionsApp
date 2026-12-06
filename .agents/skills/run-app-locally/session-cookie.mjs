@@ -10,6 +10,7 @@ import process from 'node:process';
 import { URL } from 'node:url';
 import { encode } from 'next-auth/jwt';
 import pg from 'pg';
+import { sessionTokenFor } from './session-token.mjs';
 
 const [jarPath, email] = process.argv.slice(2);
 if (!jarPath) {
@@ -47,7 +48,7 @@ const user = rows[0];
 
 const maxAge = 60 * 60; // 1時間。検証用なので短くする
 const token = await encode({
-  token: { id: user.id, email: user.email, sub: user.id },
+  token: sessionTokenFor(user),
   secret: process.env.AUTH_SECRET,
   salt: cookieName,
   maxAge,

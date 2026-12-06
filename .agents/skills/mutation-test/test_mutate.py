@@ -524,5 +524,15 @@ class ExtractStepTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
+class HelpTest(unittest.TestCase):
+    """spec の書き方は SKILL.md ではなく --help が持つ。"""
+
+    def test_help_はspecのキーとcwdの基準を出して成功する(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        for key in ["command", "edits", "create", "expect", "message_pattern", "summary_pattern", "unset_env", "cwd", "timeout", "git rev-parse --show-toplevel", "cd"]:
+            self.assertIn(key, result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

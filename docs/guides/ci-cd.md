@@ -194,7 +194,6 @@ TypeScriptルール(`@typescript-eslint/*`)が全ファイル(`.js`含む)に適
 
 | ファイル | 形式 | sourceType |
 |---------|------|-----------|
-| `commitlint.config.js` | CommonJS | `commonjs` |
 | `postcss.config.js` | ESM | `module` |
 | `next.config.mjs` | ESM | `module` |
 
@@ -251,7 +250,7 @@ npm run lint:fix
 npm run format
 
 # または再コミット（Huskyが自動整形）
-git add .
+git add <直したファイル>
 git commit --amend --no-edit
 ```
 

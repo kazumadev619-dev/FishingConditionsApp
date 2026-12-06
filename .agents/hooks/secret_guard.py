@@ -711,6 +711,41 @@ def rule_gh(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
     return None
 
 
+CURL_VALUE_LETTERS = set("bcdDeEFhHmoPQrtTuUwxXyYzCAK")
+CURL_VALUE_LONG = {"--data", "--data-raw", "--data-binary", "--header", "--output", "--write-out", "--request", "--user-agent"}
+
+
+def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
+    """Cookie を付けた curl は、応答の Set-Cookie（作り直されたトークン）を出力や jar に残さない。"""
+    args = cmd.args
+    for k in sorted(positions):
+        if program(args[k]) != "curl":
+            continue
+        with_cookie = False
+        exposing: Optional[str] = None
+        skip = False
+        for a in args[k + 1 :]:
+            if skip:
+                skip = False
+            elif a.startswith("--"):
+                name = a.split("=", 1)[0]
+                with_cookie = with_cookie or name == "--cookie"
+                if name in ("--include", "--verbose", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii"):
+                    exposing = name
+                skip = "=" not in a and name in CURL_VALUE_LONG | {"--cookie", "--cookie-jar", "--dump-header"}
+            elif a.startswith("-"):
+                for i, ch in enumerate(a[1:], start=1):
+                    with_cookie = with_cookie or ch == "b"
+                    if ch in "ivDc":
+                        exposing = f"-{ch}"
+                    if ch in CURL_VALUE_LETTERS:
+                        skip = i == len(a) - 1
+                        break
+        if with_cookie and exposing:
+            return f"Cookie を付けた `curl {exposing}` はセッショントークンを出力や jar に残す"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # 入口
 
@@ -743,6 +778,7 @@ def check_bash(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Opti
             or rule_kubectl(cmd, positions, cwd)
             or rule_docker(cmd, positions)
             or rule_gh(cmd, positions)
+            or rule_curl(cmd, positions)
         )
         if reason:
             return reason
