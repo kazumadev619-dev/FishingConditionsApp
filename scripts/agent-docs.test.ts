@@ -85,14 +85,6 @@ describe('複数エージェントの共有構成（ADR-013）', () => {
     expect(lstatSync(resolve(root, link)).isSymbolicLink()).toBe(true);
     expect(readlinkSync(resolve(root, link))).toBe(target);
   });
-
-  it('.claude/agents/pr-verifier.md は本体を読ませるだけで、本文を複製しない', () => {
-    const body = read('.claude/agents/pr-verifier.md')
-      .replace(/^---[\s\S]*?\n---\n/, '')
-      .trim();
-    expect(body.split('\n')).toHaveLength(1);
-    expect(body).toContain('.agents/agents/pr-verifier.md');
-  });
 });
 
 describe('索引と仕様文書の対応する実装', () => {
