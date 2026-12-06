@@ -101,6 +101,8 @@ Prometheus での名前は `fishing_upstream_request_duration_seconds_{bucket,co
 
 - ほかのキー（`message`、`email`、`clientError` など）の値と、オブジェクトのキー名。`email` は呼び出し側で `maskEmail` を通す
 - URL エンコードされた形（`%40`）と、英数字以外の文字を含むドメイン（日本語ドメインをそのまま書いた形など）
+- ローカル部が ASCII 以外のアドレス（`josé@example.com` など）、ドットの無いドメイン（`root@localhost`）、IP リテラル（`bob@[10.0.0.1]`）。伏せずに出る
+- 引用符で囲んだローカル部の直前に `'` がある形（`'"a b"@example.com`）。`'` は引用符のないローカル部には含めて伏せるが、引用符つきでは含めない
 - ブラウザの `logger`（console に出るだけで、サーバーに届かない）
 - pino を通らない出力（Auth.js の console 出力など）
 

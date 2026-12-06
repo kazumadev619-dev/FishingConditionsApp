@@ -46,7 +46,14 @@ function maskEmailsDeep(value: unknown, ancestors = new Set<object>()): unknown 
 
 // 呼び出し元が email を伏せても、例外の文言に生のアドレスが入ることがある（#547）。
 // pino は cause の message・stack を本体の message・stack につなぐので、直列化した後に伏せる
-const serializeError = (error: Error) => maskEmailsDeep(pino.stdSerializers.err(error));
+// pino.stdSerializers.err が項目を読む段階でも、getter が例外を投げうる（maskEmailsDeep の外）
+function serializeError(error: Error): unknown {
+  try {
+    return maskEmailsDeep(pino.stdSerializers.err(error));
+  } catch {
+    return UNSERIALIZABLE;
+  }
+}
 
 export const loggerOptions: pino.LoggerOptions = {
   level: logLevel,

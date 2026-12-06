@@ -431,6 +431,7 @@ describe('反証: logger の例外出力と msg のメールアドレス伏せ�
     });
   });
 
+  // 実装者（Claude）が、反証テストの失敗を直したあとに足した describe（上の describe は別エージェントが書いた）。
   // 直しで増えた分岐（#547）。期待値の出どころは observability.md の「例外の中のメールアドレス」
   describe('直列化できない値と引用符つきアドレスの扱い', () => {
     it('引用符つきのローカル部は、先頭2文字 + *** + ドメインに伏せる', () => {
@@ -512,6 +513,37 @@ describe('反証: logger の例外出力と msg のメールアドレス伏せ�
       const out = captureLine((l) => l.error({ error: obj }, 'failed'));
 
       expect(out.error).toEqual({ self: '[Circular]', info: 'al***@example.com' });
+    });
+
+    // observability.md: 直列化できない値は [Unserializable] にし、ログの出力で例外を出さない。
+    // pino.stdSerializers.err が項目を読む段階でも投げるので、Error に似た値の getter も確かめる
+    it.each([
+      [
+        'err に渡した Error の列挙できる getter',
+        'err',
+        () =>
+          Object.defineProperty(new Error('q'), 'bad', {
+            enumerable: true,
+            get(): never {
+              throw new Error('getter exploded for bob.secret@example.org');
+            },
+          }),
+      ],
+      [
+        'error に渡した message を持つオブジェクトの getter',
+        'error',
+        () => ({
+          message: 'q',
+          get bad(): never {
+            throw new Error('getter exploded for bob.secret@example.org');
+          },
+        }),
+      ],
+    ])('%sが例外を投げても、ログの出力は落ちず [Unserializable] になる', (_case, key, build) => {
+      const out = captureLine((l) => l.error({ [key]: build() }, 'failed'));
+
+      expect(out[key]).toBe('[Unserializable]');
+      expect(JSON.stringify(out)).not.toContain('bob.secret');
     });
   });
 });
