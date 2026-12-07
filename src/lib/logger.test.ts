@@ -196,6 +196,28 @@ describe('logger の全項目のメールアドレス（#561）', () => {
   });
 });
 
+// 守る状態: パスワードやトークンの値がログに残らないこと。
+// 期待値は docs/reference/observability.md「秘密の値」の8パスから決める（#366）
+describe('logger の秘密の値（#366）', () => {
+  const secret = 'dummy-not-a-real-secret';
+
+  it.each(['password', 'password_hash', 'token', 'accessToken', 'refreshToken'])(
+    '一番上の %s を [REDACTED] にする',
+    (key) => {
+      const out = captureLine((l) => l.info({ [key]: secret }, 'hello'));
+
+      expect(out[key]).toBe('[REDACTED]');
+      expect(JSON.stringify(out)).not.toContain(secret);
+    },
+  );
+
+  it.each(['password', 'password_hash', 'token'])('1段下の %s を [REDACTED] にする', (key) => {
+    const out = captureLine((l) => l.info({ user: { [key]: secret } }, 'hello'));
+
+    expect(out.user).toEqual({ [key]: '[REDACTED]' });
+  });
+});
+
 // 守る状態: 例外の文言には外部の入力が入りうるので、長い文字列でもログ出力で処理が止まらない（#547）
 describe('logger の例外出力の処理時間（#547）', () => {
   it('@ を含む長い文字列でも、時間内に出力できる', { timeout: 2000 }, () => {
