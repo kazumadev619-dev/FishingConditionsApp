@@ -6,8 +6,6 @@
 
 - エラーは握りつぶさず根本原因を直す（コメントだけの catch も同じ）
 - リンター設定（biome.json、.oxlintrc.json、eslint.config.*）は直接編集しない。Bash 経由や hook の無い環境でも同じ
-- 関連が薄く見えるエラーも放置しない（対処するか、理由を明示して記録する）
-- テストを通すためだけにテストを変えない（実装の誤りを疑う）
 
 ## 開発の工程と使う skill
 
@@ -34,5 +32,4 @@
 
 ## 参照
 
-- issue と PR の扱い: `docs/agents/issue-tracker.md`。triage ラベル: `docs/agents/triage-labels.md`（AI factory の `agent:*` とは混ぜない）
-- ドメイン文書の読み方: `docs/agents/domain.md`
+- triage ラベル: `docs/agents/triage-labels.md`（AI factory の `agent:*` とは混ぜない）

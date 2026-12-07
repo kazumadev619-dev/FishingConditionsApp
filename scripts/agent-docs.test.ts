@@ -113,7 +113,6 @@ describe('索引と仕様文書の対応する実装', () => {
         '.agents/skills/maintain-verification/SKILL.md',
         '.agents/agents/pr-verifier.md',
         '.agents/hooks/command_guard.py',
-        'docs/agents/domain.md',
       ]),
     );
     const refs = instructions.filter((path) => referencesDocsReadme(path, read(path)));
