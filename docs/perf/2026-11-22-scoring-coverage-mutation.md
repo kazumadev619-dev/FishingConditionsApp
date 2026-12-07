@@ -33,7 +33,7 @@ npx vitest run --coverage --coverage.provider=v8 --coverage.reporter=text
 
 ## 変異テスト
 
-`mutation-test` で、スコア計算の実装を60通りに壊し、`npx vitest run src/lib/scoring src/lib/utils/scoreRank.test.ts` で確かめた（対象: `tideScore.ts`、`weatherScore.ts`、`timeScore.ts`、`index.ts`、`scoreRank.ts`）。
+[`mutation-test`](../../.agents/skills/mutation-test/SKILL.md) で、スコア計算の実装を60通りに壊し、`npx vitest run src/lib/scoring src/lib/utils/scoreRank.test.ts` で確かめた（対象: `tideScore.ts`、`weatherScore.ts`、`timeScore.ts`、`index.ts`、`scoreRank.ts`）。
 
 - 57件が落ちた（KILLED）
 - 3件が通った（SURVIVED）。いずれも、仕様の上で値が変わらない変異である
@@ -45,5 +45,3 @@ PR #431 のレビューを受けて、5通りを足して確かめた（計65通
 
 - 4件が落ちた。0〜2時間・2〜4時間のタイミングを段階式にする変異、最も近い極値を現在より後ろ・前から優先して選ぶ変異。PR #431 で足したテストの前は、0〜2時間を段階式にする変異と、後ろを優先する変異が通っていた
 - 1件が通った。最も悪い要素の比較 `<` → `<=` は、最も良い要素と同じく、同点のときだけ変わる（同値）。したがって、生き残りは計4件で、すべて同値である
-
-> 2026-12-06 訂正: 消した `mutation-test` の `SKILL.md` へのリンクを、文字だけにした（リンク切れを避けるため。数値と手順は変えていない）。

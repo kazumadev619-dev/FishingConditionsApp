@@ -85,6 +85,14 @@ describe('複数エージェントの共有構成（ADR-013）', () => {
     expect(lstatSync(resolve(root, link)).isSymbolicLink()).toBe(true);
     expect(readlinkSync(resolve(root, link))).toBe(target);
   });
+
+  it('.claude/agents/pr-verifier.md は本体を読ませるだけで、本文を複製しない', () => {
+    const body = read('.claude/agents/pr-verifier.md')
+      .replace(/^---[\s\S]*?\n---\n/, '')
+      .trim();
+    expect(body.split('\n')).toHaveLength(1);
+    expect(body).toContain('.agents/agents/pr-verifier.md');
+  });
 });
 
 describe('索引と仕様文書の対応する実装', () => {
@@ -94,12 +102,18 @@ describe('索引と仕様文書の対応する実装', () => {
       'AGENTS.md',
       '.agents/hooks.json',
       ...listFiles('.agents/skills', isMarkdown),
+      ...listFiles('.agents/agents', isMarkdown),
       ...listFiles('.agents/hooks', (name) => /\.(py|json|sh|md)$/.test(name)),
       ...listFiles('docs/agents', isMarkdown),
     ];
     // 対象が空振りしていないこと（置き場所が変わったときに気づく）
     expect(instructions).toEqual(
-      expect.arrayContaining(['AGENTS.md', '.agents/hooks/command_guard.py']),
+      expect.arrayContaining([
+        'AGENTS.md',
+        '.agents/skills/maintain-verification/SKILL.md',
+        '.agents/agents/pr-verifier.md',
+        '.agents/hooks/command_guard.py',
+      ]),
     );
     const refs = instructions.filter((path) => referencesDocsReadme(path, read(path)));
     expect(refs).toEqual([]);

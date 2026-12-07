@@ -6,7 +6,7 @@ Playwright（[e2e-env.md](./e2e-env.md)）では自動化しにくい確認を�
 
 ## いつ流すか
 
-- `develop` から `main` への昇格の前。必須の3項目（C-MAP、C-NARROW、C-CONSOLE）を流す
+- `develop` から `main` への昇格の前（[issue-delivery](../../.agents/skills/issue-delivery/SKILL.md) のステップ6）。必須の3項目（C-MAP、C-NARROW、C-CONSOLE）を流す
 - 画面を大きく変える PR（レイアウト、デザイン、地図、CSP の変更など）では、その PR のレビューの前にも流す
 
 対象はローカルの E2E 環境だけ。本番・ステージング・Google Cloud Console は Claude in Chrome で開かない。
