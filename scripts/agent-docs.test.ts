@@ -153,8 +153,10 @@ describe('秘密のファイルを追跡しない', () => {
 
   const SECRET_EXAMPLES = [
     '.env',
+    '.ENV',
     '.env.local',
     '.env.production',
+    '.env.example.prod',
     '.ENV.PRODUCTION',
     'server.key',
     'SERVER.KEY',
