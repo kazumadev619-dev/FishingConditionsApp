@@ -144,19 +144,43 @@ describe('索引と仕様文書の対応する実装', () => {
 
 describe('秘密のファイルを追跡しない', () => {
   // .env.example と、sops で暗号化した *.enc.yaml は追跡してよい
-  const SECRET_FILE = /^(\.env(\.(?!example$).*)?|.*\.key|.*_rsa|.*kubeconfig.*)$/;
+  const SECRET_FILE = /^(\.env(\.(?!example$).*)?|.*\.key|.*_rsa|.*kubeconfig.*)$/i;
 
   it('追跡中のファイルに .env・*.key・*_rsa・kubeconfig が無い', () => {
     const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n');
     expect(tracked.filter((path) => SECRET_FILE.test(basename(path)))).toEqual([]);
   });
 
-  it.each(['.env', '.env.local', 'server.key', 'deploy_rsa', 'kubeconfig'])(
-    '%s は .gitignore で追跡の対象外',
-    (name) => {
-      expect(() =>
-        execFileSync('git', ['check-ignore', '--no-index', '-q', name], { cwd: root }),
-      ).not.toThrow();
-    },
-  );
+  const SECRET_EXAMPLES = [
+    '.env',
+    '.ENV',
+    '.env.local',
+    '.env.production',
+    '.env.example.prod',
+    '.ENV.PRODUCTION',
+    'server.key',
+    'SERVER.KEY',
+    'deploy_rsa',
+    'DEPLOY_RSA',
+    'kubeconfig',
+    'KUBECONFIG',
+  ];
+
+  it.each(SECRET_EXAMPLES)('%s は追跡の検査に掛かる', (name) => {
+    expect(SECRET_FILE.test(name)).toBe(true);
+  });
+
+  it.each(SECRET_EXAMPLES)('%s は .gitignore で追跡の対象外', (name) => {
+    expect(() =>
+      execFileSync('git', ['check-ignore', '--no-index', '-q', name], { cwd: root }),
+    ).not.toThrow();
+  });
+
+  it('.env.example は追跡してよい', () => {
+    expect(SECRET_FILE.test('.env.example')).toBe(false);
+    // check-ignore は、無視しないパスのとき終了コード 1
+    expect(() =>
+      execFileSync('git', ['check-ignore', '--no-index', '-q', '.env.example'], { cwd: root }),
+    ).toThrow();
+  });
 });
