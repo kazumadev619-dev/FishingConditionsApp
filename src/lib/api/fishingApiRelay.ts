@@ -5,7 +5,6 @@
 import { NextResponse } from 'next/server';
 import { createApiErrorResponse } from '../apiErrorUtils';
 import { logger } from '../logger';
-import { createApiError } from './errorHandler';
 import { createFishingApiClient } from './fishingApiClient';
 import { createInternalToken } from './internalToken';
 import { ApiError, ApiErrorType, FishingApiConfigError } from './types';
@@ -101,7 +100,14 @@ export async function relayToFishingApi(
 
   const { status, body } = received;
   if (!PASS_THROUGH_STATUSES.has(status)) {
-    return fail(createApiError(502, `Fishing-api returned ${status}`), { goStatus: status });
+    // 鍵の不一致（401）や経路の食い違いは、再試行しても直らない
+    const error = new ApiError(
+      `Fishing-api returned ${status}`,
+      ApiErrorType.SERVER_ERROR,
+      502,
+      false,
+    );
+    return fail(error, { goStatus: status });
   }
   if (status >= 500) {
     logger.error(

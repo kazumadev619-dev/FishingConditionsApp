@@ -139,7 +139,7 @@ describe('それ以外のステータスは 502 にしてログに残す（#536�
     expect(await response.json()).toEqual({
       error: SERVER_ERROR_MESSAGE,
       code: 'SERVER_ERROR',
-      retryable: true,
+      retryable: false,
     });
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ endpoint: '/api/weather', goStatus: status }),
