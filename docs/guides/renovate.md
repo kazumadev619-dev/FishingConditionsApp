@@ -8,7 +8,7 @@
 |------|-------|
 | `package.json` | npm manager |
 | `.github/workflows/` の `uses:` と `runs-on:` | github-actions manager |
-| ワークフローで固定しているツール（kustomize / sops / yq / cloudflared / kubeconform / actionlint） | `customManagers`。`*_VERSION:` の直前の `# renovate:` コメントで取得元を指定する |
+| ワークフローで固定しているツール（cosign / kustomize / kubeconform / actionlint。cloudflared / sops / yq は #555 で deploy.yml から外れた） | `customManagers`。`*_VERSION:` の直前の `# renovate:` コメントで取得元を指定する |
 | `docker/Dockerfile` のベースイメージ、`docker/docker-compose.yml` のイメージ | dockerfile / docker-compose manager |
 
 `uses:` はコミット SHA で固定し、版はコメントに書く（#529）。Action を足すときも同じ形にする。タグの指す先を差し替えられても、レビューを経ずに実行されるコードが変わらないようにするため。preset `helpers:pinGitHubActionDigests` により、Renovate は SHA とコメントの版を一緒に書き換える。
@@ -17,7 +17,7 @@
 uses: actions/checkout@<コミット SHA> # v7.0.1
 ```
 
-cloudflared は版を固定している（#529）。Cloudflare は古い版を使えなくすることがあるので、更新の PR は放置しない。k8s 側の cloudflared のイメージは fishing-infra が持つ（fishing-infra#3）。
+cloudflared は、この repo では使わなくなった（#555）。k8s 側の cloudflared のイメージは fishing-infra が持つ（fishing-infra#3）。
 
 `ci.yml` の `node-version: [26.x]`（matrix）は対象外。Renovate が Dockerfile のベースイメージを上げても CI の matrix は動かないので、Node のメジャーを上げるときは同じ PR で手で揃える。
 
@@ -61,16 +61,15 @@ Action は SHA で固定していても、コメントの版がパッチかマ�
 - マージは Renovate が実行されたときに行うので、チェックが通った直後とは限らない
 - まとめた PR は、1つの依存でチェックが落ちると全体が止まる。落ちた PR は手で直すか、原因の依存を外す
 - ruleset `main-develop-update-admin-only` は `main` と `develop` の更新を制限している。Renovate アプリ（id 2740）は「PR 経由のマージだけ」の bypass に入っている。外すと自動マージが失敗する。`CI Summary` を必須にするブランチ保護は、この bypass とは別に効く
-- 自動マージ先は `develop` だけで、本番に出るのは `main` への昇格のあと。CI は `deploy.yml` を実行しないので、`deploy.yml` の action の更新は昇格後の deploy で初めて動く
+- 自動マージ先は `develop` だけで、本番に出るのは `main` への昇格のあと。CI は `deploy.yml` を実行しないので、`deploy.yml` の action の更新は昇格後のビルドと署名で初めて動く
 - この設定が効くのは、`renovate.json` が `main` に昇格してから（Renovate は設定を既定ブランチから読む）
 
 ## ツールの PR は SHA256 も書き換える
 
-Renovate が書き換えるのは `*_VERSION` だけで、隣の `*_SHA256` はそのまま残る。マージする前に、新しい版のリリースが公開しているチェックサムの linux amd64 の値に書き換えること（PR 本文にも注意書きが出る）。
+Renovate が書き換えるのは `*_VERSION` だけで、隣の `*_SHA256` はそのまま残る。マージする前に、新しい版のリリースが公開しているチェックサムの値に書き換えること（`ci.yml` のツールは linux amd64、`deploy.yml` の cosign は arm64）（PR 本文にも注意書きが出る）。
 
 - kustomize / kubeconform / actionlint は `ci.yml` の各インストールのステップで `sha256sum -c` される
-- `deploy.yml` の値（kustomize / sops / yq / cloudflared）は main に上がるまで使われないので、`ci.yml` の `Verify deploy.yml tool checksums` が `deploy.yml` から版と SHA256 を読んで照合する。kustomize は `ci.yml` と `deploy.yml` の両方にあり、同じ PR で両方の版が書き換わる。`ci.yml` 側の SHA256 だけ直しても、このステップで落ちる
-- yq は、deploy ではランナーに同梱の yq が無いときだけ `YQ_VERSION` を取得する。だから今は書き忘れても deploy は落ちない（同梱が消えた日に落ちる）。照合のステップは常に検知する
+- `deploy.yml` の値（cosign。arm64 の `cosign-linux-arm64` の値）は main に上がるまで使われないので、`ci.yml` の `Verify deploy.yml tool checksums` が `deploy.yml` から版と SHA256 を読んで照合する。cosign の版は、fishing-infra の検証（`scripts/ci/install-tools.sh`）と揃える
 
 ## 導入（初回のみ）
 

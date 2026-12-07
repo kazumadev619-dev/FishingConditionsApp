@@ -99,6 +99,7 @@
     "@types/pg": "^8.21.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@vitest/eslint-plugin": "^1.6.28",
     "commitlint-config-gitmoji": "^2.3.1",
     "dotenv-cli": "^11.0.0",
     "eslint": "^10.15.0",

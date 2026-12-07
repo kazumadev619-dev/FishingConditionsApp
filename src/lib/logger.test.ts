@@ -69,3 +69,114 @@ describe('logger の trace_id（#283）', () => {
     expect(out).not.toHaveProperty('span_id');
   });
 });
+
+// 期待値は issue #547（案A）から決める。err・error の message・stack・cause にメールアドレスが混じっても、
+// 出力に生の値を残さない。伏せた形は maskEmail と同じ（先頭2文字 + *** + ドメイン）
+describe('logger の例外出力のメールアドレス（#547）', () => {
+  const email = 'alice.secret@example.com';
+  const masked = 'al***@example.com';
+
+  it.each(['err', 'error'])('%s の message と stack を伏せる', (key) => {
+    const out = captureLine((l) => l.error({ [key]: new Error(`failed for ${email}`) }, 'failed'));
+    const logged = out[key] as { message: string; stack: string };
+
+    expect(logged.message).toBe(`failed for ${masked}`);
+    expect(logged.stack).toContain(`failed for ${masked}`);
+    expect(JSON.stringify(out)).not.toContain(email);
+  });
+
+  it('1つの文字列に複数あっても、すべて伏せる', () => {
+    const out = captureLine((l) => l.error({ error: `${email}, bob@example.co.jp` }, 'failed'));
+
+    expect(out.error).toBe(`${masked}, bo***@example.co.jp`);
+  });
+
+  it('cause の message と stack を伏せる', () => {
+    const error = new Error('outer', {
+      cause: new Error('middle', { cause: new Error(`Key (email)=(${email}) already exists`) }),
+    });
+    const out = captureLine((l) => l.error({ error }, 'failed'));
+
+    expect(JSON.stringify(out)).toContain(`Key (email)=(${masked})`);
+    expect(JSON.stringify(out)).not.toContain(email);
+  });
+
+  // Resend のエラー応答（Error でないオブジェクト）、Prisma の meta、AggregateError、Error でない cause
+  it.each([
+    ['プレーンオブジェクト', { name: 'validation_error', message: `Invalid to: ${email}` }],
+    ['文字列', `failed for ${email}`],
+    ['例外の追加の項目', Object.assign(new Error('x'), { meta: { target: [email] } })],
+    // コンストラクタに渡した Error でない cause は出力に載らないので、代入した形で確かめる
+    ['代入した Error でない cause', Object.assign(new Error('x'), { cause: { detail: email } })],
+    ['AggregateError', new AggregateError([new Error(email)], 'many')],
+  ])('%sの中のメールアドレスも伏せる', (_case, error) => {
+    const out = captureLine((l) => l.error({ error }, 'failed'));
+
+    expect(JSON.stringify(out)).toContain(masked);
+    expect(JSON.stringify(out)).not.toContain(email);
+  });
+
+  // pino はメッセージを省くと err.message を msg に写す
+  it.each([
+    ['{ err } だけ', (l: pino.Logger) => l.error({ err: new Error(`failed for ${email}`) })],
+    ['Error を直接', (l: pino.Logger) => l.error(new Error(`failed for ${email}`))],
+  ])('%sを渡したときの msg も伏せる', (_case, log) => {
+    const out = captureLine(log);
+
+    expect(out.msg).toBe(`failed for ${masked}`);
+    expect(JSON.stringify(out)).not.toContain(email);
+  });
+
+  it('循環する参照があっても出力でき、伏せる', () => {
+    const error: Record<string, unknown> = { detail: email };
+    error.self = error;
+    const out = captureLine((l) => l.error({ error }, 'failed'));
+
+    expect(out.error).toEqual({ detail: masked, self: '[Circular]' });
+  });
+
+  // 期待値の出どころ: observability.md の「入れ子まで対象」と、PR 本文の「循環参照は [Circular] にする」。
+  // 同じオブジェクトを兄弟に2回持つだけでは循環ではないので、どちらも中身を残して伏せる
+  it.each([
+    ['オブジェクトの値', (shared: object) => ({ first: shared, second: shared })],
+    ['配列の要素', (shared: object) => [shared, shared]],
+  ])('循環でない共有参照（%s）は、2回目も [Circular] にせず伏せる', (_case, build) => {
+    const out = captureLine((l) => l.error({ error: build({ detail: email }) }, 'failed'));
+
+    expect(JSON.stringify(out.error)).not.toContain('[Circular]');
+    expect(JSON.stringify(out.error)).not.toContain(email);
+    expect(JSON.stringify(out.error).split(masked)).toHaveLength(3);
+  });
+
+  // 守る状態: 調査に使うスタックトレースの「パッケージ名@版」や、日付などの値を壊さない
+  it('メールアドレスでない値は変えない', () => {
+    const error = {
+      path: 'node_modules/pkg@10.20.30/index.js',
+      at: new Date(0),
+      count: 2,
+      no: null,
+    };
+    const out = captureLine((l) => l.error({ error }, 'failed'));
+
+    expect(out.error).toEqual({ ...error, at: '1970-01-01T00:00:00.000Z' });
+  });
+
+  it('渡したオブジェクトは書き換えない', () => {
+    const error = new Error(`failed for ${email}`);
+    // message を持たない値は pino が写さず、そのまま伏せる処理に届く
+    const response = { detail: email };
+    captureLine((l) => l.error({ err: error, error: response }, 'failed'));
+
+    expect(error.message).toBe(`failed for ${email}`);
+    expect(response.detail).toBe(email);
+  });
+});
+
+// 守る状態: 例外の文言には外部の入力が入りうるので、長い文字列でもログ出力で処理が止まらない（#547）
+describe('logger の例外出力の処理時間（#547）', () => {
+  it('@ を含む長い文字列でも、時間内に出力できる', { timeout: 2000 }, () => {
+    const out = captureLine((l) => l.error({ error: `${'a'.repeat(200_000)}@` }, 'failed'));
+
+    expect(out.error).toHaveLength(200_001);
+  });
+});
