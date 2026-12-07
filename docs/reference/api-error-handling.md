@@ -356,6 +356,40 @@ API ルートごとの現状は、ここに書かない（コードが変わる�
 - `digest` があるものは、サーバーの描画で起きた例外で、Next.js がサーバーのログにも出している。`digest` をキーにすると、両方のログを突き合わせられる
 - 送った値（`message`、`stack`）は利用者が自由に作れる。ログを読む側と通知の条件に使う側は、信頼できる値として扱わない
 
+## Fishing-api（Go）への中継
+
+Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）。決めた理由は Fishing-api の [ADR 0009](https://github.com/kazumadev619-dev/Fishing-api/blob/main/docs/adr/0009-phase4-deployment-and-internal-token.md) にある。今は共通部分（`src/lib/api/internalToken.ts`、`src/lib/api/fishingApiRelay.ts`）だけがあり、呼び出す Route Handler は無い（weather と tide の切り替えは #537）。
+
+### 内部トークン
+
+| 項目 | 値 |
+|---|---|
+| 形式 | JWT（HS256） |
+| ヘッダ | `X-Internal-Token` |
+| `iss` / `aud` | `fishing-app` / `fishing-api` |
+| `sub` | `auth()` で確かめた user.id（Go は UUID でなければ 401） |
+| `iat` / `exp` | 発行時刻 / 発行から 60 秒 |
+| 鍵 | 環境変数 `INTERNAL_TOKEN_SECRET` の UTF-8 のバイト列のまま（base64 などは解かない）。32 バイト以上 |
+
+要求ごとに作る。`INTERNAL_TOKEN_SECRET` は起動時には必須にしない。
+
+### 応答
+
+期限は 10 秒で、本文の読み取りまで含む。やり直しはしない。リダイレクトは追わない。
+
+| Go の結果 | Next の応答 | ログ |
+|---|---|---|
+| 200・400 | ステータス、本文、`Content-Type`、`Cache-Control` をそのまま返す | 出さない |
+| 500・502・503・504 | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
+| それ以外（401・403・404・3xx など） | 502（`SERVER_ERROR`、`retryable: false`） | `error`（`goStatus` に Go のステータス） |
+| 繋がらない、本文の途中で切れる | 502（`NETWORK_ERROR`） | `error`（原因のコードがあれば `causeCode`） |
+| 期限切れ | 504（`TIMEOUT`） | `error` |
+| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
+
+401 は OpenAPI にあるが、内部トークンの誤りなので、画面には返さない。Next が作る応答の文言は、`getErrorMessage` の固定文言（`src/lib/apiErrorUtils.ts`）で、Go の本文は入れない。自動で Next の実装には戻さない。
+
+呼び出し側のコードの誤り（Go を呼ばない、呼び出しの前後で例外、`userId` が空）は、502 にせず例外を投げる（想定外のエラーとして 500）。
+
 ## ベストプラクティス
 
 ### 1. エラー型ごとに異なる対応をする
