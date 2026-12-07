@@ -2,15 +2,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDashboardFavorite } from './useDashboardFavorite';
 
-const addFavorite = vi.hoisted(() => vi.fn(async () => 'new-id'));
+const { addFavorite, removeFavorite, replace } = vi.hoisted(() => ({
+  addFavorite: vi.fn(async () => 'new-id'),
+  removeFavorite: vi.fn(),
+  replace: vi.fn(),
+}));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 vi.mock('@/components/providers/favorites-provider', () => ({
   useFavorites: () => ({
-    isFavorite: () => false,
+    isFavorite: (id: string) => id === 'registered',
     addFavorite,
-    removeFavorite: vi.fn(),
+    removeFavorite,
     isLoading: false,
   }),
 }));
@@ -57,5 +61,22 @@ describe('useDashboardFavorite の登録', () => {
     await toggle({ source: { type: 'coordinates', coordinates } });
 
     expect(addFavorite).toHaveBeenCalledWith({ coordinates });
+  });
+});
+
+describe('useDashboardFavorite の登録後と解除', () => {
+  // #365。遷移先の形は e2e/favorites.spec.ts と同じ
+  it('登録したら、返った locationId のダッシュボードへ置き換える', async () => {
+    await toggle({ source: { type: 'port', portId: 'port-1' } });
+
+    expect(replace).toHaveBeenCalledWith('/dashboard?locationId=new-id');
+  });
+
+  it('登録済みなら、その地点を削除し、追加も遷移もしない', async () => {
+    await toggle({ id: 'registered', source: { type: 'port', portId: 'port-1' } });
+
+    expect(removeFavorite).toHaveBeenCalledWith('registered');
+    expect(addFavorite).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });
