@@ -8,7 +8,8 @@ on:
 
 # 本番への反映は fishing-infra の Flux が行う（fishing-infra#12）。この workflow は
 # arm64 イメージのビルド・push と、digest への署名までを受け持つ。
-# 同じコミットの実行が重なっても、タグは run ごとに一意なので止め合わない
+# 同じ group の実行は1本ずつ。待っている実行は後から来た実行に取り消されるが、
+# 次の実行が新しいタグで出すので害は無い（タグは run ごとに一意）
 concurrency:
   group: build-sign
   cancel-in-progress: false
@@ -41,8 +42,6 @@ jobs:
       packages: write
       # cosign のキーレス署名が OIDC トークンを取るために要る
       id-token: write
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
 
     steps:
       - name: Checkout repository
@@ -117,8 +116,9 @@ jobs:
         run: |
           set -euo pipefail
           for d in "$APP_DIGEST" "$MIGRATOR_DIGEST"; do
-            case "$d" in sha256:????????????????????????????????????????????????????????????????) ;; *)
-              echo "::error::ビルドの出力に digest が無い"; exit 1 ;; esac
+            if [[ ! $d =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::ビルドの出力に digest が無い"; exit 1
+            fi
           done
           cosign sign --yes "${IMAGE_APP}@${APP_DIGEST}"
           cosign sign --yes "${IMAGE_MIGRATOR}@${MIGRATOR_DIGEST}"

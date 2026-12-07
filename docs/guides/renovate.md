@@ -66,7 +66,7 @@ Action は SHA で固定していても、コメントの版がパッチかマ�
 
 ## ツールの PR は SHA256 も書き換える
 
-Renovate が書き換えるのは `*_VERSION` だけで、隣の `*_SHA256` はそのまま残る。マージする前に、新しい版のリリースが公開しているチェックサムの linux amd64 の値に書き換えること（PR 本文にも注意書きが出る）。
+Renovate が書き換えるのは `*_VERSION` だけで、隣の `*_SHA256` はそのまま残る。マージする前に、新しい版のリリースが公開しているチェックサムの値に書き換えること（`ci.yml` のツールは linux amd64、`deploy.yml` の cosign は arm64）（PR 本文にも注意書きが出る）。
 
 - kustomize / kubeconform / actionlint は `ci.yml` の各インストールのステップで `sha256sum -c` される
 - `deploy.yml` の値（cosign。arm64 の `cosign-linux-arm64` の値）は main に上がるまで使われないので、`ci.yml` の `Verify deploy.yml tool checksums` が `deploy.yml` から版と SHA256 を読んで照合する。cosign の版は、fishing-infra の検証（`scripts/ci/install-tools.sh`）と揃える
