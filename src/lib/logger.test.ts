@@ -172,6 +172,30 @@ describe('logger の例外出力のメールアドレス（#547）', () => {
   });
 });
 
+// 期待値は issue #561 のオーナー決定「ログの全項目の文字列でメールアドレスを伏せる」から決める
+describe('logger の全項目のメールアドレス（#561）', () => {
+  const email = 'alice.secret@example.com';
+  const masked = 'al***@example.com';
+
+  // logApiError の message、client-errors の clientError、maskEmail を忘れた email を想定した形
+  it.each([
+    ['message', `Invalid to: ${email}`, `Invalid to: ${masked}`],
+    ['email', email, masked],
+    ['clientError', { message: email, stack: [email] }, { message: masked, stack: [masked] }],
+  ])('%s の値を伏せる', (key, value, expected) => {
+    const out = captureLine((l) => l.error({ [key]: value }, 'failed'));
+
+    expect(out[key]).toEqual(expected);
+  });
+
+  it('渡したオブジェクトは書き換えない', () => {
+    const logged = { clientError: { message: email } };
+    captureLine((l) => l.error(logged, 'failed'));
+
+    expect(logged).toEqual({ clientError: { message: email } });
+  });
+});
+
 // 守る状態: 例外の文言には外部の入力が入りうるので、長い文字列でもログ出力で処理が止まらない（#547）
 describe('logger の例外出力の処理時間（#547）', () => {
   it('@ を含む長い文字列でも、時間内に出力できる', { timeout: 2000 }, () => {
