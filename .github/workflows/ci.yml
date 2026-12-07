@@ -19,8 +19,8 @@ concurrency:
 permissions:
   contents: read
 
-# runs-on は ubuntu-latest にせず版を固定する。deploy.yml の deploy ジョブと
-# 同じイメージで検証するため（#263）。上げるときは deploy.yml と一緒に。
+# runs-on は ubuntu-latest にせず版を固定する。ラベルの指す先が変わると、
+# PR では走らない deploy.yml の前提もずれるため（#263）。
 jobs:
   # ============================================
   # コード品質チェック
@@ -221,19 +221,14 @@ jobs:
 
       # deploy.yml の *_SHA256 は main に上がるまで照合されない。Renovate は
       # 版だけを書き換えるので、SHA256 の書き換え忘れをここで止める（#165）。
-      # yq は deploy ではランナー同梱が無いときしか取得しないが、ここでは常に照合する
+      # deploy.yml が取得するのは cosign（arm64）だけ。ランナーは arm64 だが、
+      # ここは照合だけなので、ランナーの種類は問わない
       - name: Verify deploy.yml tool checksums
         run: |
           set -euo pipefail
           v() { grep -oP "^\s+$1: \K\S+" .github/workflows/deploy.yml; }
-          curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F$(v KUSTOMIZE_VERSION)/kustomize_$(v KUSTOMIZE_VERSION)_linux_amd64.tar.gz" -o /tmp/deploy-kustomize.tar.gz
-          echo "$(v KUSTOMIZE_SHA256)  /tmp/deploy-kustomize.tar.gz" | sha256sum -c -
-          curl -fsSL "https://github.com/getsops/sops/releases/download/$(v SOPS_VERSION)/sops-$(v SOPS_VERSION).linux.amd64" -o /tmp/sops
-          echo "$(v SOPS_SHA256)  /tmp/sops" | sha256sum -c -
-          curl -fsSL "https://github.com/mikefarah/yq/releases/download/$(v YQ_VERSION)/yq_linux_amd64" -o /tmp/yq
-          echo "$(v YQ_SHA256)  /tmp/yq" | sha256sum -c -
-          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/$(v CLOUDFLARED_VERSION)/cloudflared-linux-amd64.deb" -o /tmp/deploy-cloudflared.deb
-          echo "$(v CLOUDFLARED_SHA256)  /tmp/deploy-cloudflared.deb" | sha256sum -c -
+          curl -fsSL "https://github.com/sigstore/cosign/releases/download/$(v COSIGN_VERSION)/cosign-linux-arm64" -o /tmp/deploy-cosign
+          echo "$(v COSIGN_SHA256)  /tmp/deploy-cosign" | sha256sum -c -
 
       # -kubernetes-version を付けないと上流 master のスキーマで検証してしまい、
       # 本番の k3s とズレる。Pi は k3s v1.34.6+k3s1。
@@ -250,7 +245,7 @@ jobs:
       # `envs:` を `files:` と書くと「キーがファイル名、値が全文」の ConfigMap が
       # でき、envFrom はそれを不正な変数名として捨てるため、環境変数が全部消えた
       # Pod が正常に起動する。ConfigMap としては妥当なので kubeconform も通るし、
-      # deploy.yml のスモークが見る /healthz と /login も 200 を返す。
+      # fishing-infra の Flux のスモークが見る /healthz と /login も 200 を返す。
       # disableNameSuffixHash を足した場合も、固定名に戻って無反映が復活するだけで
       # 何も落ちない。yq を足すと #157 と競合するので grep だけで確かめる。
       - name: Ensure ConfigMap is generated correctly

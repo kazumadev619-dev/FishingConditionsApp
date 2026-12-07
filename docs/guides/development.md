@@ -348,7 +348,7 @@ logger.info('User login successful', { userId, timestamp });
 ### CI/CD の現状
 
 GitHub Actions で lint / format / type-check / test / build、KubernetesマニフェストとDockerイメージを検証している（詳細は [ci-cd.md](./ci-cd.md)）。
-`.github/workflows/deploy.yml` は `main` へのpushまたは手動実行で本番向けのビルド・デプロイを行う。developへのマージではデプロイしない。
+`.github/workflows/deploy.yml` は `main` へのpush（`main` の手動実行も可）で arm64 イメージをビルドして GHCR へ push し、cosign で署名する。本番への反映は fishing-infra の Flux が行う（この workflow は k3s に触れない）。developへのマージでは動かない。
 
 ---
 

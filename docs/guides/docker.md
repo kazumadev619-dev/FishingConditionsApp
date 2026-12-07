@@ -323,7 +323,7 @@ Kubernetes へのデプロイ手順（k3s 本番環境、SOPS による Secret �
 マニフェストと同じ場所にある [k8s/README.md](../../k8s/README.md) にまとめている。
 ローカル開発に Kubernetes は使わず、この docker compose 環境に一本化している。
 
-本番環境のデプロイ先として Raspberry Pi 5 上の k3s（Cloudflare Tunnel + Traefik）を使う。`main` への push で `deploy.yml` がデプロイする。
+本番環境のデプロイ先として Raspberry Pi 5 上の k3s（Cloudflare Tunnel + Traefik）を使う。`main` への push で `deploy.yml` がイメージをビルドして署名し、fishing-infra の Flux が k3s に適用する。
 
 ---
 
