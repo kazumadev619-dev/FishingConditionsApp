@@ -2,7 +2,7 @@
 
 > - **状態**: 説明（参考）
 > - **対応する実装**: `src/` 全体
-> - **最終確認**: 2026-12-05（#520 で、「キャッシュの層」に `/api/weather` の値を足した）。2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
+> - **最終確認**: 2026-12-07（#568 で、「キャッシュの層」に Cloudflare の設定を足した。設定は 2026-12-06 にオーナーが Cloudflare の画面で確認した）。2026-12-05（#520 で、「キャッシュの層」に `/api/weather` の値を足した）。2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
 
 ## システム全体構成
 
@@ -452,6 +452,13 @@ WHERE l.id = ${locationId};
 
 - **アプリケーションキャッシュ（Redis）**: 上の表のとおり。外部 API の結果を保つ。レート制限のカウンタにも使う（`src/lib/rateLimit.ts`）。
 - **ブラウザキャッシュ**: `Cache-Control` ヘッダで効かせる。`/api/scores` は `private, max-age=1800`（30分）、`/api/locations/search`・`/api/conditions/tide` は `private, max-age=3600`（Redis から返したとき。そうでなければ 300）、`/api/weather` は `no-store`。認証必須の API なので、`public` にして共有キャッシュに載せない。
+
+Cloudflare は `/api/` の応答をキャッシュしない（2026-12-06、オーナーが Cloudflare の画面で確認）。
+
+- Cache Rules の `bypass-cache-api` が有効（Active）。条件は「Hostname が本番のホスト名と等しい、かつ URI が `/api/` で始まる」、動作は Bypass cache
+- Cache Response Rules は 0 件
+
+この設定は Cloudflare の側にあり、リポジトリの変更では変わらない。Cloudflare の設定を変えたら確認し直す。
 
 Service Worker のキャッシュは無い。セッションは JWT の Cookie（Auth.js）で、Redis には持たない。
 
