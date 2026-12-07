@@ -24,11 +24,11 @@ function captureLine(log: (l: pino.Logger) => void): Record<string, unknown> {
   return JSON.parse(lines[0] as string);
 }
 
-// 守る状態（issue #547・docs/reference/observability.md「例外の中のメールアドレス」）:
+// 守る状態（issue #547・docs/reference/observability.md「ログの中のメールアドレス」）:
 // - err・error キーに渡した値と、メッセージ（msg）の中のメールアドレスは、
 //   先頭2文字 + *** + ドメイン（al***@example.com）の形に伏せて出し、生のアドレスを残さない。
 // - 例外の message・stack・cause・追加の項目と、Error でない値の入れ子まで対象にする。
-// - 対象外: ほかのキーの値、オブジェクトのキー名、URL エンコード（%40）、英数字以外の文字を含むドメイン。
+// - ほかのキーの値も伏せる（#561）。対象外: オブジェクトのキー名、URL エンコード（%40）、英数字以外の文字を含むドメイン。
 describe('反証: logger の例外出力と msg のメールアドレス伏せ（#547）', () => {
   describe('メールアドレスの形の多様さ', () => {
     it.each([
@@ -432,7 +432,7 @@ describe('反証: logger の例外出力と msg のメールアドレス伏せ�
   });
 
   // 実装者（Claude）が、反証テストの失敗を直したあとに足した describe（上の describe は別エージェントが書いた）。
-  // 直しで増えた分岐（#547）。期待値の出どころは observability.md の「例外の中のメールアドレス」
+  // 直しで増えた分岐（#547）。期待値の出どころは observability.md の「ログの中のメールアドレス」
   describe('直列化できない値と引用符つきアドレスの扱い', () => {
     it('引用符つきのローカル部は、先頭2文字 + *** + ドメインに伏せる', () => {
       const out = captureLine((l) =>

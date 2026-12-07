@@ -61,6 +61,15 @@ export const loggerOptions: pino.LoggerOptions = {
   // 既定の数値だと Grafana の Loki が UNK と表示し、レベルで絞り込めない（#506）
   formatters: {
     level: (label) => ({ level: label }),
+    // 呼び出し元の書き忘れに頼らず、全項目のメールアドレスを伏せる（#561）。
+    // serializers より先に呼ばれるので、err・error は Error のまま serializeError に渡す
+    log: (object) =>
+      Object.fromEntries(
+        Object.entries(object).map(([key, value]) => [
+          key,
+          key === 'err' || key === 'error' ? value : maskEmailsDeep(value),
+        ]),
+      ),
   },
 
   // 本番環境: JSON形式のみ（pretty OFF）
