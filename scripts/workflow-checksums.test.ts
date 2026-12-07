@@ -38,8 +38,12 @@ describe('ci.yml の Verify deploy.yml tool checksums', () => {
   const verify = step(read('.github/workflows/ci.yml'), 'Verify deploy.yml tool checksums');
 
   it('deploy.yml の版と SHA256 で取得し、sha256sum -c で照合する', () => {
-    expect(verify).toContain('set -euo pipefail');
-    expect(verify).toMatch(/curl .*\$\(v COSIGN_VERSION\).*-o \/tmp\/deploy-cosign/);
-    expect(verify).toContain('echo "$(v COSIGN_SHA256)  /tmp/deploy-cosign" | sha256sum -c -');
+    // 行の完全一致にする。コメントアウトや `|| true` の追加も落とすため
+    const lines = verify.split('\n').map((l) => l.trim());
+    expect(lines).toContain('set -euo pipefail');
+    expect(
+      lines.some((l) => /^curl .*\$\(v COSIGN_VERSION\).*-o \/tmp\/deploy-cosign$/.test(l)),
+    ).toBe(true);
+    expect(lines).toContain('echo "$(v COSIGN_SHA256)  /tmp/deploy-cosign" | sha256sum -c -');
   });
 });
