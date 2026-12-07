@@ -52,10 +52,33 @@ const TSUKIJI_LOCATION = {
   port: null,
 };
 
+/** 渡した行のうち、where の座標と一致するものだけを返す（#365: where を無視すると取り違えを検知できない） */
+function givenLocations(...rows: (typeof TSUKIJI_LOCATION)[]) {
+  prismaMock.locations.findFirst.mockImplementation(
+    async ({ where }: { where: { latitude: number; longitude: number } }) =>
+      rows.find((r) => r.latitude === where.latitude && r.longitude === where.longitude) ?? null,
+  );
+}
+
+/** where.id が行の id と一致するときだけ返す */
+function givenById<T extends { id: string }>(findUnique: ReturnType<typeof vi.fn>, row: T) {
+  findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+    where.id === row.id ? row : null,
+  );
+}
+
+type NearestPort = Awaited<ReturnType<typeof findNearestPort>>;
+
 beforeEach(() => {
   vi.clearAllMocks();
   prismaMock.locations.findUnique.mockResolvedValue(null);
-  prismaMock.locations.findFirst.mockResolvedValue(null);
+  givenLocations();
+  // 港の座標を渡されたときだけ、その港を返す
+  vi.mocked(findNearestPort).mockImplementation(
+    async (lat, lng) =>
+      ([TSUKIJI_PORT, ENOSHIMA_PORT].find((p) => p.latitude === lat && p.longitude === lng) ??
+        null) as unknown as NearestPort,
+  );
   prismaMock.ports.findUnique.mockResolvedValue(null);
 });
 
@@ -63,8 +86,8 @@ describe('resolveLocation（?portId=）', () => {
   it('同じ座標の locations が既にあれば、その id を返す', async () => {
     // #78: id を返さないと、クライアントは「お気に入り未登録」と判断して
     // POST /api/favorites を投げ、user_favorites の unique 制約で 409 になる
-    prismaMock.ports.findUnique.mockResolvedValue(TSUKIJI_PORT);
-    prismaMock.locations.findFirst.mockResolvedValue(TSUKIJI_LOCATION);
+    givenById(prismaMock.ports.findUnique, TSUKIJI_PORT);
+    givenLocations(TSUKIJI_LOCATION);
 
     const location = await resolveLocation({ portId: PORT_ID });
 
@@ -78,7 +101,7 @@ describe('resolveLocation（?portId=）', () => {
   });
 
   it('対応する locations がまだ無ければ id は付かず、港の座標と県・港コードを返す', async () => {
-    prismaMock.ports.findUnique.mockResolvedValue(ENOSHIMA_PORT);
+    givenById(prismaMock.ports.findUnique, ENOSHIMA_PORT);
 
     const location = await resolveLocation({ portId: ENOSHIMA_PORT_ID });
 
@@ -100,16 +123,20 @@ describe('resolveLocation（?portId=）', () => {
 });
 
 describe('resolveLocation（?lat=&lng=）', () => {
-  it('同じ座標の locations が既にあれば、その id を返す', async () => {
-    vi.mocked(findNearestPort).mockResolvedValue({
-      ...TSUKIJI_PORT,
-      distance: 0,
-    } as unknown as Awaited<ReturnType<typeof findNearestPort>>);
-    prismaMock.locations.findFirst.mockResolvedValue(TSUKIJI_LOCATION);
+  it('最寄り港の県・港コードと、同じ座標の locations の id を返す', async () => {
+    givenLocations({ ...TSUKIJI_LOCATION, name: '江ノ島', latitude: 35.3005, longitude: 139.4803 });
 
-    const location = await resolveLocation({ lat: '35.6667', lng: '139.767', name: '築地' });
+    const location = await resolveLocation({ lat: '35.3005', lng: '139.4803', name: '江ノ島' });
 
-    expect(location.id).toBe(LOCATION_ID);
+    expect(location).toEqual({
+      id: LOCATION_ID,
+      name: '江ノ島',
+      latitude: 35.3005,
+      longitude: 139.4803,
+      prefectureCode: '14',
+      portCode: '19',
+      source: { type: 'coordinates', coordinates: { lat: 35.3005, lng: 139.4803, name: '江ノ島' } },
+    });
   });
 
   it('上限を超えたら最寄り港を探さず、デフォルト地点に落とす', async () => {
@@ -137,7 +164,7 @@ describe('resolveLocation（?lat=&lng=）', () => {
 
 describe('resolveLocation（?locationId=）', () => {
   it('locations の id をそのまま返す', async () => {
-    prismaMock.locations.findUnique.mockResolvedValue({
+    givenById(prismaMock.locations.findUnique, {
       ...TSUKIJI_LOCATION,
       port: TSUKIJI_PORT,
     });
@@ -147,6 +174,26 @@ describe('resolveLocation（?locationId=）', () => {
     expect(location.id).toBe(LOCATION_ID);
     expect(location.prefectureCode).toBe('13');
     expect(location.portCode).toBe('2');
+  });
+
+  it('港を持たない行は、行の座標の最寄り港の県・港コードを返す', async () => {
+    givenById(prismaMock.locations.findUnique, {
+      ...TSUKIJI_LOCATION,
+      latitude: 35.3005,
+      longitude: 139.4803,
+    });
+
+    const location = await resolveLocation({ locationId: LOCATION_ID });
+
+    expect(location).toEqual({
+      id: LOCATION_ID,
+      name: '築地',
+      latitude: 35.3005,
+      longitude: 139.4803,
+      prefectureCode: '14',
+      portCode: '19',
+      source: { type: 'coordinates', coordinates: { lat: 35.3005, lng: 139.4803, name: '築地' } },
+    });
   });
 });
 
@@ -168,7 +215,7 @@ describe('resolveLocation（DB 障害時）', () => {
 
   beforeEach(() => {
     // 港を持たない locations 行（最寄り港の検索まで進む）
-    prismaMock.locations.findUnique.mockResolvedValue(TSUKIJI_LOCATION);
+    givenById(prismaMock.locations.findUnique, TSUKIJI_LOCATION);
   });
 
   it.each(lookups)('%s が DB 障害なら、既定地点にせず投げる', async (_label, params, lookup) => {
@@ -188,7 +235,7 @@ describe('resolveLocation（DB 障害時）', () => {
   );
 
   it('id の引き当てだけが DB 障害なら、id 無しで地点を返し、DB_ERROR を残す', async () => {
-    prismaMock.ports.findUnique.mockResolvedValue(TSUKIJI_PORT);
+    givenById(prismaMock.ports.findUnique, TSUKIJI_PORT);
     prismaMock.locations.findFirst.mockRejectedValue(dbDown);
 
     const location = await resolveLocation({ portId: PORT_ID });
@@ -205,7 +252,7 @@ describe('resolveLocation（DB 障害時）', () => {
   });
 
   it('id の引き当ての DB 障害でない失敗は、DB_ERROR にせず error を残して続ける', async () => {
-    prismaMock.ports.findUnique.mockResolvedValue(TSUKIJI_PORT);
+    givenById(prismaMock.ports.findUnique, TSUKIJI_PORT);
     prismaMock.locations.findFirst.mockRejectedValue(new Error('bug'));
 
     const location = await resolveLocation({ portId: PORT_ID });
