@@ -114,16 +114,19 @@ describe('useFavoritesOptimistic', () => {
     });
   });
 
-  it('削除は、地点の locationId を付けた DELETE を送る（#365）', async () => {
-    const store = createStore([fav('X')]);
-    const pending = deferredFetch();
+  it.each(['X', 'Y'])(
+    '削除は、地点の locationId（%s）を付けた DELETE を送る（#365）',
+    async (id) => {
+      const store = createStore([fav('X'), fav('Y')]);
+      const pending = deferredFetch();
 
-    const remove = renderHook(store).removeFavorite('X');
-    pending[0](jsonResponse(200, { success: true }));
-    await remove;
+      const remove = renderHook(store).removeFavorite(id);
+      pending[0](jsonResponse(200, { success: true }));
+      await remove;
 
-    expect(fetch).toHaveBeenCalledWith('/api/favorites?locationId=X', { method: 'DELETE' });
-  });
+      expect(fetch).toHaveBeenCalledWith(`/api/favorites?locationId=${id}`, { method: 'DELETE' });
+    },
+  );
 
   it('削除の失敗は、その後に成功した別の削除を巻き戻さない', async () => {
     const store = createStore([fav('X'), fav('Y'), fav('Z')]);

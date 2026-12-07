@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 vi.mock('@/components/providers/favorites-provider', () => ({
   useFavorites: () => ({
-    isFavorite: (id: string) => id === 'registered',
+    isFavorite: (id: string) => id.startsWith('registered'),
     addFavorite,
     removeFavorite,
     isLoading: false,
@@ -66,17 +66,33 @@ describe('useDashboardFavorite の登録', () => {
 
 describe('useDashboardFavorite の登録後と解除', () => {
   // #365。遷移先の形は e2e/favorites.spec.ts と同じ
-  it('登録したら、返った locationId のダッシュボードへ置き換える', async () => {
-    await toggle({ source: { type: 'port', portId: 'port-1' } });
+  it.each<[string, Location, string]>([
+    ['港', { source: { type: 'port', portId: 'port-1' } }, 'loc-1'],
+    ['既存の行', { id: 'existing', source: undefined }, 'loc-2'],
+    [
+      '座標',
+      { source: { type: 'coordinates', coordinates: { lat: 35, lng: 139, name: '地点' } } },
+      'loc-3',
+    ],
+  ])(
+    '%sで登録したら、返った locationId のダッシュボードへ置き換える',
+    async (_, location, newId) => {
+      addFavorite.mockResolvedValueOnce(newId);
 
-    expect(replace).toHaveBeenCalledWith('/dashboard?locationId=new-id');
-  });
+      await toggle(location);
 
-  it('登録済みなら、その地点を削除し、追加も遷移もしない', async () => {
-    await toggle({ id: 'registered', source: { type: 'port', portId: 'port-1' } });
+      expect(replace).toHaveBeenCalledWith(`/dashboard?locationId=${newId}`);
+    },
+  );
 
-    expect(removeFavorite).toHaveBeenCalledWith('registered');
-    expect(addFavorite).not.toHaveBeenCalled();
-    expect(replace).not.toHaveBeenCalled();
-  });
+  it.each(['registered-1', 'registered-2'])(
+    '登録済み（%s）なら、その地点を削除し、追加も遷移もしない',
+    async (id) => {
+      await toggle({ id, source: { type: 'port', portId: 'port-1' } });
+
+      expect(removeFavorite).toHaveBeenCalledWith(id);
+      expect(addFavorite).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
 });
