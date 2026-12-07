@@ -79,7 +79,7 @@ cat > "$SCRATCH/step.sh" <<'SH'
 set -euo pipefail
 # ここにワークフローの run: の中身を貼る
 SH
-docker run --rm --platform linux/amd64 \
+docker run --rm --platform linux/arm64 \
   -v "$SCRATCH":/scratch:ro -v "$PWD":/repo:ro ubuntu:26.04 bash /scratch/step.sh
 ```
 
