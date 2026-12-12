@@ -260,7 +260,7 @@ DB 障害は「異常なエラー」なので、目標は、利用者に「一�
 | # | 入口 | 今、DB 障害のとき利用者に出るもの | 今のログ | 状態と、そろえる予定 |
 |---|---|---|---|---|
 | 1 | `/api/ports` | 503 `DB_UNAVAILABLE` | `DB_ERROR` | そろっている（`createDatabaseErrorResponse`） |
-| 2 | `/api/favorites`（GET・POST・DELETE） | 503 `DB_UNAVAILABLE`。ただし、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、401 `Invalid session` | `DB_ERROR`。旧トークンの 401 は、9 のログに続いて `Session callback: Invalid user ID in token` と、ルートの `… favorites: Invalid user ID in session`（どちらも `error`） | そろっている（`createDatabaseErrorResponse`）。旧トークンの 401 は 9 の扱いの結果で、そのリクエストだけ |
+| 2 | `/api/favorites`（GET・POST・DELETE） | 503 `DB_UNAVAILABLE`。ただし、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、401 `Invalid session` | `DB_ERROR`。旧トークンの 401 は、9 のログに続いて `Session callback: Invalid user ID in token` と、ルートの `… favorites: Invalid user ID in session`（どちらも `error`） | そろっている（`createDatabaseErrorResponse`）。旧トークンの 401 は 9 の扱いの結果で、そのリクエストだけ。POST は回数制限の入口（`withUserRateLimit`）を先に通るので、ID が空のときは 401 `Unauthorized`（ログなし）。UUID でない文字列のときは、回数に数えたあとで 401 `Invalid session` |
 | 3 | `/readyz` | 503 `{ "status": "not_ready" }`。成功は 30 分覚えるので、その間は障害中でも 200 | `DB_ERROR`（タイムアウトや `P2010` を含む、すべての失敗） | **独自の形**。診断用で「DB に届かない」を返すのが役目なので、変えない |
 | 4 | メール確認（`POST /api/auth/verify-email`） | `error=unavailable`「一時的に利用できません。時間をおいてリンクを開き直してください。」 | `DB_ERROR`（トークンの削除の失敗だけは `warn`） | そろっている（`logDatabaseError`。`verifyToken` は照会の例外を投げ、ルートが判定する） |
 | 5 | 新規登録（Server Action `signup`） | 「ユーザーの作成に失敗しました。時間をおいて再度お試しください。」。登録のあと確認トークンの作成だけが失敗したときは、`/auth/check-email?sent=0` | `DB_ERROR` を 1 件（確認トークンの作成の失敗も同じ。ただし、送信に失敗したあとのトークン削除の失敗は `warn`） | そろっている（`logDatabaseError`。古い行の削除は、DB 障害だけ投げ直して登録を止める。それ以外の失敗はログに残して登録を続ける） |
@@ -268,7 +268,7 @@ DB 障害は「異常なエラー」なので、目標は、利用者に「一�
 | 7 | Google ログイン（`signInCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」。DB 障害でない想定外の例外も同じ | `DB_ERROR`。想定外の例外は `Google sign-in error` | そろっている（`logDatabaseError`。`AdapterError` を投げる）。「登録時の方法で」の案内（`error=AccessDenied`）は、拒否と決めた経路だけ（[authentication.md](./authentication.md#4-google-oauth認証)） |
 | 8 | Google ログイン直後の ID の照会（`jwtCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」 | `DB_ERROR`（ほかに Auth.js の console の出力） | そろっている（`logDatabaseError` で残して投げ直す） |
 | 9 | ID が UUID でない旧トークンの引き直し（`jwtCallback`、セッションの読み取り） | ログアウトしない（Cookie は残る）。そのリクエストだけ、ID が無いものとして扱う。次のリクエストで引き直す | `DB_ERROR`（ほかに `Session callback: Invalid user ID in token` の `error`） | そろっている。DB に届かないのは認証の失敗ではないので、トークンを捨てない。DB 障害でない例外は、Auth.js がセッションの読み取りの失敗として扱う |
-| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない）。9 の扱いは Cookie を残すだけなので、これは直らない。対象は ID が UUID でないトークンを持つ人だけ |
+| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標と `locationId` の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない）。9 の扱いは Cookie を残すだけなので、これは直らない。対象は ID が UUID でないトークンを持つ人だけ |
 
 ## 上流の応答が不正なとき
 
@@ -322,19 +322,21 @@ API ルートごとの現状は、ここに書かない（コードが変わる�
 
 | | 正常なエラー | 異常なエラー | 想定外のエラー |
 |---|---|---|---|
-| 何か | 利用者の操作が原因で、起きるのが正常なもの（入力不正、未ログイン、対象なし、重複、回数制限） | システムの外や基盤が原因で、起こりうると分かっているもの（外部 API の障害、DB・Redis・メール送信の障害） | 本来起きないもの（コードの誤り、データの食い違い、画面の例外） |
-| HTTP | 400 / 401 / 404 / 409 / 413 / 429 | 502 / 503 / 504。上流が 4xx を返しても、利用者には 502 を返す | 500 |
+| 何か | 利用者の操作が原因で、起きるのが正常なもの（入力不正、未ログイン、対象なし、重複、回数制限、件数の上限） | システムの外や基盤が原因で、起こりうると分かっているもの（外部 API の障害、DB・Redis・メール送信の障害） | 本来起きないもの（コードの誤り、データの食い違い、画面の例外） |
+| HTTP | 400 / 401 / 404 / 409 / 413 / 422 / 429 | 502 / 503 / 504。上流が 4xx を返しても、利用者には 502 を返す | 500 |
 | 利用者への表示 | 何を直せばよいかが分かる固定の文言 | 「一時的に使えない。時間をおいて再試行」の固定の文言。上流の応答本文は出さない | 汎用の文言とエラーID（digest）。`error.message` は出さない |
 | ログ | 出さない。回数制限と、不正な値の繰り返しだけ `warn` | 最終的に失敗したとき `error`。リトライ中は `warn`。同じ障害が続くときは間引く（Redis の例） | `error`（スタック付き） |
 | リトライ | しない。429 は `Retry-After` のあとに利用者が再試行する | 自動リトライは HTTP の層の失敗のうち対象のものだけ（指数バックオフ、最大3回。[自動リトライの範囲](#自動リトライの範囲)）。上流の 429 と、本文の検証で弾いたもの（#317）、本文が壊れた JSON だったもの（#551）はしない | しない |
 | 通知 | しない | 1件ごとにはしない。率で検知する（ADR-005 の 5xx 率・外部 API エラー率） | 1件でも人が気づけるようにする（`error` ログ。通知の経路は #283・#284 で入れる） |
+
+お気に入りの件数が1人あたりの上限に達したときの `POST /api/favorites` は 422 `{"error":"Favorites limit reached"}`。入力の検証（400）のあと、`locations` を作る前に判定する。登録済みの地点の再登録でも、上限に達していれば 409 でなく 422 を返す。
 
 回数制限（429）の `warn` には、ルート名（`routeName`）と利用者 ID（`userId`）を載せる（`src/lib/rateLimit.ts` の `withUserRateLimit`。#476）。
 
 利用者ごとの回数制限は、セッションの `user.id` を数えるキーにする。`user.id` が空白以外の文字を含む文字列のときだけ数える。無い、空、空白だけ、文字列でない（真偽値など）ときは、未ログインとして扱う（`src/lib/rateLimit.ts` の `isValidUserId`。#472）。
 
 - `withUserRateLimit`（API ルート）: 401 `{"error":"Unauthorized"}` を返し、ハンドラを呼ばない
-- `isUserRateLimited`（`/dashboard` の座標指定）: 上限を超えたときと同じく、既定の場所を返す
+- `isUserRateLimited`（`/dashboard` の座標指定と `locationId` 指定）: 上限を超えたときと同じく、既定の場所を返す
 
 境目の判断:
 
