@@ -163,13 +163,15 @@ describe('resolveLocation（?lat=&lng=）', () => {
 });
 
 describe('resolveLocation（?locationId=）', () => {
-  it('上限を超えたら外部の API を呼ばず、デフォルト地点に落とす', async () => {
+  it('上限を超えたら地点も最寄り港も引かず、デフォルト地点に落とす', async () => {
     vi.mocked(isUserRateLimited).mockResolvedValueOnce(true);
     prismaMock.locations.findUnique.mockResolvedValue({ ...TSUKIJI_LOCATION, port: null });
 
     const location = await resolveLocation({ locationId: LOCATION_ID });
 
     expect(location).toEqual(DEFAULT_LOCATION);
+    expect(isUserRateLimited).toHaveBeenCalledWith('dashboard-location-id');
+    expect(prismaMock.locations.findUnique).not.toHaveBeenCalled();
     expect(findNearestPort).not.toHaveBeenCalled();
   });
 

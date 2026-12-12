@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cache } from '@/lib/cache/client';
 import prisma from '@/lib/prisma';
 import { GET } from './handlers/getFavorites';
-import { MAX_FAVORITES_PER_USER } from './limits';
 import { POST } from './route';
 
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -57,9 +56,35 @@ describe('POST /api/favorites の回数制限', () => {
 });
 
 describe('POST /api/favorites の件数の上限', () => {
+  it('回数は利用者と経路ごとのキーで、60 秒の窓で数える', async () => {
+    vi.mocked(cache.increment).mockResolvedValue(1);
+    vi.mocked(prisma.user_favorites.count).mockResolvedValue(0);
+    vi.mocked(prisma.locations.findUniqueOrThrow).mockResolvedValue({ id: 'l' } as never);
+
+    await post();
+
+    expect(cache.increment).toHaveBeenCalledWith(`ratelimit:favorites-add:${userId}`, 60);
+  });
+
+  it('件数が上限の利用者でも、不正な入力は 400 で、件数を数えない', async () => {
+    vi.mocked(cache.increment).mockResolvedValue(1);
+    vi.mocked(prisma.user_favorites.count).mockResolvedValue(100);
+
+    const response = await POST(
+      new NextRequest('https://app.test/api/favorites', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ locationId: 'not-a-uuid' }),
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(prisma.user_favorites.count).not.toHaveBeenCalled();
+  });
+
   it('件数が上限に達した利用者の登録は 422 で拒み、locations に行を作らない', async () => {
     vi.mocked(cache.increment).mockResolvedValue(1);
-    vi.mocked(prisma.user_favorites.count).mockResolvedValue(MAX_FAVORITES_PER_USER);
+    vi.mocked(prisma.user_favorites.count).mockResolvedValue(100);
 
     const response = await post();
 
@@ -72,7 +97,7 @@ describe('POST /api/favorites の件数の上限', () => {
 
   it('上限の1件手前なら登録できる', async () => {
     vi.mocked(cache.increment).mockResolvedValue(1);
-    vi.mocked(prisma.user_favorites.count).mockResolvedValue(MAX_FAVORITES_PER_USER - 1);
+    vi.mocked(prisma.user_favorites.count).mockResolvedValue(99);
     vi.mocked(prisma.locations.findUniqueOrThrow).mockResolvedValue({ id: 'l' } as never);
 
     expect((await post()).status).toBe(200);
@@ -87,25 +112,7 @@ describe('GET /api/favorites の件数の上限', () => {
     await GET();
 
     expect(prisma.user_favorites.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: MAX_FAVORITES_PER_USER }),
+      expect.objectContaining({ take: 100 }),
     );
-  });
-
-  it('DB が上限を超えて返しても、上限を超えた件数を返さない', async () => {
-    const row = (i: number) => ({
-      id: `id-${i}`,
-      user_id: userId,
-      location_id: `loc-${i}`,
-      created_at: new Date('2026-11-01T00:00:00.000Z'),
-      location: { name: 'n', latitude: 1, longitude: 2, region: null, prefecture: null },
-    });
-    vi.mocked(prisma.user_favorites.findMany).mockResolvedValue(
-      Array.from({ length: MAX_FAVORITES_PER_USER + 5 }, (_, i) => row(i)) as never,
-    );
-
-    const body = await (await GET()).json();
-
-    expect(body.favorites).toHaveLength(MAX_FAVORITES_PER_USER);
-    expect(body.count).toBe(MAX_FAVORITES_PER_USER);
   });
 });

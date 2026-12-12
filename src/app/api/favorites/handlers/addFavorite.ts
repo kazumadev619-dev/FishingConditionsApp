@@ -1,5 +1,4 @@
 import { type NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { Prisma } from '@/generated/prisma/client';
 import { createDatabaseErrorResponse, isDatabaseUnavailableError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
@@ -13,7 +12,7 @@ import type {
   FavoriteRequest,
 } from '@/types/favorites';
 import { MAX_FAVORITES_PER_USER } from '../limits';
-import { resolveLocationId } from '../services/locationResolver';
+import { resolveLocationId, validateFavoriteRequest } from '../services/locationResolver';
 
 type AddFavoriteResponse = NextResponse<FavoriteAddResponse | FavoriteErrorResponse>;
 
@@ -55,13 +54,10 @@ function toKnownErrorResponse(error: unknown, locationId: string): AddFavoriteRe
 }
 
 export const POST = (request: NextRequest) =>
-  withUserRateLimit('favorites-add', () => addFavorite(request));
+  withUserRateLimit('favorites-add', (userId) => addFavorite(request, userId));
 
-async function addFavorite(request: NextRequest): Promise<AddFavoriteResponse> {
+async function addFavorite(request: NextRequest, userId: string): Promise<AddFavoriteResponse> {
   try {
-    const session = await auth();
-    const userId = session?.user?.id;
-
     if (!isValidUUID(userId)) {
       logger.error({ userId }, 'POST favorites: Invalid user ID in session');
       return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
@@ -78,8 +74,13 @@ async function addFavorite(request: NextRequest): Promise<AddFavoriteResponse> {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
     }
 
+    const invalid = validateFavoriteRequest(body);
+    if (invalid) {
+      return invalid;
+    }
+
     // locations を作る前に数える。上限の判定と登録は別々の問い合わせなので、
-    // 同時に送られると上限を少し超えうるが、回数制限が同時に通せる数を抑える
+    // 同時に送られると上限を少し超えうる
     if (
       (await prisma.user_favorites.count({ where: { user_id: userId } })) >= MAX_FAVORITES_PER_USER
     ) {
@@ -95,7 +96,7 @@ async function addFavorite(request: NextRequest): Promise<AddFavoriteResponse> {
     try {
       await prisma.user_favorites.create({
         data: {
-          user_id: userId as string,
+          user_id: userId,
           location_id: result.locationId,
         },
       });

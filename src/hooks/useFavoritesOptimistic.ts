@@ -79,6 +79,9 @@ export function useFavoritesOptimistic({
           if (response.status === 401) {
             throw new Error('ログインが必要です');
           }
+          if (response.status === 422) {
+            throw new Error('お気に入りに登録できる件数の上限に達しています');
+          }
 
           throw new Error(errorData.error || 'お気に入りの追加に失敗しました');
         }
