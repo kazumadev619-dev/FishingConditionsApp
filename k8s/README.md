@@ -1,5 +1,8 @@
 # Kubernetes マニフェスト
 
+> **#555 以降、`deploy.yml` は k3s に適用しない**（ビルドと署名だけ）。本番への反映は fishing-infra の Flux（設計は fishing-infra#12）。
+> この `k8s/` は戻すときのために残してあり、以下の「`deploy.yml` が行う」という記述は移行の前の動きを指す。
+
 `FishingConditionsApp`（Next.js）を Raspberry Pi 5 上の k3s にデプロイするための
 マニフェスト。本番一系統のみで、環境ごとの overlay は持たない。
 

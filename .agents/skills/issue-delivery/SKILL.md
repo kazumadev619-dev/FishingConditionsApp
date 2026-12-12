@@ -89,14 +89,13 @@ CLAUDE.md の禁止事項を守る。
 
 ```bash
 # ワークフローの run: の中身を切り出して、ランナー相当の環境でそのまま流す。
-# deploy ジョブは runs-on: ubuntu-26.04（amd64）、build ジョブは
-# ubuntu-26.04-arm なので、再現したい方に --platform を合わせる
+# build ジョブは runs-on: ubuntu-26.04-arm（arm64）なので、--platform を合わせる
 SCRATCH=$(mktemp -d)
 cat > "$SCRATCH/step.sh" <<'SH'
 set -euo pipefail
 # ここにワークフローの run: の中身を貼る
 SH
-docker run --rm --platform linux/amd64 \
+docker run --rm --platform linux/arm64 \
   -v "$SCRATCH":/scratch:ro -v "$PWD":/repo:ro ubuntu:26.04 bash /scratch/step.sh
 ```
 
@@ -248,20 +247,27 @@ gh pr view <N> --json closingIssuesReferences --jq '[.closingIssuesReferences[].
 
 出力が手順2で `Closes` にしたものと一致すること。`Refs` にした番号が入っていたら本文を直す。
 
-### 5. デプロイを見守り、本番で確かめる
+### 5. ビルドと署名を見守り、Flux の反映を待って本番で確かめる
+
+main の `deploy.yml` はビルドと署名だけで、本番には触れない（#555。設計は fishing-infra#12）。本番に出るのは、署名付きのタグが fishing-infra に取り込まれ、Flux が適用したあと。
 
 ```bash
 gh run list --workflow=deploy.yml --limit 1
 gh run watch <run-id>
 ```
 
-**デプロイは途中で止めない。** マイグレーション中に中断すると `_prisma_migrations` に failed レコードが残り、以後の `migrate deploy` がすべて止まる。
+1. `deploy.yml` が成功し、`fishing-app` と `fishing-app-migrator` に同じタグ（`sha-<7桁>-<run_number>-<run_attempt>`）が付き、署名されていること（run の Summary に digest が出る）。
+   署名の失敗は、イメージが本番に出ないだけで本番は壊れない。原因を直して流し直す
+2. fishing-infra の `Update images` が出すタグ更新の PR を、オーナーがマージする（オーナーの操作。ここでは待つだけ）
+3. Flux の `fishing-app` 系の Kustomization が Ready になる（Pi への接続はオーナーの操作。権限が無ければ、オーナーに状態を聞く）
 
-本番で確かめるもの:
+**Flux が新しいタグを適用するまでは、本番は旧版のまま。** `/healthz` などが 200 を返しても、この昇格が反映された証拠にならない。反映の確認は、本番のイメージのタグが新しいタグと同じであることを見てから行う。
+
+反映のあと、本番で確かめるもの:
 
 - `/healthz` が `{"status":"ok"}`、`/readyz` が `database` / `cache` ともに `ok`
 - 未認証の `/api/ports` が 401
-- この昇格に含まれる変更それぞれについて、変わったことが外から見える点（画面、ヘッダ、デプロイログの `configured` / `created` 行など）
+- この昇格に含まれる変更それぞれについて、変わったことが外から見える点（画面、ヘッダなど）
 
 最後に手順2で `Closes` にした issue が CLOSED、`Refs` にした issue が OPEN のままであることを確かめる。
 
