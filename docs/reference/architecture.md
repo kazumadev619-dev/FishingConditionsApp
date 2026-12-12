@@ -2,7 +2,7 @@
 
 > - **状態**: 説明（参考）
 > - **対応する実装**: `src/` 全体
-> - **最終確認**: 2026-12-07（#568 で、「キャッシュの層」に Cloudflare の設定を足した。設定は 2026-12-06 にオーナーが Cloudflare の画面で確認した）。2026-12-05（#520 で、「キャッシュの層」に `/api/weather` の値を足した）。2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
+> - **最終確認**: 2026-12-12（Next.js と ioredis の版を `package-lock.json` に合わせ、CD の記述を Flux への移行中に直した）。2026-12-07（#568 で、「キャッシュの層」に Cloudflare の設定を足した。設定は 2026-12-06 にオーナーが Cloudflare の画面で確認した）。2026-12-05（#520 で、「キャッシュの層」に `/api/weather` の値を足した）。2026-11-28（#283 で、監視の節を足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
 
 ## システム全体構成
 
@@ -61,9 +61,9 @@ graph TB
 | キャッシュ     | Redis (k3s Pod)              | 7.x                       | 外部API結果のキャッシュ、レート制限      |
 | デプロイ       | Raspberry Pi 5 + k3s         | -                         | Cloudflare Tunnel + Traefik、arm64本番   |
 | CI             | GitHub Actions               | -                         | PR で型・Lint・ビルド・k8s マニフェストを検証 |
-| CD             | GitHub Actions → GHCR        | -                         | `main` への push で `deploy.yml` が動く。linux/arm64 のイメージを作って GHCR へ push し、cosign で署名する。k3s への適用は fishing-infra の Flux が行う |
+| CD             | GitHub Actions → GHCR        | -                         | `main` への push で `deploy.yml` が動く。linux/arm64 のイメージを作って GHCR へ push し、cosign で署名する。k3s への適用は fishing-infra の Flux へ移行中 |
 
-> バージョンは `package-lock.json` の解決済みの版（2026-11-20）。`package.json` の範囲は `^` で、更新で動く。
+> バージョンは `package-lock.json` の解決済みの版（2026-12-12）。`package.json` の範囲は `^` で、更新で動く。
 
 > `k8s/` 配下のマニフェストは本番（k3s）一系統である。namespace・Redis・cloudflared は
 > [`fishing-infra`](https://github.com/kazumadev619-dev/fishing-infra) が所有する。詳細は [`k8s/README.md`](../../k8s/README.md)。

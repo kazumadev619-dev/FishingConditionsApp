@@ -1,6 +1,6 @@
 # Kubernetes マニフェスト
 
-> **#555 以降、`deploy.yml` は k3s に適用しない**（ビルドと署名だけ）。本番への反映は fishing-infra の Flux（設計は fishing-infra#12）。
+> **#555 以降、`deploy.yml` は k3s に適用しない**（ビルドと署名だけ）。本番への反映は fishing-infra の Flux へ移行中（設計は fishing-infra#12）。
 > この `k8s/` は戻すときのために残してあり、以下の「`deploy.yml` が行う」「deploy のスモーク」「CI 駆動のデプロイ」という記述は、**移行の前の動き**を指す（いまの `deploy.yml` は kubectl・sops・スモークを持たない）。
 > 移行後の Secret のキーは fishing-infra の `apps/fishing-app/` が持つ。`INTERNAL_TOKEN_SECRET`（#563）は、この `k8s/secret.enc.yaml` には無い。
 
@@ -115,7 +115,7 @@ kustomize build k8s/ | kubeconform -strict -summary
 
 ## デプロイ（移行前の手順。戻すときの参照）
 
-#555 以降、本番への反映は fishing-infra の Flux で行う。この節は、`k8s/` から手で戻すときのために残している。
+#555 以降、`deploy.yml` は k3s に適用しない。本番への反映は fishing-infra の Flux へ**移行中**で、切り替えが済むまでの本番は、切り替え前の版のまま動いている。この節は、`k8s/` から手で戻すときのために残している。
 
 **順序が重要。** この順でないと初回・2 回目のどちらかが必ず失敗する。
 
