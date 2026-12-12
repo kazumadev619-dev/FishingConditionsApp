@@ -175,4 +175,25 @@ describe('パスワードのログインと DB 障害', () => {
       [expect.objectContaining({ type: 'DB_ERROR' }), 'Database request failed'],
     ]);
   });
+
+  // 守る状態: 回数の上限は、Auth.js を通っても、パスワードの誤りと別の文言で届き、DB に届かない
+  it('回数の上限に達したログインは、専用の文言で返し、利用者の照会に進まない', async () => {
+    const counts = new Map<string, number>();
+    vi.mocked(cache.increment).mockImplementation(async (key) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return count;
+    });
+    await givenUser(new Date());
+    for (let i = 0; i < 10; i++) {
+      await login('Wrong-Passw0rd!');
+    }
+    vi.mocked(prisma.users.findUnique).mockClear();
+
+    await expect(login()).resolves.toBe(
+      '試行回数が上限に達しました。時間をおいて再度お試しください。',
+    );
+    expect(prisma.users.findUnique).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
 });

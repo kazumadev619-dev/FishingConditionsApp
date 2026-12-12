@@ -385,6 +385,13 @@ describe('認証の入口の回数制限', () => {
       expect(cache.increment).toHaveBeenCalledWith('ratelimit:verify-email:ip:203.0.113.1', 3600);
     });
 
+    it('Redis が使えないときは制限しない', async () => {
+      fromIp('203.0.113.1');
+      vi.mocked(cache.increment).mockResolvedValue(null);
+
+      await expect(isVerifyEmailRateLimited()).resolves.toBe(false);
+    });
+
     it('別の接続元は別に数える', async () => {
       fromIp('203.0.113.1');
       await passes(11, () => isVerifyEmailRateLimited());
@@ -395,10 +402,38 @@ describe('認証の入口の回数制限', () => {
   });
 
   describe('isResendRateLimited', () => {
-    it('アドレスごとに1日3回まで', async () => {
-      await expect(passes(5, () => isResendRateLimited('Owner+1@example.test'))).resolves.toBe(3);
+    it('同じアドレスには1時間に1通まで（同時に来ても1通だけ通る）', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => isResendRateLimited('Owner+1@example.test')),
+      );
+
+      expect(results.filter((limited) => !limited)).toHaveLength(1);
       const hash = createHash('sha256').update('owner@example.test').digest('hex');
-      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:address:${hash}`, 86400);
+      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:hour:${hash}`, 3600);
+    });
+
+    it('1時間たつごとに送れても、1日3通まで', async () => {
+      const counts = new Map<string, number>();
+      vi.mocked(cache.increment).mockImplementation(async (key) => {
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return count;
+      });
+      let passed = 0;
+      for (let i = 0; i < 5; i++) {
+        if (!(await isResendRateLimited('owner@example.test'))) passed++;
+        for (const key of counts.keys()) if (key.includes(':hour:')) counts.delete(key);
+      }
+
+      expect(passed).toBe(3);
+      const hash = createHash('sha256').update('owner@example.test').digest('hex');
+      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:day:${hash}`, 86400);
+    });
+
+    it('Redis が使えないときは制限しない', async () => {
+      vi.mocked(cache.increment).mockResolvedValue(null);
+
+      await expect(isResendRateLimited('owner@example.test')).resolves.toBe(false);
     });
   });
 });

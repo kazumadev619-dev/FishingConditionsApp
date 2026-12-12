@@ -248,7 +248,7 @@ describe('POST /api/auth/verify-email（反証）', () => {
     });
   });
 
-  it('同じ接続元から1時間10回を超えると、トークンを引かずに拒否する', async () => {
+  it('同じ接続元から1時間10回を超えると、トークンを引かずに失敗ページへ送り、warn を残す', async () => {
     givenToken();
     givenUser();
     for (let i = 0; i < 10; i++) {
@@ -258,8 +258,18 @@ describe('POST /api/auth/verify-email（反証）', () => {
 
     const response = await post('token-1');
 
-    expect(response.status).toBe(429);
-    expect(response.headers.get('retry-after')).toBe('3600');
+    expect(response.status).toBe(303);
+    expect(location(response)).toBe(errorPage('rate_limited'));
     expect(prisma.verification_tokens.findUnique).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('Redis が使えないときは制限せず、確認を進める', async () => {
+    vi.mocked(cache.increment).mockResolvedValue(null);
+    givenToken();
+    givenUser();
+
+    expect(location(await post('token-1'))).toBe('/auth/verification-success');
   });
 });

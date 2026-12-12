@@ -19,7 +19,8 @@ export async function POST(request: NextRequest) {
 
   try {
     if (await isVerifyEmailRateLimited()) {
-      return new NextResponse(null, { status: 429, headers: { 'Retry-After': '3600' } });
+      logger.warn({ route: '/api/auth/verify-email' }, 'Rate limit exceeded');
+      return redirectTo('/auth/verification-error?error=rate_limited');
     }
 
     const token = (await request.formData()).get('token');

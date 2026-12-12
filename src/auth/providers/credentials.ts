@@ -17,7 +17,7 @@ export class RateLimitedError extends CredentialsSignin {
   code = 'rate_limited';
 }
 
-// 利用者が無いときも bcrypt を1回通して、処理時間をそろえる。どの平文とも一致しない値
+// 利用者の行や password_hash が無いときも、同じ手順で bcrypt.compare を1回通す。どの平文とも一致しない値
 const DUMMY_PASSWORD_HASH = '$2b$10$PrDN.k6Sy9yH.e/OD0Ajqu7L1T0NaMEoHdtVAiAPidbNNmxNzKq.a';
 
 /** 有効なトークンがある間は送らない。ログインのたびに同じ宛先へメールが飛ばないように */
@@ -26,6 +26,7 @@ async function resendVerificationEmail(email: string): Promise<void> {
     if (await hasActiveVerificationToken(email)) {
       return;
     }
+    // 送る直前に枠を取る。同時のログインでも、送るのは1通だけ
     if (await isResendRateLimited(email)) {
       logger.warn({ email: maskEmail(email) }, 'Verification email resend limit exceeded');
       return;
