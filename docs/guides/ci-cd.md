@@ -286,9 +286,10 @@ npm run prisma:generate
 - [ ] PRで `prisma/schema.prisma` 変更時に自動実行
 
 ### Phase 4: 自動デプロイ
-- [x] k3s への自動デプロイ設定（Raspberry Pi 5 / arm64）
-- [x] イメージのビルドとレジストリへの push
-- [x] main統合時の本番デプロイ（[deploy.yml](../../.github/workflows/deploy.yml)）
+- [x] イメージのビルドとレジストリへの push（arm64）
+- [x] main 統合時のビルドと署名（[deploy.yml](../../.github/workflows/deploy.yml)）。cosign のキーレス署名を `fishing-app` と `fishing-app-migrator` の digest に付ける
+- [x] 本番への反映は fishing-infra の Flux（設計は fishing-infra#12）。この repo の workflow は k3s に触れない
+- ~~k3s への自動デプロイ（deploy ジョブ）~~（#555 で止めた。戻すときは git の履歴から）
 - [ ] Slack通知連携
 
 ### Phase 5: PR自動化
@@ -298,7 +299,7 @@ npm run prisma:generate
 
 ## 🔐 Secrets/Variables管理
 
-CI（`ci.yml`）は Secrets を使いません。デプロイ（`deploy.yml`）が使う Secrets は、GitHub の Settings（Secrets and variables）で名前を確認してください。値はこの文書に書きません。
+CI（`ci.yml`）は Secrets を使いません。`deploy.yml` が使うのは `NEXT_PUBLIC_*` のビルド引数と `GITHUB_TOKEN`、署名用の OIDC トークン（`id-token: write`）です。`production` 環境の Secret は、戻すときのために残してあります。値はこの文書に書きません。
 
 ## 📚 参考リソース
 
