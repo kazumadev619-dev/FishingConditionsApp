@@ -163,6 +163,22 @@ describe('resolveLocation（?lat=&lng=）', () => {
 });
 
 describe('resolveLocation（?locationId=）', () => {
+  it('上限を超えたら外部の API を呼ばず、デフォルト地点に落とす', async () => {
+    vi.mocked(isUserRateLimited).mockResolvedValueOnce(true);
+    prismaMock.locations.findUnique.mockResolvedValue({ ...TSUKIJI_LOCATION, port: null });
+
+    const location = await resolveLocation({ locationId: LOCATION_ID });
+
+    expect(location).toEqual(DEFAULT_LOCATION);
+    expect(findNearestPort).not.toHaveBeenCalled();
+  });
+
+  it('UUID でない locationId は回数に数えない', async () => {
+    await resolveLocation({ locationId: 'not-a-uuid' });
+
+    expect(isUserRateLimited).not.toHaveBeenCalled();
+  });
+
   it('locations の id をそのまま返す', async () => {
     givenById(prismaMock.locations.findUnique, {
       ...TSUKIJI_LOCATION,

@@ -14,7 +14,12 @@ const { authMock, prismaMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
   prismaMock: {
     ports: { findUnique: vi.fn() },
-    user_favorites: { findMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+    user_favorites: {
+      count: vi.fn(async () => 0),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   },
 }));
 

@@ -92,6 +92,11 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
       logger.warn({ locationId: searchParams.locationId }, 'Invalid locationId');
       return DEFAULT_LOCATION;
     }
+    // 最寄り港の検索は外部の API を呼ぶので、座標の経路と同じく回数を制限する
+    if (await isUserRateLimited('dashboard-location-id')) {
+      logger.warn({ locationId: searchParams.locationId }, 'Location lookup rate limit exceeded');
+      return DEFAULT_LOCATION;
+    }
     try {
       const location = await prisma.locations.findUnique({
         where: { id: searchParams.locationId },

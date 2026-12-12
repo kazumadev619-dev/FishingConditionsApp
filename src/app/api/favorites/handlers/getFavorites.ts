@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { isValidUUID } from '@/lib/validators';
 import type { FavoriteLocation, FavoritesResponse } from '@/types/favorites';
+import { MAX_FAVORITES_PER_USER } from '../limits';
 
 export async function GET(): Promise<NextResponse<FavoritesResponse | { error: string }>> {
   try {
@@ -20,18 +21,21 @@ export async function GET(): Promise<NextResponse<FavoritesResponse | { error: s
       where: { user_id: userId },
       include: { location: true },
       orderBy: { created_at: 'desc' },
+      take: MAX_FAVORITES_PER_USER,
     });
 
-    const favoriteLocations: FavoriteLocation[] = favorites.map((fav) => ({
-      id: fav.id,
-      locationId: fav.location_id,
-      name: fav.location.name,
-      latitude: fav.location.latitude,
-      longitude: fav.location.longitude,
-      region: fav.location.region,
-      prefecture: fav.location.prefecture,
-      createdAt: fav.created_at.toISOString(),
-    }));
+    const favoriteLocations: FavoriteLocation[] = favorites
+      .slice(0, MAX_FAVORITES_PER_USER)
+      .map((fav) => ({
+        id: fav.id,
+        locationId: fav.location_id,
+        name: fav.location.name,
+        latitude: fav.location.latitude,
+        longitude: fav.location.longitude,
+        region: fav.location.region,
+        prefecture: fav.location.prefecture,
+        createdAt: fav.created_at.toISOString(),
+      }));
 
     return NextResponse.json({
       favorites: favoriteLocations,

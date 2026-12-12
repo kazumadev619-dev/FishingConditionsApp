@@ -5,12 +5,14 @@ import { createDatabaseErrorResponse, isDatabaseUnavailableError } from '@/lib/a
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { CONSTRAINTS, isViolationOf } from '@/lib/prismaConstraints';
+import { withUserRateLimit } from '@/lib/rateLimit';
 import { isValidUUID } from '@/lib/validators';
 import type {
   FavoriteAddResponse,
   FavoriteErrorResponse,
   FavoriteRequest,
 } from '@/types/favorites';
+import { MAX_FAVORITES_PER_USER } from '../limits';
 import { resolveLocationId } from '../services/locationResolver';
 
 type AddFavoriteResponse = NextResponse<FavoriteAddResponse | FavoriteErrorResponse>;
@@ -52,7 +54,10 @@ function toKnownErrorResponse(error: unknown, locationId: string): AddFavoriteRe
   }
 }
 
-export async function POST(request: NextRequest): Promise<AddFavoriteResponse> {
+export const POST = (request: NextRequest) =>
+  withUserRateLimit('favorites-add', () => addFavorite(request));
+
+async function addFavorite(request: NextRequest): Promise<AddFavoriteResponse> {
   try {
     const session = await auth();
     const userId = session?.user?.id;
@@ -72,6 +77,15 @@ export async function POST(request: NextRequest): Promise<AddFavoriteResponse> {
     if (typeof body !== 'object' || body === null) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
     }
+
+    // locations を作る前に数える。上限の判定と登録は別々の問い合わせなので、
+    // 同時に送られると上限を少し超えうるが、回数制限が同時に通せる数を抑える
+    if (
+      (await prisma.user_favorites.count({ where: { user_id: userId } })) >= MAX_FAVORITES_PER_USER
+    ) {
+      return NextResponse.json({ error: 'Favorites limit reached' }, { status: 422 });
+    }
+
     const result = await resolveLocationId(body);
 
     if (!result.success) {
