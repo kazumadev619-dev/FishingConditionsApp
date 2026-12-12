@@ -9,18 +9,18 @@
 
 ### 技術スタック詳細バージョン
 
-2026-10-11時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
+2026-12-12時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
 
 | 技術 | 指定範囲 | 固定版 |
 | --- | --- | --- |
-| Next.js | `^16.4.6` | 16.4.6 |
+| Next.js | `^16.4.6` | 16.5.0 |
 | React | `^19.3.1` | 19.3.1 |
 | TypeScript | `^6.0.3` | 6.0.3 |
 | TypeScript 7 (type-check) | `npm:typescript@^7.0.2` | 7.0.2 |
 | Tailwind CSS | `^4.1.17` | 4.3.5 |
 | Auth.js | `^5.0.0-beta.30` | 5.0.0-beta.32 |
 | Prisma | `^7.10.1` | 7.10.1 |
-| ioredis | `^6.0.0` | 6.1.0 |
+| ioredis | `^6.0.0` | 6.1.1 |
 
 UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。React Queryは導入していない。ローカルPostgreSQLは `docker/docker-compose.yml` の `postgres:17-alpine` を使う。
 
@@ -348,7 +348,7 @@ logger.info('User login successful', { userId, timestamp });
 ### CI/CD の現状
 
 GitHub Actions で lint / format / type-check / test / build、KubernetesマニフェストとDockerイメージを検証している（詳細は [ci-cd.md](./ci-cd.md)）。
-`.github/workflows/deploy.yml` は `main` へのpush（`main` の手動実行も可）で arm64 イメージをビルドして GHCR へ push し、cosign で署名する。本番への反映は fishing-infra の Flux が行う（この workflow は k3s に触れない）。developへのマージでは動かない。
+`.github/workflows/deploy.yml` は `main` へのpush（`main` の手動実行も可）で arm64 イメージをビルドして GHCR へ push し、cosign で署名する。本番への反映は fishing-infra の Flux へ移行中（この workflow は k3s に触れない）。developへのマージでは動かない。
 
 ---
 
