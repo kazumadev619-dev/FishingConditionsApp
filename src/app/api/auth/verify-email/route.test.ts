@@ -1,6 +1,8 @@
+import { headers } from 'next/headers';
 import { NextRequest } from 'next/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
+import { cache } from '@/lib/cache/client';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import * as route from './route';
@@ -9,6 +11,10 @@ import * as route from './route';
 // 守る状態: DB 障害を「リンクが無効・期限切れ」と見せない。確かめられないうちは確認済みにしない。
 // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の4、authentication.md「1. ユーザー登録」の「確認できないときは…」の表と直後の段落
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn() } }));
+// 回数制限は実物を通し、数える先の Redis と接続元のヘッダだけ差し替える
+vi.mock('@/auth', () => ({ auth: vi.fn() }));
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({
   default: {
     users: { findUnique: vi.fn(), update: vi.fn() },
@@ -45,6 +51,16 @@ const post = (token?: string) =>
       body: new URLSearchParams(token ? { token } : {}),
     }),
   );
+
+beforeEach(() => {
+  vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': '203.0.113.1' }) as never);
+  const counts = new Map<string, number>();
+  vi.mocked(cache.increment).mockImplementation(async (key) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count;
+  });
+});
 
 afterEach(() => vi.resetAllMocks());
 
@@ -230,5 +246,20 @@ describe('POST /api/auth/verify-email（反証）', () => {
       where: { id: 'owner-id' },
       data: { email_verified_at: expect.any(Date) },
     });
+  });
+
+  it('同じ接続元から1時間10回を超えると、トークンを引かずに拒否する', async () => {
+    givenToken();
+    givenUser();
+    for (let i = 0; i < 10; i++) {
+      await post('token-1');
+    }
+    vi.mocked(prisma.verification_tokens.findUnique).mockClear();
+
+    const response = await post('token-1');
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('3600');
+    expect(prisma.verification_tokens.findUnique).not.toHaveBeenCalled();
   });
 });

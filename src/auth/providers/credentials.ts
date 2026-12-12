@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
+import { isLoginRateLimited, isResendRateLimited } from '@/lib/rateLimit';
 import { hasActiveVerificationToken } from '@/lib/token';
 import { getUser } from '../utils/userRepository';
 
@@ -12,10 +13,21 @@ export class EmailNotVerifiedError extends CredentialsSignin {
   code = 'email_not_verified';
 }
 
+export class RateLimitedError extends CredentialsSignin {
+  code = 'rate_limited';
+}
+
+// 利用者が無いときも bcrypt を1回通して、処理時間をそろえる。どの平文とも一致しない値
+const DUMMY_PASSWORD_HASH = '$2b$10$PrDN.k6Sy9yH.e/OD0Ajqu7L1T0NaMEoHdtVAiAPidbNNmxNzKq.a';
+
 /** 有効なトークンがある間は送らない。ログインのたびに同じ宛先へメールが飛ばないように */
 async function resendVerificationEmail(email: string): Promise<void> {
   try {
     if (await hasActiveVerificationToken(email)) {
+      return;
+    }
+    if (await isResendRateLimited(email)) {
+      logger.warn({ email: maskEmail(email) }, 'Verification email resend limit exceeded');
       return;
     }
     await issueVerificationEmail(email);
@@ -29,7 +41,7 @@ async function resendVerificationEmail(email: string): Promise<void> {
 export const credentialsProvider = Credentials({
   async authorize(credentials) {
     const parsedCredentials = z
-      .object({ email: z.string().email(), password: z.string().min(8) })
+      .object({ email: z.string().email(), password: z.string().min(8).max(128) })
       .safeParse(credentials);
 
     if (!parsedCredentials.success) {
@@ -37,9 +49,16 @@ export const credentialsProvider = Credentials({
     }
 
     const { email, password } = parsedCredentials.data;
+
+    if (await isLoginRateLimited(email)) {
+      logger.warn({ email: maskEmail(email) }, 'Login rate limit exceeded');
+      throw new RateLimitedError();
+    }
+
     const user = await getUser(email);
 
     if (!user || !user.password_hash) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       logger.warn(
         { email: maskEmail(email) },
         'User authentication failed: user not found or password hash missing',

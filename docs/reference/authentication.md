@@ -1,7 +1,7 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/app/api/auth/[...nextauth]/route.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/app/api/auth/[...nextauth]/route.ts`、`src/lib/actions.ts`、`src/lib/rateLimit.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
 > - **最終確認**: 2026-12-06（#553 で、ログアウトの節を直し、セッションの期限を「ログインから7日、延びない」に変えた）。2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。
@@ -70,6 +70,8 @@
 
 `signup` はハッシュ化の前に回数を制限します（接続元ごとに1時間10回、`+` 以降を除いたアドレスごとに1時間3回）。接続元は Cloudflare が付ける `CF-Connecting-IP` で数えます。ヘッダが無い要求はひとつにまとめて数えます。Cloudflare を通らない要求ではこのヘッダを信頼できないので、接続元の制限は効きません（到達できるのは同一 LAN の中だけです。`k8s/README.md` を参照）。Redis が使えないときは制限しません。
 
+`POST /api/auth/verify-email` は、トークンの照会の前に、接続元ごとに1時間10回まで数えます（数え方は登録と同じ）。上限を超えると 429 を返します。Redis が使えないときは制限しません。
+
 作成から7日を超えたパスワード登録の未確認の行と、期限切れのトークンは、`signup` の中で消します。別に定期処理は無いので、`signup` が呼ばれるまでは残ります。確認の必須化が本番に入る前の行は、未確認でもログインできたので自動では消しません。
 
 `signup` の途中で DB に届かないときは、「ユーザーの作成に失敗しました。時間をおいて再度お試しください。」を返し、`DB_ERROR` を1件残します。古い行の削除で DB 障害が起きた場合も登録を止めます（それ以外の削除の失敗は、ログに残して登録を続けます）。登録のあと確認トークンの作成だけが失敗したときは、`/auth/check-email?sent=0` へ進みます。
@@ -79,10 +81,11 @@
 1.  ユーザーがログインページ (`/login`) でメールアドレスとパスワードを入力します。
 2.  `authenticate` サーバーアクションが呼び出され、内部で `next-auth` の `signIn` 関数を `credentials` プロバイダーで実行します。
 3.  `src/auth/providers/credentials.ts` の `authorize` 関数が実行されます。
-    1.  提供されたメールアドレスでユーザーをデータベースから検索します。
+    0.  パスワードは8文字以上128文字以下です。範囲を外れる入力は `null` を返し、`bcrypt` を呼びません。
+    1.  `bcrypt` の前に回数を制限します（接続元ごとに15分10回、`+` 以降を除いたアドレスごとに15分5回。数え方は登録と同じです）。上限を超えると `RateLimitedError`（`CredentialsSignin` の一種）を投げ、`authenticate` は「試行回数が上限に達しました。時間をおいて再度お試しください。」を返します。そのあと、提供されたメールアドレスでユーザーをデータベースから検索します。
     2.  ユーザーが存在し、パスワードが `bcrypt.compare` によって一致し、メールが確認済みの場合、ユーザーオブジェクトを返します。
-    3.  パスワードが一致してもメールが未確認なら拒否します。有効なトークンが無ければ確認メールを送り直します（1時間に1通まで）。
-    4.  パスワードが一致しない場合（ユーザーが無い場合、入力の形が不正な場合も）は、エラーをスローせず `null` を返します。Auth.js がこれを `CredentialsSignin` にします。
+    3.  パスワードが一致してもメールが未確認なら拒否します。有効なトークンが無ければ確認メールを送り直します（1時間に1通まで。さらに、アドレスごとに1日3通まで）。
+    4.  パスワードが一致しない場合（ユーザーが無い場合、入力の形が不正な場合も）は、エラーをスローせず `null` を返します。Auth.js がこれを `CredentialsSignin` にします。ユーザーが無い場合と `password_hash` が無い場合も、ダミーのハッシュで `bcrypt.compare` を1回通し、処理時間をそろえます。
 4.  認証が成功すると、セッションが作成され、ユーザーはダッシュボード (`/dashboard`) にリダイレクトされます。
 5.  `authorize` の中で起きた障害は、Auth.js が `CallbackRouteError` に包んで返します。データベースの障害（[api-error-handling.md](./api-error-handling.md#db-を使う入口) の判定）なら「一時的に利用できません。時間をおいて再度お試しください。」と表示し、`DB_ERROR` をログに残します。それ以外の失敗は「ログイン処理中にエラーが発生しました。」と表示し、`error` を出します。ここでいうログはアプリの pino のログで、これとは別に、Auth.js の既定の logger の console 出力（`[auth][error] CallbackRouteError`）も、DB 障害のときを含めて残ります。パスワードの誤り（「メールアドレスまたはパスワードが正しくありません。」）とは文言を分け、障害を「パスワードが違う」と見せないためです。`AuthError` 以外の例外（成功時の遷移の `NEXT_REDIRECT` など）は、メッセージにせず、そのまま投げます。
 

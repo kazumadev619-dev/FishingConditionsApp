@@ -1,10 +1,12 @@
 import { Auth, raw, skipCSRFCheck } from '@auth/core';
 import bcrypt from 'bcrypt';
+import { headers } from 'next/headers';
 import { Resend } from 'resend';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { signIn } from '@/auth';
 import { credentialsProvider } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
+import { cache } from '@/lib/cache/client';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { authenticate } from './actions';
@@ -14,6 +16,9 @@ import { authenticate } from './actions';
 // 守る状態: DB 障害を「パスワードが違う」と見せない。DB 障害は DB_ERROR のログ1件で残る。
 // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の6、authentication.md「2. ログイン」の5
 vi.mock('@/auth', () => ({ signIn: vi.fn() }));
+// 回数制限は実物を通し、数える先の Redis と接続元のヘッダだけ差し替える
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('resend', () => ({ Resend: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -50,6 +55,8 @@ const givenUser = async (emailVerifiedAt: Date | null) =>
 let errorLog: MockInstance;
 
 beforeEach(() => {
+  vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': '203.0.113.1' }) as never);
+  vi.mocked(cache.increment).mockResolvedValue(1);
   errorLog = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   // next-auth の signIn と同じ呼び方（raw）。AuthError は応答にならず、そのまま投げられる

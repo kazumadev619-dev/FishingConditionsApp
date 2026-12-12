@@ -1,9 +1,11 @@
 import bcrypt from 'bcrypt';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { headers } from 'next/headers';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cache } from '@/lib/cache/client';
 import { issueVerificationEmail } from '@/lib/email';
 import { hasActiveVerificationToken } from '@/lib/token';
 import { getUser } from '../utils/userRepository';
-import { credentialsProvider, EmailNotVerifiedError } from './credentials';
+import { credentialsProvider, EmailNotVerifiedError, RateLimitedError } from './credentials';
 
 vi.mock('bcrypt', () => ({ default: { compare: vi.fn() } }));
 vi.mock('@/lib/email', () => ({ issueVerificationEmail: vi.fn() }));
@@ -14,6 +16,10 @@ vi.mock('@/lib/logger', () => ({
 vi.mock('@/lib/token', () => ({
   hasActiveVerificationToken: vi.fn(),
 }));
+// 回数制限は実物を通し、数える先の Redis と接続元のヘッダだけ差し替える
+vi.mock('@/auth', () => ({ auth: vi.fn() }));
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('../utils/userRepository', () => ({ getUser: vi.fn() }));
 
 const credentials = { email: 'owner@example.com', password: 'Passw0rd!' };
@@ -32,6 +38,19 @@ const givenUser = (emailVerifiedAt: Date | null, passwordMatches: boolean) => {
   } as never);
   vi.mocked(bcrypt.compare).mockImplementation(async () => passwordMatches);
 };
+
+const fromIp = (ip: string) =>
+  vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': ip }) as never);
+
+beforeEach(() => {
+  fromIp('203.0.113.1');
+  const counts = new Map<string, number>();
+  vi.mocked(cache.increment).mockImplementation(async (key) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count;
+  });
+});
 
 afterEach(() => vi.clearAllMocks());
 
@@ -96,6 +115,83 @@ describe('credentials の authorize', () => {
     givenUser(new Date(), true);
 
     await expect(authorize(input)).resolves.toBeNull();
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+  });
+});
+
+describe('credentials の回数制限', () => {
+  const wrong = (email: string) => ({ email, password: 'Wrong-Passw0rd!' });
+
+  it('同じ接続元から上限を超えて誤ると、bcrypt を呼ばずに拒否する', async () => {
+    givenUser(new Date(), false);
+    for (let i = 0; i < 10; i++) {
+      await authorize(wrong(`user${i}@example.com`));
+    }
+    vi.mocked(bcrypt.compare).mockClear();
+
+    await expect(authorize(wrong('user11@example.com'))).rejects.toBeInstanceOf(RateLimitedError);
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(getUser).toHaveBeenCalledTimes(10);
+  });
+
+  it('同じアドレスへの上限を超えると、別の接続元からでも bcrypt を呼ばない', async () => {
+    givenUser(new Date(), false);
+    for (let i = 0; i < 5; i++) {
+      fromIp(`203.0.113.${i + 1}`);
+      await authorize(wrong(credentials.email));
+    }
+    fromIp('198.51.100.9');
+    vi.mocked(bcrypt.compare).mockClear();
+
+    await expect(authorize(wrong(credentials.email))).rejects.toBeInstanceOf(RateLimitedError);
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+  });
+
+  it('上限の手前なら、正しいパスワードでログインできる', async () => {
+    givenUser(new Date(), true);
+    for (let i = 0; i < 4; i++) {
+      await authorize(wrong(credentials.email));
+    }
+
+    await expect(authorize(credentials)).resolves.toMatchObject({ email: credentials.email });
+  });
+
+  it.each([
+    ['利用者が無い', null],
+    [
+      'password_hash が無い（Google だけのアカウント）',
+      { email: credentials.email, password_hash: null },
+    ],
+  ])('%sときも、bcrypt.compare を1回呼んで処理時間をそろえる', async (_case, user) => {
+    vi.mocked(getUser).mockResolvedValue(user as never);
+    vi.mocked(bcrypt.compare).mockImplementation(async () => false);
+
+    await expect(authorize(credentials)).resolves.toBeNull();
+    expect(bcrypt.compare).toHaveBeenCalledTimes(1);
+  });
+
+  it('利用者が無いときに通す bcrypt の比較は、必ず不一致になる', async () => {
+    vi.mocked(getUser).mockResolvedValue(null);
+    vi.mocked(bcrypt.compare).mockImplementation(async () => true);
+
+    await expect(authorize(credentials)).resolves.toBeNull();
+  });
+
+  it('未確認のアカウントでは、トークンの期限が切れるたびにログインしても、確認メールは1日3回で止まる', async () => {
+    givenUser(null, true);
+    vi.mocked(hasActiveVerificationToken).mockResolvedValue(false);
+
+    for (let i = 0; i < 5; i++) {
+      await expect(authorize(credentials)).rejects.toBeInstanceOf(EmailNotVerifiedError);
+    }
+
+    expect(issueVerificationEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it('129 文字のパスワードは、bcrypt を呼ばずに拒否する', async () => {
+    givenUser(new Date(), true);
+
+    await expect(authorize({ ...credentials, password: 'a'.repeat(129) })).resolves.toBeNull();
     expect(bcrypt.compare).not.toHaveBeenCalled();
   });
 });
