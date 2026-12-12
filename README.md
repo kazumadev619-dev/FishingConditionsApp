@@ -34,7 +34,7 @@
 - 迅速な開発・検証を重視
 - Next.js API Routes でバックエンド機能を実装（認証・天気・潮汐・スコア・地点検索・お気に入り）
 - リファクタリング候補 #1〜#10 消化済み（重複排除・大型ファイル分解）
-- 本番自動デプロイ（Raspberry Pi 5 + k3s）・API パフォーマンスベースライン計測・テスト基盤（Vitest）・型チェックの TypeScript 7 化を導入済み
+- 本番デプロイ（Raspberry Pi 5 + k3s。イメージのビルドと署名はこの repo の `deploy.yml`、k3s への反映は fishing-infra の Flux へ移行中）・API パフォーマンスベースライン計測・テスト基盤（Vitest）・型チェックの TypeScript 7 化を導入済み
 
 **Phase 2: バックエンド分離 (Go移行)** — 🚧 進行中
 
@@ -49,7 +49,7 @@
 
 ### 直近の対応方針
 
-本番デプロイ・ベースライン計測・テスト基盤導入（Vitest）・TypeScript 7 対応（`type-check`）は完了済みです。E2E テスト（Playwright）も導入済みです。現在は、バックエンド分離（Go API への切替）と比較計測へ進みます。
+本番デプロイ（k3s への反映は fishing-infra の Flux へ移行中）・ベースライン計測・テスト基盤導入（Vitest）・TypeScript 7 対応（`type-check`）は完了済みです。E2E テスト（Playwright）も導入済みです。現在は、バックエンド分離（Go API への切替）と比較計測へ進みます。
 
 ---
 
@@ -59,7 +59,7 @@
 
 | 項目       | バージョン                                              |
 | ---------- | ------------------------------------------------------- |
-| Node.js    | 26.13.1（`docker/Dockerfile`、CI は `26.x`）             |
+| Node.js    | 26.14.0（`docker/Dockerfile`、CI は `26.x`）             |
 | TypeScript | 6.0.3（`type-check` は `typescript-7` `7.0.2` を使用） |
 
 ### Phase 1: MVP技術スタック
@@ -76,7 +76,7 @@
 | テスト         | Vitest                       | 5.1.2                   | 単体・Route Handler・コンポーネントテスト（`npm run test`）        |
 | E2E テスト     | Playwright                   | 1.65.2                  | ブラウザ操作の E2E（Chromium のみ。`npm run test:e2e`）            |
 | デプロイ       | Raspberry Pi 5 + k3s         | -                       | Cloudflare Tunnel + Traefik、arm64 本番                            |
-| CI/CD          | GitHub Actions → GHCR / k3s  | -                       | PR で品質・ビルド・k8s・Docker を検証、`main` push で自動デプロイ |
+| CI/CD          | GitHub Actions → GHCR / k3s  | -                       | PR で品質・ビルド・k8s・Docker を検証、`main` push でイメージをビルド・署名（k3s への反映は fishing-infra の Flux） |
 
 > バージョンは `package-lock.json` の解決済みの版、`docker/Dockerfile`（Node.js など）、`docker/docker-compose.yml`（PostgreSQL・Redis）に基づく（`package.json` の範囲指定は `^`）。
 >
