@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { AuthError } from 'next-auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signIn } from '@/auth';
-import { EmailNotVerifiedError } from '@/auth/providers/credentials';
+import { EmailNotVerifiedError, RateLimitedError } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger } from '@/lib/logger';
@@ -14,7 +14,10 @@ import { authenticate, signup } from './actions';
 vi.mock('@/auth', () => ({ signIn: vi.fn() }));
 vi.mock('@/auth/providers/credentials', async () => {
   const { CredentialsSignin } = await import('next-auth');
-  return { EmailNotVerifiedError: class extends CredentialsSignin {} };
+  return {
+    EmailNotVerifiedError: class extends CredentialsSignin {},
+    RateLimitedError: class extends CredentialsSignin {},
+  };
 });
 vi.mock('@/lib/email', () => ({ issueVerificationEmail: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({
@@ -37,6 +40,14 @@ vi.mock('next/navigation', () => ({
 afterEach(() => vi.clearAllMocks());
 
 describe('authenticate', () => {
+  it('回数の上限に達したときは、パスワードの誤りと別の文言で返す', async () => {
+    vi.mocked(signIn).mockRejectedValue(new RateLimitedError());
+
+    await expect(authenticate(undefined, new FormData())).resolves.toBe(
+      '試行回数が上限に達しました。時間をおいて再度お試しください。',
+    );
+  });
+
   // 守る状態: ログインに成功したら遷移する。next-auth の signIn は成功すると、redirect コールバックの
   // 遷移先（src/auth/config.ts の /dashboard）へ redirect() の例外を投げて遷移する。それを握りつぶさない。
   // 期待値: docs/reference/authentication.md「2. ログイン」の4（成功すると /dashboard へ）

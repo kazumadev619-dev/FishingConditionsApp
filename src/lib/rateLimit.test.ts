@@ -6,8 +6,11 @@ import { auth } from '@/auth';
 import { cache } from '@/lib/cache/client';
 import { logger } from '@/lib/logger';
 import {
+  isLoginRateLimited,
   isRateLimited,
+  isResendRateLimited,
   isSignupRateLimited,
+  isVerifyEmailRateLimited,
   isUserRateLimited,
   withUserRateLimit,
 } from './rateLimit';
@@ -304,5 +307,133 @@ describe('isSignupRateLimited', () => {
     vi.mocked(cache.increment).mockResolvedValue(null);
 
     await expect(isSignupRateLimited('owner@example.test')).resolves.toBe(false);
+  });
+});
+
+describe('認証の入口の回数制限', () => {
+  const fromIp = (ip: string) =>
+    vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': ip }) as never);
+
+  beforeEach(() => {
+    const counts = new Map<string, number>();
+    vi.mocked(cache.increment).mockImplementation(async (key) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return count;
+    });
+  });
+
+  /** 通った回数を返す */
+  const passes = async (times: number, call: (i: number) => Promise<boolean>) => {
+    let passed = 0;
+    for (let i = 0; i < times; i++) {
+      if (!(await call(i))) passed++;
+    }
+    return passed;
+  };
+
+  describe('isLoginRateLimited', () => {
+    it('接続元ごとに15分10回まで', async () => {
+      fromIp('203.0.113.1');
+
+      await expect(passes(12, (i) => isLoginRateLimited(`user${i}@example.test`))).resolves.toBe(
+        10,
+      );
+      expect(cache.increment).toHaveBeenCalledWith('ratelimit:login:ip:203.0.113.1', 900);
+    });
+
+    it('同じアドレスは接続元が変わっても15分5回まで', async () => {
+      await expect(
+        passes(7, (i) => {
+          fromIp(`203.0.113.${i + 1}`);
+          return isLoginRateLimited('Owner+1@example.test');
+        }),
+      ).resolves.toBe(5);
+      const hash = createHash('sha256').update('owner@example.test').digest('hex');
+      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:login:address:${hash}`, 900);
+    });
+
+    it('接続元の上限を超えた要求はアドレスの枠を減らさない', async () => {
+      fromIp('203.0.113.1');
+      await passes(10, (i) => isLoginRateLimited(`user${i}@example.test`));
+      await isLoginRateLimited('owner@example.test');
+      fromIp('203.0.113.2');
+
+      await expect(passes(5, () => isLoginRateLimited('owner@example.test'))).resolves.toBe(5);
+    });
+
+    it('登録の枠とは別に数える', async () => {
+      fromIp('203.0.113.1');
+      await passes(3, () => isSignupRateLimited('owner@example.test'));
+
+      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
+    });
+
+    it('Redis が使えないときは制限しない', async () => {
+      fromIp('203.0.113.1');
+      vi.mocked(cache.increment).mockResolvedValue(null);
+
+      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
+    });
+  });
+
+  describe('isVerifyEmailRateLimited', () => {
+    it('接続元ごとに1時間10回まで', async () => {
+      fromIp('203.0.113.1');
+
+      await expect(passes(12, () => isVerifyEmailRateLimited())).resolves.toBe(10);
+      expect(cache.increment).toHaveBeenCalledWith('ratelimit:verify-email:ip:203.0.113.1', 3600);
+    });
+
+    it('Redis が使えないときは制限しない', async () => {
+      fromIp('203.0.113.1');
+      vi.mocked(cache.increment).mockResolvedValue(null);
+
+      await expect(isVerifyEmailRateLimited()).resolves.toBe(false);
+    });
+
+    it('別の接続元は別に数える', async () => {
+      fromIp('203.0.113.1');
+      await passes(11, () => isVerifyEmailRateLimited());
+      fromIp('203.0.113.2');
+
+      await expect(isVerifyEmailRateLimited()).resolves.toBe(false);
+    });
+  });
+
+  describe('isResendRateLimited', () => {
+    it('同じアドレスには1時間に1通まで（同時に来ても1通だけ通る）', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => isResendRateLimited('Owner+1@example.test')),
+      );
+
+      expect(results.filter((limited) => !limited)).toHaveLength(1);
+      const hash = createHash('sha256').update('owner@example.test').digest('hex');
+      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:hour:${hash}`, 3600);
+    });
+
+    it('1時間たつごとに送れても、1日3通まで', async () => {
+      const counts = new Map<string, number>();
+      vi.mocked(cache.increment).mockImplementation(async (key) => {
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return count;
+      });
+      let passed = 0;
+      for (let i = 0; i < 5; i++) {
+        if (!(await isResendRateLimited('owner@example.test'))) passed++;
+        for (const key of counts.keys()) if (key.includes(':hour:')) counts.delete(key);
+      }
+
+      expect(passed).toBe(3);
+      const hash = createHash('sha256').update('owner@example.test').digest('hex');
+      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:day:${hash}`, 86400);
+    });
+
+    it('Redis が使えないときは制限しない', async () => {
+      vi.mocked(cache.increment).mockResolvedValue(null);
+
+      await expect(isResendRateLimited('owner@example.test')).resolves.toBe(false);
+    });
   });
 });

@@ -1,10 +1,12 @@
 import { Auth, raw, skipCSRFCheck } from '@auth/core';
 import bcrypt from 'bcrypt';
+import { headers } from 'next/headers';
 import { Resend } from 'resend';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { signIn } from '@/auth';
 import { credentialsProvider } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
+import { cache } from '@/lib/cache/client';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { authenticate } from './actions';
@@ -14,6 +16,9 @@ import { authenticate } from './actions';
 // 守る状態: DB 障害を「パスワードが違う」と見せない。DB 障害は DB_ERROR のログ1件で残る。
 // 期待値: docs/reference/api-error-handling.md「DB を使う入口」の6、authentication.md「2. ログイン」の5
 vi.mock('@/auth', () => ({ signIn: vi.fn() }));
+// 回数制限は実物を通し、数える先の Redis と接続元のヘッダだけ差し替える
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('resend', () => ({ Resend: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -50,6 +55,8 @@ const givenUser = async (emailVerifiedAt: Date | null) =>
 let errorLog: MockInstance;
 
 beforeEach(() => {
+  vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': '203.0.113.1' }) as never);
+  vi.mocked(cache.increment).mockResolvedValue(1);
   errorLog = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   // next-auth の signIn と同じ呼び方（raw）。AuthError は応答にならず、そのまま投げられる
@@ -167,5 +174,26 @@ describe('パスワードのログインと DB 障害', () => {
     expect(errorLog.mock.calls).toEqual([
       [expect.objectContaining({ type: 'DB_ERROR' }), 'Database request failed'],
     ]);
+  });
+
+  // 守る状態: 回数の上限は、Auth.js を通っても、パスワードの誤りと別の文言で届き、DB に届かない
+  it('回数の上限に達したログインは、専用の文言で返し、利用者の照会に進まない', async () => {
+    const counts = new Map<string, number>();
+    vi.mocked(cache.increment).mockImplementation(async (key) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return count;
+    });
+    await givenUser(new Date());
+    for (let i = 0; i < 10; i++) {
+      await login('Wrong-Passw0rd!');
+    }
+    vi.mocked(prisma.users.findUnique).mockClear();
+
+    await expect(login()).resolves.toBe(
+      '試行回数が上限に達しました。時間をおいて再度お試しください。',
+    );
+    expect(prisma.users.findUnique).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,15 @@ const WINDOW_SECONDS = 60;
 const SIGNUP_LIMIT_PER_IP = 10;
 const SIGNUP_LIMIT_PER_ADDRESS = 3;
 const SIGNUP_WINDOW_SECONDS = 60 * 60;
+const LOGIN_LIMIT_PER_IP = 10;
+const LOGIN_LIMIT_PER_ADDRESS = 5;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const VERIFY_EMAIL_LIMIT_PER_IP = 10;
+const VERIFY_EMAIL_WINDOW_SECONDS = 60 * 60;
+const RESEND_LIMIT_PER_HOUR = 1;
+const RESEND_WINDOW_HOUR_SECONDS = 60 * 60;
+const RESEND_LIMIT_PER_DAY = 3;
+const RESEND_WINDOW_DAY_SECONDS = 24 * 60 * 60;
 
 /**
  * このキーの呼び出しが、窓の間に limit を超えたかどうか。
@@ -80,24 +89,62 @@ function addressKey(email: string): string {
   return createHash('sha256').update(address).digest('hex');
 }
 
+async function isIpRateLimited(name: string, limit: number, windowSeconds: number) {
+  const ip = (await headers()).get('cf-connecting-ip') ?? '';
+  return isRateLimited(`${name}:ip:${clientNetwork(ip)}`, limit, windowSeconds);
+}
+
+/** 接続元の上限で止めた要求は、アドレスの枠を減らさない */
+async function isIpOrAddressRateLimited(
+  name: string,
+  email: string,
+  limits: { ip: number; address: number; windowSeconds: number },
+) {
+  return (
+    (await isIpRateLimited(name, limits.ip, limits.windowSeconds)) ||
+    isRateLimited(`${name}:address:${addressKey(email)}`, limits.address, limits.windowSeconds)
+  );
+}
+
 /**
  * 未ログインの登録を制限する。送信先のメールとパスワードのハッシュ化を守るので、
  * どちらより先に呼ぶ。接続元の上限で止めた要求は、そのアドレスの枠を減らさない。
  */
-export async function isSignupRateLimited(email: string): Promise<boolean> {
-  const ip = (await headers()).get('cf-connecting-ip') ?? '';
+export function isSignupRateLimited(email: string): Promise<boolean> {
+  return isIpOrAddressRateLimited('signup', email, {
+    ip: SIGNUP_LIMIT_PER_IP,
+    address: SIGNUP_LIMIT_PER_ADDRESS,
+    windowSeconds: SIGNUP_WINDOW_SECONDS,
+  });
+}
 
+/** パスワードのログインを、登録と同じ2つの単位（接続元・アドレス）で制限する。bcrypt より先に呼ぶ */
+export function isLoginRateLimited(email: string): Promise<boolean> {
+  return isIpOrAddressRateLimited('login', email, {
+    ip: LOGIN_LIMIT_PER_IP,
+    address: LOGIN_LIMIT_PER_ADDRESS,
+    windowSeconds: LOGIN_WINDOW_SECONDS,
+  });
+}
+
+/** メール確認の POST を、接続元ごとに制限する。トークンの照会より先に呼ぶ */
+export function isVerifyEmailRateLimited(): Promise<boolean> {
+  return isIpRateLimited('verify-email', VERIFY_EMAIL_LIMIT_PER_IP, VERIFY_EMAIL_WINDOW_SECONDS);
+}
+
+/**
+ * 確認メールの再送を、アドレスごとに1時間1通・1日3通で制限する。
+ * 送る直前に呼ぶ。数えるのと判定が1回の操作なので、同時に来ても1時間の枠は1つしか取れない。
+ * 1時間の枠で止めた要求は、1日の枠を減らさない。
+ */
+export async function isResendRateLimited(email: string): Promise<boolean> {
+  const key = addressKey(email);
   return (
     (await isRateLimited(
-      `signup:ip:${clientNetwork(ip)}`,
-      SIGNUP_LIMIT_PER_IP,
-      SIGNUP_WINDOW_SECONDS,
-    )) ||
-    isRateLimited(
-      `signup:address:${addressKey(email)}`,
-      SIGNUP_LIMIT_PER_ADDRESS,
-      SIGNUP_WINDOW_SECONDS,
-    )
+      `resend:hour:${key}`,
+      RESEND_LIMIT_PER_HOUR,
+      RESEND_WINDOW_HOUR_SECONDS,
+    )) || isRateLimited(`resend:day:${key}`, RESEND_LIMIT_PER_DAY, RESEND_WINDOW_DAY_SECONDS)
   );
 }
 
