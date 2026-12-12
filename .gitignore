@@ -136,13 +136,6 @@ web_modules/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
@@ -245,3 +238,16 @@ docs/superpowers/
 # Playwright E2E テスト出力
 /test-results/
 /playwright-report/
+
+# 秘密鍵と kubeconfig（scripts/agent-docs.test.ts が確かめる）
+# 大文字の名前も無視する（CI の git は大文字小文字を区別する）
+*.[kK][eE][yY]
+*_[rR][sS][aA]
+*[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG]*
+# 環境別の .env.* も無視する。雛形の .env.example だけは追跡する
+.[eE][nN][vV]
+.[eE][nN][vV].*
+!.env.example
+
+# Python のキャッシュ
+__pycache__/

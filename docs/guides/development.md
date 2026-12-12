@@ -9,18 +9,18 @@
 
 ### 技術スタック詳細バージョン
 
-2026-10-11時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
+2026-12-12時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
 
 | 技術 | 指定範囲 | 固定版 |
 | --- | --- | --- |
-| Next.js | `^16.3.6` | 16.3.6 |
-| React | `^19.2.8` | 19.3.0 |
+| Next.js | `^16.4.6` | 16.5.0 |
+| React | `^19.3.1` | 19.3.1 |
 | TypeScript | `^6.0.3` | 6.0.3 |
 | TypeScript 7 (type-check) | `npm:typescript@^7.0.2` | 7.0.2 |
-| Tailwind CSS | `^4.1.17` | 4.3.3 |
+| Tailwind CSS | `^4.1.17` | 4.3.5 |
 | Auth.js | `^5.0.0-beta.30` | 5.0.0-beta.32 |
-| Prisma | `^7.9.1` | 7.10.0 |
-| ioredis | `^6.0.0` | 6.0.0 |
+| Prisma | `^7.10.1` | 7.10.1 |
+| ioredis | `^6.0.0` | 6.1.1 |
 
 UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。React Queryは導入していない。ローカルPostgreSQLは `docker/docker-compose.yml` の `postgres:17-alpine` を使う。
 
@@ -148,12 +148,9 @@ DATABASE_URL=postgresql://...
 # prisma:migrate / prisma:seed / prisma:studio / prisma:reset が
 # PrismaConfigEnvError で落ちる
 DATABASE_URL_DIRECT=postgresql://...
-SUPABASE_URL=https://...
-SUPABASE_ANON_KEY=...
 
 # 外部API
 OPENWEATHERMAP_API_KEY=...
-WORLDTIDES_API_KEY=...
 GOOGLE_MAPS_API_KEY=...
 
 # キャッシュ
@@ -243,7 +240,7 @@ describe('表示の時刻は実行環境のタイムゾーンに依存しない'
 ADR-003 の Stage 2 / Stage 3 にあたる。Vitest のまま、Node 環境で動かす。
 
 - **Route Handler**（Stage 2）: `src/app/api/` の下に、Route Handler の関数を呼んで確かめるテストがある（例: `src/app/api/scores/route.test.ts`）。外部への依存はモックやスタブに置き換える（分類は[テスト品質ポリシー](./testing-policy.md)の5節）。
-- **コンポーネント**（Stage 3）: `.test.tsx` の多くは `renderToStaticMarkup`（`react-dom/server`）で描画した HTML を確かめる。jsdom と React Testing Library は導入していない。ブラウザ上の操作を確かめるテストは、いまはない。
+- **コンポーネント**（Stage 3）: `.test.tsx` の多くは `renderToStaticMarkup`（`react-dom/server`）で描画した HTML を確かめる。jsdom と React Testing Library は導入していない。ブラウザ上の操作は E2E（Playwright、下の節）で確かめる。
 
 ### E2E テスト（Playwright）
 
@@ -258,8 +255,8 @@ ADR-003 の Stage 2 / Stage 3 にあたる。Vitest のまま、Node 環境で�
 #### 1. 外部API接続エラー
 
 ```bash
-# APIキーの確認
-echo $OPENWEATHERMAP_API_KEY
+# APIキーが設定されているかだけを確かめる（値は出さない）
+grep -c '^OPENWEATHERMAP_API_KEY=' .env.local
 
 # ネットワーク接続テスト
 curl "https://api.openweathermap.org/data/2.5/weather?q=Tokyo&appid=YOUR_API_KEY"
@@ -285,6 +282,7 @@ npm run prisma:studio
 redis-cli ping
 
 # キャッシュクリア
+# 次はローカルの Redis の全キーを消す。消してよいことを確かめてから実行する
 redis-cli flushall
 ```
 
@@ -350,7 +348,7 @@ logger.info('User login successful', { userId, timestamp });
 ### CI/CD の現状
 
 GitHub Actions で lint / format / type-check / test / build、KubernetesマニフェストとDockerイメージを検証している（詳細は [ci-cd.md](./ci-cd.md)）。
-`.github/workflows/deploy.yml` は `main` へのpushまたは手動実行で本番向けのビルド・デプロイを行う。developへのマージではデプロイしない。
+`.github/workflows/deploy.yml` は `main` へのpush（`main` の手動実行も可）で arm64 イメージをビルドして GHCR へ push し、cosign で署名する。本番への反映は fishing-infra の Flux へ移行中（この workflow は k3s に触れない）。developへのマージでは動かない。
 
 ---
 

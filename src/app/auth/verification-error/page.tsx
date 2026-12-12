@@ -34,7 +34,9 @@ const ERROR_MESSAGES: Record<string, { title: string; description: string }> = {
 function VerificationErrorContent() {
   const searchParams = useSearchParams();
   const errorType = searchParams.get('error') || 'server_error';
-  const errorInfo = ERROR_MESSAGES[errorType] || ERROR_MESSAGES.server_error;
+  // クエリ値が __proto__ などだと、Object.prototype 側の値が引ける
+  const errorInfo =
+    ERROR_MESSAGES[Object.hasOwn(ERROR_MESSAGES, errorType) ? errorType : 'server_error'];
   // これらになるのは登録済みの人。新規登録を押すと「既に使用されています」になる
   const loginFirst = ['invalid_token', 'missing_token', 'unavailable'].includes(errorType);
   const login = { href: '/login', label: 'ログインページへ' };

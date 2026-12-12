@@ -7,10 +7,7 @@ description: 書かれたテストや CI のガード（ワークフローの ru
 
 `docs/guides/testing-policy.md` は、テストを**書くとき**の方針である。この skill は、書かれたあとのテストを**別のエージェントや人が検証する**手順を定める。Green は正しさの証明ではないので、実装を壊して落ちることと、守ると言った状態に穴がないことを、実行して確かめる。
 
-何をどの文書が持つか（ADR-009）:
-- 検証役の約束（コミットも push もしない、シークレットを出さない、など）と PR の取り込み手順は、`pr-verifier`（`.agents/agents/pr-verifier.md`）に従う。ここには書かない
-- 変異の入れ方と spec の仕様は、[`mutation-test`](../mutation-test/SKILL.md) に従う
-- 兆候・期待値・モックの基準は `docs/guides/testing-policy.md`（3〜5節）。高リスク箇所の追加要件は 7節。網羅率は根拠にしない（8節）
+検証役の約束（コミットも push もしない、シークレットを出さない、など）と PR の取り込み手順は `pr-verifier`（`.agents/agents/pr-verifier.md`）に、変異の入れ方は `mutation-test` に、兆候・期待値・モックの基準は `docs/guides/testing-policy.md` に従う。
 
 ## 手順
 
@@ -25,7 +22,7 @@ npx vitest run <関連ディレクトリ> --reporter=verbose && npm run type-che
 ```
 
 CI のガード（ワークフローの `run:`）は、[`mutation-test`](../mutation-test/SKILL.md) の「CI のガードを試す」で抜き出して流す。
-PR で足したテストの名前が、出力にすべてあることを確かめる（`it.skip` や include 外のファイルは、緑でも何も検証していない）。
+PR で足したテストの名前が、出力にすべてあることを確かめる（include 外のファイルは、緑でも何も検証していない。`.skip`・`.only` は ESLint が落とすが、`skipIf`・`runIf`・`todo` と、`e2e/*.spec.ts` の `test.skip`・`test.only`（対象は `**/*.test.{ts,tsx}`）は落とさない）。
 
 ### 2. 何を保証するテストか
 
@@ -61,12 +58,10 @@ PR で足したテストの名前が、出力にすべてあることを確か�
 ### 5. テストの質
 
 `docs/guides/testing-policy.md` 3節の兆候で見る。そのほかに次を確かめる。
-- スナップショット（`toMatchSnapshot`）の追加・`-u` での更新は、いまの出力を期待値にしている（4節）
+- スナップショット: ESLint が止めるのは `toMatchSnapshot` だけ。`toMatchInlineSnapshot`・`toMatchFileSnapshot`・`toThrowErrorMatchingSnapshot` 系の追加と `-u` での更新は、いまの出力を期待値にしている（4節）
 - 名前と中身のずれ（「障害を守る」と言いながら、モックの戻り値を見ているだけ、など）
 - 合算の期待値（`windScore + 20`）。落ちたときに原因を絞れるか
 - 非同期: `.resolves` / `.rejects` の `await` 漏れ（vitest 5 はエラーにする）、fake timers の進め忘れ、`Date.now` の未固定
-- 独立性: `npx vitest run <ディレクトリ> --sequence.shuffle` を数回流す。実行順に頼るテストは、何回かに 1 度落ちる
-
 ### 6. 結論
 
 **マージしてよい**（穴は別 issue に回せる）／**直してからマージ**（仕様とずれている、守ると言った状態が守られていない）／**マージしない**（退行を検知しない、前提が誤っている）のどれかを、理由とともに書く。

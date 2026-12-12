@@ -34,7 +34,7 @@
 - 迅速な開発・検証を重視
 - Next.js API Routes でバックエンド機能を実装（認証・天気・潮汐・スコア・地点検索・お気に入り）
 - リファクタリング候補 #1〜#10 消化済み（重複排除・大型ファイル分解）
-- 本番自動デプロイ（Raspberry Pi 5 + k3s）・API パフォーマンスベースライン計測・テスト基盤（Vitest）・型チェックの TypeScript 7 化を導入済み
+- 本番デプロイ（Raspberry Pi 5 + k3s。イメージのビルドと署名はこの repo の `deploy.yml`、k3s への反映は fishing-infra の Flux へ移行中）・API パフォーマンスベースライン計測・テスト基盤（Vitest）・型チェックの TypeScript 7 化を導入済み
 
 **Phase 2: バックエンド分離 (Go移行)** — 🚧 進行中
 
@@ -49,7 +49,7 @@
 
 ### 直近の対応方針
 
-本番デプロイ・ベースライン計測・テスト基盤導入（Vitest）・TypeScript 7 対応（`type-check`）は完了済みです。E2E テスト（Playwright）も導入済みです。現在は、バックエンド分離（Go API への切替）と比較計測へ進みます。
+本番デプロイ（k3s への反映は fishing-infra の Flux へ移行中）・ベースライン計測・テスト基盤導入（Vitest）・TypeScript 7 対応（`type-check`）は完了済みです。E2E テスト（Playwright）も導入済みです。現在は、バックエンド分離（Go API への切替）と比較計測へ進みます。
 
 ---
 
@@ -59,24 +59,24 @@
 
 | 項目       | バージョン                                              |
 | ---------- | ------------------------------------------------------- |
-| Node.js    | 26.13.1（`docker/Dockerfile`、CI は `26.x`）             |
+| Node.js    | 26.14.0（`docker/Dockerfile`、CI は `26.x`）             |
 | TypeScript | 6.0.3（`type-check` は `typescript-7` `7.0.2` を使用） |
 
 ### Phase 1: MVP技術スタック
 
 | レイヤー       | 技術                         | バージョン              | 理由                                                               |
 | -------------- | ---------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| フロントエンド | Next.js + React + TypeScript | 16.4.6 + 19.3.1 + 6.0.3 | SSR/SSG対応、型安全性（`type-check` は `typescript-7` `7.0.2`）    |
-| バックエンド   | Next.js API Routes           | 16.4.6                  | 迅速な開発、フルスタック統合（Phase 2 で Go へ分離）               |
+| フロントエンド | Next.js + React + TypeScript | 16.5.0 + 19.3.1 + 6.0.3 | SSR/SSG対応、型安全性（`type-check` は `typescript-7` `7.0.2`）    |
+| バックエンド   | Next.js API Routes           | 16.5.0                  | 迅速な開発、フルスタック統合（Phase 2 で Go へ分離）               |
 | スタイリング   | Tailwind CSS + shadcn/ui     | 4.3.5 + -               | モバイルファースト、コンポーネント再利用                           |
 | 認証           | Auth.js                      | 5.0.0-beta.32           | 多様な認証プロバイダー対応                                         |
 | ORM            | Prisma                       | 7.10.1                  | 型安全な DB アクセス                                               |
 | データベース   | PostgreSQL (Neon)            | 17                      | マネージドクラウド、Go バックエンドと共用                          |
 | キャッシュ     | Redis (k3s Pod)              | 7.x                     | 外部API結果のキャッシュ、レート制限                                |
-| テスト         | Vitest                       | 5.1.1                   | 単体・Route Handler・コンポーネントテスト（`npm run test`）        |
-| E2E テスト     | Playwright                   | 1.65.1                  | ブラウザ操作の E2E（Chromium のみ。`npm run test:e2e`）            |
+| テスト         | Vitest                       | 5.1.2                   | 単体・Route Handler・コンポーネントテスト（`npm run test`）        |
+| E2E テスト     | Playwright                   | 1.65.2                  | ブラウザ操作の E2E（Chromium のみ。`npm run test:e2e`）            |
 | デプロイ       | Raspberry Pi 5 + k3s         | -                       | Cloudflare Tunnel + Traefik、arm64 本番                            |
-| CI/CD          | GitHub Actions → GHCR / k3s  | -                       | PR で品質・ビルド・k8s・Docker を検証、`main` push で自動デプロイ |
+| CI/CD          | GitHub Actions → GHCR / k3s  | -                       | PR で品質・ビルド・k8s・Docker を検証、`main` push でイメージをビルド・署名（k3s への反映は fishing-infra の Flux） |
 
 > バージョンは `package-lock.json` の解決済みの版、`docker/Dockerfile`（Node.js など）、`docker/docker-compose.yml`（PostgreSQL・Redis）に基づく（`package.json` の範囲指定は `^`）。
 >
@@ -283,7 +283,7 @@ npm run check-code
 - **テスト戦略**: Vitest を導入済み（単体・Route Handler・コンポーネントテスト、CI で毎回実行）。E2E 用の開発環境（Postgres・Redis・上流スタブ）も整備済みで、Playwright の E2E テストを CI の `e2e-env` ジョブで実行している（`npm run test:e2e`。シナリオは [docs/guides/e2e-env.md](docs/guides/e2e-env.md)）。方針の詳細は [docs/guides/testing-policy.md](docs/guides/testing-policy.md)
 - **CI/CD**: GitHub Actions で構築済み（詳細は [docs/guides/ci-cd.md](docs/guides/ci-cd.md)）
   - CI（`.github/workflows/ci.yml`）: PR および `main` / `develop` push で ESLint / Biome / TypeScript 型チェック / Vitest / actionlint / Next.js ビルド / k8s マニフェスト検証 / Docker イメージビルド / E2E 環境スモークと Playwright E2E を実行
-  - CD（`.github/workflows/deploy.yml`）: `main` push（および手動実行）で arm64 イメージをビルド・GHCR へ push し、Raspberry Pi 5 上の k3s へ自動デプロイ
+  - CD（`.github/workflows/deploy.yml`）: `main` push（および手動実行）で arm64 イメージをビルド・GHCR へ push し、cosign で署名する（Raspberry Pi 5 上の k3s への適用は fishing-infra の Flux）
 - **監視**: Next 側に OpenTelemetry の計測を入れた（#283）。トレースとメトリクスを OTLP/HTTP で Alloy に送り、Grafana Cloud で見る（[ADR-005](docs/adr/005-monitoring-platform.md)）。送り先は環境変数 `OTEL_EXPORTER_OTLP_ENDPOINT`（本番の値は `k8s/config.env`）で、未設定なら何も送らない
 
 ---

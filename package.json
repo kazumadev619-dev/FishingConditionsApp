@@ -12,6 +12,9 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint:fast": "oxlint src/",
+    "openapi:fetch": "node scripts/openapi/fetch-spec.mjs",
+    "openapi:gen": "node scripts/openapi/gen-types.mjs",
+    "openapi:check": "npm run openapi:fetch && npm run openapi:gen && git diff --exit-code -- openapi/ src/lib/api/fishing-api.gen.ts",
     "type-check": "node node_modules/typescript-7/bin/tsc --noEmit",
     "pretest": "node scripts/require-node-modules.mjs",
     "test": "vitest run",
@@ -50,8 +53,8 @@
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/exporter-trace-otlp-proto": "^0.301.2",
-    "@opentelemetry/sdk-node": "^0.301.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.302.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/sdk-trace": "^3.1.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -71,9 +74,11 @@
     "clsx": "^2.1.1",
     "framer-motion": "^14.14.0",
     "ioredis": "^6.0.0",
+    "jose": "^6.2.18",
     "lucide-react": "^1.48.0",
     "next": "^16.4.6",
     "next-auth": "^5.0.0-beta.30",
+    "openapi-fetch": "^0.17.0",
     "pg": "^8.23.0",
     "pino": "^10.3.1",
     "react": "^19.3.1",
@@ -94,12 +99,14 @@
     "@types/pg": "^8.21.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@vitest/eslint-plugin": "^1.6.28",
     "commitlint-config-gitmoji": "^2.3.1",
     "dotenv-cli": "^11.0.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.5.1",
+    "openapi-typescript": "^7.13.0",
     "oxlint": "^1.78.0",
     "pino-pretty": "^13.1.3",
     "postcss": "^8.5.26",
@@ -118,6 +125,9 @@
     "prisma": true
   },
   "overrides": {
-    "effect": "^3.22.1"
+    "effect": "^3.22.6",
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

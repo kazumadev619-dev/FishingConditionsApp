@@ -5,8 +5,6 @@ description: タスク完了後や複数 PR の振り返りで、会話ログ・
 
 # reflect
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`reflect`](https://github.com/cursor/plugins/tree/main/pstack/skills/reflect)
-
 セッションや直近の開発で得た知見を、スキル・ガイド・仕組みへ還元するための振り返り手順。**思いつきや1回限りの事象をプロンプトに積み上げて肥大化させない**ことが目的。
 
 ## 守ること

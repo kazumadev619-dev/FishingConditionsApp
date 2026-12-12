@@ -2,15 +2,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDashboardFavorite } from './useDashboardFavorite';
 
-const addFavorite = vi.hoisted(() => vi.fn(async () => 'new-id'));
+const { addFavorite, removeFavorite, replace } = vi.hoisted(() => ({
+  addFavorite: vi.fn(async () => 'new-id'),
+  removeFavorite: vi.fn(),
+  replace: vi.fn(),
+}));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 vi.mock('@/components/providers/favorites-provider', () => ({
   useFavorites: () => ({
-    isFavorite: () => false,
+    isFavorite: (id: string) => id.startsWith('registered'),
     addFavorite,
-    removeFavorite: vi.fn(),
+    removeFavorite,
     isLoading: false,
   }),
 }));
@@ -58,4 +62,37 @@ describe('useDashboardFavorite の登録', () => {
 
     expect(addFavorite).toHaveBeenCalledWith({ coordinates });
   });
+});
+
+describe('useDashboardFavorite の登録後と解除', () => {
+  // #365。遷移先の形は e2e/favorites.spec.ts と同じ
+  it.each<[string, Location, string]>([
+    ['港', { source: { type: 'port', portId: 'port-1' } }, 'loc-1'],
+    ['既存の行', { id: 'existing', source: undefined }, 'loc-2'],
+    [
+      '座標',
+      { source: { type: 'coordinates', coordinates: { lat: 35, lng: 139, name: '地点' } } },
+      'loc-3',
+    ],
+  ])(
+    '%sで登録したら、返った locationId のダッシュボードへ置き換える',
+    async (_, location, newId) => {
+      addFavorite.mockResolvedValueOnce(newId);
+
+      await toggle(location);
+
+      expect(replace).toHaveBeenCalledWith(`/dashboard?locationId=${newId}`);
+    },
+  );
+
+  it.each(['registered-1', 'registered-2'])(
+    '登録済み（%s）なら、その地点を削除し、追加も遷移もしない',
+    async (id) => {
+      await toggle({ id, source: { type: 'port', portId: 'port-1' } });
+
+      expect(removeFavorite).toHaveBeenCalledWith(id);
+      expect(addFavorite).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
 });
