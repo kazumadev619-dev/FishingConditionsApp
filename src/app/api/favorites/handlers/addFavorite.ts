@@ -1,17 +1,18 @@
 import { type NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { Prisma } from '@/generated/prisma/client';
 import { createDatabaseErrorResponse, isDatabaseUnavailableError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { CONSTRAINTS, isViolationOf } from '@/lib/prismaConstraints';
+import { withUserRateLimit } from '@/lib/rateLimit';
 import { isValidUUID } from '@/lib/validators';
 import type {
   FavoriteAddResponse,
   FavoriteErrorResponse,
   FavoriteRequest,
 } from '@/types/favorites';
-import { resolveLocationId } from '../services/locationResolver';
+import { MAX_FAVORITES_PER_USER } from '../limits';
+import { resolveLocationId, validateFavoriteRequest } from '../services/locationResolver';
 
 type AddFavoriteResponse = NextResponse<FavoriteAddResponse | FavoriteErrorResponse>;
 
@@ -52,11 +53,11 @@ function toKnownErrorResponse(error: unknown, locationId: string): AddFavoriteRe
   }
 }
 
-export async function POST(request: NextRequest): Promise<AddFavoriteResponse> {
-  try {
-    const session = await auth();
-    const userId = session?.user?.id;
+export const POST = (request: NextRequest) =>
+  withUserRateLimit('favorites-add', (userId) => addFavorite(request, userId));
 
+async function addFavorite(request: NextRequest, userId: string): Promise<AddFavoriteResponse> {
+  try {
     if (!isValidUUID(userId)) {
       logger.error({ userId }, 'POST favorites: Invalid user ID in session');
       return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
@@ -72,6 +73,20 @@ export async function POST(request: NextRequest): Promise<AddFavoriteResponse> {
     if (typeof body !== 'object' || body === null) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
     }
+
+    const invalid = validateFavoriteRequest(body);
+    if (invalid) {
+      return invalid;
+    }
+
+    // locations を作る前に数える。上限の判定と登録は別々の問い合わせなので、
+    // 同時に送られると上限を少し超えうる
+    if (
+      (await prisma.user_favorites.count({ where: { user_id: userId } })) >= MAX_FAVORITES_PER_USER
+    ) {
+      return NextResponse.json({ error: 'Favorites limit reached' }, { status: 422 });
+    }
+
     const result = await resolveLocationId(body);
 
     if (!result.success) {
@@ -81,7 +96,7 @@ export async function POST(request: NextRequest): Promise<AddFavoriteResponse> {
     try {
       await prisma.user_favorites.create({
         data: {
-          user_id: userId as string,
+          user_id: userId,
           location_id: result.locationId,
         },
       });

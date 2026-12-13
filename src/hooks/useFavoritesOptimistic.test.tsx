@@ -114,6 +114,17 @@ describe('useFavoritesOptimistic', () => {
     });
   });
 
+  it('件数の上限（422）は、上限に達したと分かる文言で失敗し、一時行を戻す', async () => {
+    const store = createStore([]);
+    const pending = deferredFetch();
+
+    const add = renderHook(store).addFavorite({ locationId: 'L1' });
+    pending[0](jsonResponse(422, { error: 'Favorites limit reached' }));
+
+    await expect(add).rejects.toThrow('お気に入りに登録できる件数の上限に達しています');
+    expect(store.get()).toEqual([]);
+  });
+
   it.each(['X', 'Y'])(
     '削除は、地点の locationId（%s）を付けた DELETE を送る（#365）',
     async (id) => {
