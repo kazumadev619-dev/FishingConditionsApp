@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/edge';
+import { withoutSessionCookie } from '@/auth/withoutSessionCookie';
 import { buildCsp } from '@/lib/csp.mjs';
 
 /**
@@ -21,8 +22,11 @@ export default async function proxy(request: NextRequest): Promise<Response> {
   // （同 index.js の `args[0] instanceof Request` の分岐）
   const authResponse = await (auth as unknown as (req: NextRequest) => Promise<Response>)(request);
 
-  // 401 やリダイレクト。HTML を返さないので nonce は要らない
-  if (authResponse.headers.get('x-middleware-next') !== '1') return authResponse;
+  // 401 やリダイレクト。HTML を返さないので nonce は要らない。
+  // ログイン済みの /login などのリダイレクトにもセッション Cookie の再発行が付くので除く（#553）
+  if (authResponse.headers.get('x-middleware-next') !== '1') {
+    return withoutSessionCookie(authResponse);
+  }
 
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = buildCsp({ nonce });
@@ -32,9 +36,11 @@ export default async function proxy(request: NextRequest): Promise<Response> {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
-  // auth() が後続へ進めるときに付けるのは x-middleware-next とセッション更新の
-  // Set-Cookie だけ。Set-Cookie を落とすとセッションの延長が効かなくなる
-  for (const cookie of authResponse.headers.getSetCookie()) {
+  // auth() が後続へ進めるときに付けるのは x-middleware-next とセッション更新の Set-Cookie だけ。
+  // 再発行は引き継がない。ログアウトのあとに処理中の要求の応答が届くと、Cookie が書き戻って
+  // ログインした状態に戻る（#553）。代わりに、セッションはログインから 7 日で切れ、延びない。
+  // 読めないトークンの削除の Set-Cookie は引き継ぐ
+  for (const cookie of withoutSessionCookie(authResponse).headers.getSetCookie()) {
     response.headers.append('Set-Cookie', cookie);
   }
   return response;

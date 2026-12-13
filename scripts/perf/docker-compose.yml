@@ -16,7 +16,7 @@ services:
       retries: 15
 
   stub:
-    image: node:26.13.1-alpine
+    image: node:26.14.0-alpine
     command: ['node', '/perf/stub.mjs']
     volumes:
       - ./stub.mjs:/perf/stub.mjs:ro

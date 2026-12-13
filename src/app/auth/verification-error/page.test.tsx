@@ -34,4 +34,14 @@ describe('メール確認の失敗ページ', () => {
     expect(html).toContain('一時的に利用できません');
     expect(html).toContain('時間をおいてリンクを開き直してください。');
   });
+
+  it.each(['__proto__', 'constructor', 'toString', 'unknown_value'])(
+    '「%s」ではサーバーエラーの見出しと説明を出す',
+    (error) => {
+      const html = openWith(`error=${error}`);
+
+      expect(html).toContain('サーバーエラー');
+      expect(html).toContain('サーバーでエラーが発生しました。時間をおいて再度お試しください。');
+    },
+  );
 });

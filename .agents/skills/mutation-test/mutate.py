@@ -4,6 +4,32 @@
     mutate.py run <spec.json>
     mutate.py extract-step <workflow.yml> <step name>
 
+spec（JSON。`mktemp -d` の下に置き、リポジトリには置かない。複数行の old を手書きすると
+エスケープを誤るので、Python の json.dump で書き出す）:
+
+    {"command": "npx vitest run src/lib/x.test.ts", "summary_pattern": "^ +Tests +.*",
+     "mutations": [{"label": "照合をやめる",
+                    "edits": [{"file": "src/lib/x.ts", "old": "...", "new": ""}]}]}
+
+    command          bash -c で実行。終了コード 0 が「通過」
+    edits[]          old を new に置換。old はちょうど1箇所一致しないと適用しない。複数箇所なら
+                     count（1以上）。同じファイルへの edit は順に積み上げて数える。
+                     バイト列で読み書きするので改行コードは保たれる（UTF-8 のファイルだけ）
+    create[]         新しいファイルを作る。既にあれば適用しない。作ったディレクトリごと消して戻す。
+                     1つの変異で edits と併用できる
+    expect           fail（既定）/ pass
+    message_pattern  落ちたときに出るべきメッセージの正規表現。グループ1を結果に出す
+    summary_pattern  結果に並べる要約行の正規表現
+    unset_env        環境変数を外す（例: 壊れた NODE_OPTIONS）
+    cwd              command の実行ディレクトリ（最上位からの相対。絶対パスも可）
+    timeout          秒。時間切れや中断ではコマンドのプロセスグループごと止める
+
+edits[].file と cwd の基準は、mutate.py を実行したときのカレントディレクトリが属する作業ツリーの
+最上位（git rev-parse --show-toplevel）で、スクリプトの置き場所ではない。別の worktree を検証する
+ときは、その worktree の中に cd してから実行する。リポジトリ側から cwd に worktree の絶対パスを
+渡しても、変異は元の作業ツリーに入る（多くは全件が変異なしと同じになって警告が出るか、
+置換の対象が見つからずハーネスのエラーになる）。
+
 手作業の変異テストで実際に起きた失敗を、ここで機械的に防ぐ。
 
 - 次の変異は HARNESS_ERROR にして、コマンドを走らせない
@@ -470,6 +496,9 @@ def cmd_extract_step(workflow: str, step_name: str) -> int:
 
 
 def main(argv: List[str]) -> int:
+    if argv[:1] in (["--help"], ["-h"]):
+        print(__doc__)
+        return EXIT_OK
     if len(argv) >= 2 and argv[0] == "run":
         return cmd_run(argv[1])
     if len(argv) >= 3 and argv[0] == "extract-step":

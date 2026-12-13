@@ -5,8 +5,6 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 # maintain-verification
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`maintain-verification-skill`](https://github.com/cursor/plugins/tree/main/pstack/skills/maintain-verification-skill)
-
 コードが変わった瞬間に、仕様書や検証手順は古くなり始める。このスキルは、**本リポジトリの検証資産と「仕様（正）」を現状のコードと定期的に突き合わせ、ズレを放置しない**ためのメンテナンスループである。
 
 ## 守ること（厳格な編集境界）
@@ -22,7 +20,7 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 - **`docs/reference/` のうち、冒頭の状態が「仕様（正）」のもの（一覧は [ADR-010](../../../docs/adr/010-spec-source-of-truth.md)）**:
   - 調べ方: `grep -l '状態\*\*: 仕様（正）' docs/reference/*.md`
-- **索引と検証ガイド**: `docs/README.md`、`docs/guides/e2e-env.md`、`docs/guides/chrome-visual-check.md` などの検証ガイド
+- **検証ガイド**: `docs/guides/e2e-env.md`、`docs/guides/chrome-visual-check.md` などの検証ガイド
 - **検証スキルとハーネス**:
   - `.agents/skills/run-app-locally/SKILL.md`・`session-cookie.mjs`
   - `scripts/e2e/`（`up.sh` / `smoke.sh` / `down.sh` / `session-cookie.mjs`）
@@ -31,9 +29,10 @@ description: アプリや仕様の変更後に、仕様の正（docs/reference/�
 
 ### フェーズ 1: 索引・リンクの点検
 
-1. `docs/README.md` に列挙された全リンク先が存在するか、逆に `docs/guides/`・`docs/reference/`・`docs/adr/`・`docs/perf/` に索引漏れのファイルが無いかを確認する
-2. `docs/reference/` 各文書の冒頭メタデータ（`状態`、`対応する実装`、`最終確認`）を確認し、「対応する実装」に書かれたファイルパスが実在するか確かめる
-3. `.agents/skills/run-app-locally/SKILL.md` と `session-cookie.mjs` が前提としている認証項目（`src/auth/callbacks/jwtCallback.ts`・`sessionCallback.ts` 等）やコマンド名（`package.json`）が現行と一致するか確認する
+リンク切れ、`docs/` の guides・reference・perf・adr の索引漏れ、「対応する実装」のパスの実在は CI が確かめる（`scripts/check-doc-links.mjs`、`scripts/agent-docs.test.ts`）。残りを見る。
+
+1. `docs/reference/` の各文書の冒頭の「最終確認」が古くないか
+2. `run-app-locally` が前提にしているコマンド名（`package.json`）や認証の手順が現行と一致するか
 
 ### フェーズ 2: ソースとの突き合わせ
 

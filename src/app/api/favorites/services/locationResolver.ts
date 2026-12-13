@@ -69,32 +69,45 @@ async function findOrCreateLocation(
   return location.id;
 }
 
-export async function resolveLocationId(body: FavoriteRequest): Promise<LocationResult> {
+/**
+ * 本文の形の検証だけを行う。DB を読まない。
+ * 件数の上限の判定（422）より先に 400 を返すために、resolveLocationId から切り出してある。
+ */
+export function validateFavoriteRequest(
+  body: FavoriteRequest,
+): NextResponse<{ error: string }> | null {
   const { locationId, portId, coordinates } = body;
 
   if (!locationId && !portId && !coordinates) {
-    return {
-      success: false,
-      response: NextResponse.json(
-        { error: 'locationId, portId, or coordinates is required' },
-        { status: 400 },
-      ),
-    };
+    return NextResponse.json(
+      { error: 'locationId, portId, or coordinates is required' },
+      { status: 400 },
+    );
   }
 
   // 列は @db.Uuid。形式の違う値は DB 側の変換で失敗して 500 になるので先に弾く（#330）
   if (locationId && !isValidUUID(locationId)) {
-    return {
-      success: false,
-      response: NextResponse.json({ error: 'Invalid locationId' }, { status: 400 }),
-    };
+    return NextResponse.json({ error: 'Invalid locationId' }, { status: 400 });
   }
 
   if (portId && !isValidUUID(portId)) {
-    return {
-      success: false,
-      response: NextResponse.json({ error: 'Invalid portId' }, { status: 400 }),
-    };
+    return NextResponse.json({ error: 'Invalid portId' }, { status: 400 });
+  }
+
+  // locationId があれば、ほかの指定は使わない
+  if (!locationId && !portId && coordinates && !CoordinatesSchema.safeParse(coordinates).success) {
+    return NextResponse.json({ error: 'Invalid coordinates' }, { status: 400 });
+  }
+
+  return null;
+}
+
+export async function resolveLocationId(body: FavoriteRequest): Promise<LocationResult> {
+  const { locationId, portId, coordinates } = body;
+
+  const invalid = validateFavoriteRequest(body);
+  if (invalid) {
+    return { success: false, response: invalid };
   }
 
   if (locationId) {

@@ -108,8 +108,17 @@ class ApiClient {
         });
       }
 
+      // await しないと、本文の読み取りと解析の失敗が下の catch を素通りする
+      const body = await response.json().catch((error: unknown) => {
+        // 解析の失敗だけをここで扱う。読み取り中の切断などは下の catch に任せる
+        if (!(error instanceof SyntaxError)) throw error;
+        // 200 でも本文が JSON でなければ上流の異常。自動リトライはしない（#551）
+        const invalid = createApiError(502, 'Invalid JSON response from upstream');
+        record(invalid.type);
+        throw invalid;
+      });
       record();
-      return response.json() as Promise<T>;
+      return body as T;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return retryOrThrow(

@@ -13,7 +13,7 @@ vi.mock('@/lib/logger', () => ({
 vi.mock('@/lib/prisma', () => ({
   default: {
     ports: { findUnique: vi.fn() },
-    user_favorites: { create: vi.fn(), deleteMany: vi.fn() },
+    user_favorites: { count: vi.fn(async () => 0), create: vi.fn(), deleteMany: vi.fn() },
   },
 }));
 

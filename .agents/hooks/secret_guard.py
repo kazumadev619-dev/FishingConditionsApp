@@ -711,6 +711,63 @@ def rule_gh(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
     return None
 
 
+CURL_VALUE_LETTERS = set("bcdDeEFhHmoPQrtTuUwxXyYzCAK")
+CURL_VALUE_LONG = {
+    "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "--form", "--form-string",
+    "--header", "--output", "--write-out", "--request", "--user-agent", "--user", "--referer", "--cookie",
+    "--cookie-jar", "--dump-header", "--trace", "--trace-ascii", "--url", "--max-time", "--connect-timeout",
+    "--retry", "--proxy", "--upload-file", "--config", "--range",
+}
+CURL_TO_STDERR_OR_FILE = {"-v", "--verbose", "-c", "--cookie-jar", "-D", "--dump-header", "--trace", "--trace-ascii"}
+CURL_TO_STDOUT = {"-i", "--include", "-I", "--head"}
+CURL_WRITES_HEADERS = re.compile(r"%header\{|%\{header_json\}")
+
+
+def curl_options(args: List[str]) -> List[Tuple[str, str]]:
+    """(オプション名, 値) の並び。値を取るオプションの値と `--` の後ろは、オプションとして数えない。"""
+    options: List[Tuple[str, str]] = []
+    rest = iter(args)
+    for a in rest:
+        if a == "--":
+            break
+        if a.startswith("--"):
+            name, equals, value = a.partition("=")
+            if not equals and name in CURL_VALUE_LONG:
+                value = next(rest, "")
+            options.append((name, value))
+        elif a.startswith("-"):
+            for i, ch in enumerate(a[1:], start=1):
+                if ch in CURL_VALUE_LETTERS:
+                    options.append((f"-{ch}", a[i + 1 :] or next(rest, "")))
+                    break
+                options.append((f"-{ch}", ""))
+    return options
+
+
+def rule_curl(cmd: SimpleCommand, positions: Set[int]) -> Optional[str]:
+    """Cookie を付けた curl は、応答の Set-Cookie（作り直されたトークン）を出力や jar に残さない。"""
+    args = cmd.args
+    for k in sorted(positions):
+        if program(args[k]) != "curl":
+            continue
+        with_cookie = False
+        exposing: Optional[str] = None
+        for name, value in curl_options(args[k + 1 :]):
+            if name in ("-b", "--cookie") or (name in ("-H", "--header") and value.lower().startswith("cookie:")):
+                with_cookie = True
+            if name in CURL_TO_STDERR_OR_FILE:
+                exposing = name
+            # 標準出力に出るものは、捨てていれば残らない
+            elif not cmd.stdout_discarded:
+                if name in CURL_TO_STDOUT:
+                    exposing = name
+                elif name in ("-w", "--write-out") and CURL_WRITES_HEADERS.search(value):
+                    exposing = f"{name}（応答ヘッダ）"
+        if with_cookie and exposing:
+            return f"Cookie を付けた `curl {exposing}` はセッショントークンを出力や jar に残す"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # 入口
 
@@ -729,7 +786,12 @@ def check_bash(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Opti
         positions, main = command_positions(cmd.args)
         if cmd.stdout_discarded:
             # 出力を捨てていても sops は TTY の問題で止める。入れ子のシェルの中も調べる
-            reason = rule_sops(cmd, positions) or rule_nested_shell(cmd, positions, cwd, _depth)
+            # curl は標準エラーやファイルにも出すので、捨てていても調べる
+            reason = (
+                rule_sops(cmd, positions)
+                or rule_nested_shell(cmd, positions, cwd, _depth)
+                or rule_curl(cmd, positions)
+            )
             if reason:
                 return reason
             continue
@@ -743,6 +805,7 @@ def check_bash(command: str, cwd: Optional[str] = None, _depth: int = 0) -> Opti
             or rule_kubectl(cmd, positions, cwd)
             or rule_docker(cmd, positions)
             or rule_gh(cmd, positions)
+            or rule_curl(cmd, positions)
         )
         if reason:
             return reason

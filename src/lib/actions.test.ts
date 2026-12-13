@@ -355,6 +355,24 @@ describe('signup', () => {
     expect(error.mock.calls[0][0]).not.toHaveProperty('type', 'DB_ERROR');
   });
 
+  // 守る状態: 例外の文言は err キーで渡す。logger がメールアドレスを伏せるのは err・error（#547）
+  it.each([
+    [
+      'Prisma の検証エラー',
+      'Prisma validation error',
+      () => new Prisma.PrismaClientValidationError('invalid', { clientVersion: '7.10.0' }),
+    ],
+    ['想定外のエラー', 'Unexpected error', () => new Error('unexpected')],
+  ])('%sは、message ではなく err キーでログに渡す', async (_case, msg, makeError) => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const failure = makeError();
+    vi.mocked(prisma.users.create).mockRejectedValueOnce(failure);
+
+    await signup(undefined, signupForm());
+
+    expect(error).toHaveBeenCalledWith({ err: failure }, msg);
+  });
+
   // 守る状態: 重複メールは、DB 障害の案内にならない（#161）
   it('登録済みのメールアドレスなら、使用中と案内する', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);

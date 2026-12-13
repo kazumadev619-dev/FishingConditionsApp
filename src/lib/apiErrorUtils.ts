@@ -7,7 +7,7 @@ import { logger } from './logger';
  * Prisma が DB 接続・到達不能・認証・プール枯渇などの障害時に返すエラーコード。
  *
  * `error.meta` の形は `@prisma/adapter-pg` の有無とバージョンで変わる（#161）ため、
- * 原則として `error.code` のみで判定する（#428）。
+ * 原則として `error.code` のみで判定する（#428。例外は下の P2039 と P2028）。
  *
  * - P1000: AuthenticationFailed
  * - P1001: DatabaseNotReachable（127.0.0.1 等単一アドレスの ENOTFOUND / ECONNREFUSED）
@@ -56,7 +56,7 @@ function isTransientSqlState(sqlState: string): boolean {
 
 /**
  * `pg` / `pg-pool` が PrismaClientKnownRequestError に包まれず生の `Error` として投げる
- * 接続タイムアウト・プール枯渇・切断メッセージ（完全一致で判定し、一般的な Error を誤分類しない）。
+ * 接続タイムアウト・クエリタイムアウト・プール枯渇・切断メッセージ（完全一致で判定し、一般的な Error を誤分類しない）。
  */
 const PG_CONNECTION_ERROR_MESSAGES = new Set([
   'Connection terminated unexpectedly',
@@ -64,7 +64,15 @@ const PG_CONNECTION_ERROR_MESSAGES = new Set([
   'Connection terminated due to connection timeout',
   'timeout exceeded when trying to connect',
   'Client has encountered a connection error and is not queryable',
+  'Query read timeout',
 ]);
+
+/**
+ * `P2028`（トランザクションの API エラー）のうち時間切れの文言。コードの誤り
+ * （`Transaction already closed` など）も同じコードで、開始待ちと実行の時間切れをまとめて見分ける meta が無い（#546）。
+ */
+const TRANSACTION_TIMEOUT_MESSAGE =
+  /Transaction API error: (Unable to start a transaction in the given time\.|A (?:batch )?\w+ cannot be executed on an expired transaction\.)/;
 
 /**
  * P2039 は `error.code` だけでは一時的な障害とクエリの誤りを区別できないため、例外として
@@ -156,7 +164,11 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
     return true;
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    return DATABASE_UNAVAILABLE_ERROR_CODES.has(error.code) || isUnavailableP2039(error);
+    return (
+      DATABASE_UNAVAILABLE_ERROR_CODES.has(error.code) ||
+      isUnavailableP2039(error) ||
+      (error.code === 'P2028' && TRANSACTION_TIMEOUT_MESSAGE.test(error.message))
+    );
   }
   return (
     error instanceof Error &&

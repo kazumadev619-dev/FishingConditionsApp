@@ -5,8 +5,6 @@ description: エージェントや人が同じミスを繰り返していると�
 
 # correct
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`correct`](https://github.com/cursor/plugins/tree/main/pstack/skills/correct)
-
 同じクラスのミスを何度も注意する状態を終わらせるためのスキル。**注意書きを `AGENTS.md` に足すのは最後の手段**であり、上位の仕組みで「間違えたくても間違えられない状態」を先に狙う。
 
 ## 対策の優先順位（上から順に検討する）

@@ -63,7 +63,7 @@ Neon は無料枠の compute 時間に上限があり、アイドル時は autos
 - Grafana Cloud の保持期間は 14日。14日を超える傾向は、Neon を直接集計するパネルでしか見られない
 - 無料枠には上限がある（アクティブな系列 1万本など。正確な値は #282 で実測して確かめる）。k8s のメトリクスは絞って取り込み、使用量が 80% を超えたら通知する
 - 監視データは Grafana Labs に送られる。ブラウザからは個人と結びつく情報を送らない
-- Alloy は手動の `helm install` なので、GitHub Actions のデプロイには乗らない。手順は `docs/guides/monitoring.md` に書く
+- Alloy は手動の `helm install` なので、GitHub Actions のデプロイには乗らない。手順を書いた文書はまだ無い
 
 ## 補足: この決定を見直すべきタイミング
 

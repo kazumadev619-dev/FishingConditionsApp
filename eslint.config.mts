@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import eslintPluginNext from '@next/eslint-plugin-next';
 import eslintPluginReactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import vitest from '@vitest/eslint-plugin';
 
 export default [
   // グローバルignore設定
@@ -58,18 +59,6 @@ export default [
     },
   },
 
-  // Project config files (CommonJS)
-  {
-    files: ['commitlint.config.js'],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'commonjs',
-      globals: {
-        module: 'writable',
-        require: 'readonly',
-      },
-    },
-  },
   // Project config files (ESM)
   {
     files: ['postcss.config.js', 'next.config.mjs'],
@@ -89,6 +78,23 @@ export default [
     rules: {
       '@typescript-eslint/no-empty-object-type': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
+    },
+  },
+  // テストファイル: .skip・.only・スナップショットを禁止する
+  {
+    files: ['**/*.test.{ts,tsx}'],
+    name: 'project-test-files',
+    plugins: { vitest },
+    rules: {
+      'vitest/no-disabled-tests': 'error',
+      'vitest/no-focused-tests': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='toMatchSnapshot']",
+          message: 'スナップショットテストは使わない。期待値を明示する（testing-policy）',
+        },
+      ],
     },
   },
 ];

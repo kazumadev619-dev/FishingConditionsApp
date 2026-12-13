@@ -3,8 +3,9 @@
 
     deps.py check-install              入っている版が package-lock.json と一致するか
     deps.py outdated                   npm outdated を、Latest 列の罠を踏まない形で読む
-    deps.py lockdiff <base-ref> [--allow-major NAME ...]
-                                       package-lock.json の差分を検査する
+    deps.py lockdiff [<base-ref>] [--allow-major NAME ...]
+                                       package-lock.json の差分を検査する。base を省くと
+                                       origin/develop との分岐点（merge-base）
 
 終了コード: 0 問題なし / 1 要確認がある / 2 前提が満たされていない
 （outdated は調べるためのコマンドなので、前提が満たされていれば常に 0）
@@ -388,6 +389,15 @@ def cmd_lockdiff(root: Path, base_ref: str, allow_major: List[str]) -> int:
 
 # ---------------------------------------------------------------- main
 
+def default_base(root: Path) -> str:
+    # origin/develop そのものと比べると、先に進んだ develop の変更を逆向きにこの PR のものとして出す
+    result = subprocess.run(["git", "merge-base", "origin/develop", "HEAD"],
+                            cwd=root, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise PreconditionError("origin/develop との分岐点が分からない。base の ref を指定する")
+    return result.stdout.strip()
+
+
 def main(argv: List[str]) -> int:
     try:
         return dispatch(argv)
@@ -402,9 +412,12 @@ def dispatch(argv: List[str]) -> int:
         return cmd_check_install(root)
     if argv[:1] == ["outdated"]:
         return cmd_outdated(root)
-    if argv[:1] == ["lockdiff"] and len(argv) >= 2:
+    if argv[:1] == ["lockdiff"]:
         allow = []
-        rest = argv[2:]
+        rest = argv[1:]
+        base_ref = None
+        if rest and not rest[0].startswith("--"):
+            base_ref, rest = rest[0], rest[1:]
         while rest:
             if rest[0] == "--allow-major" and len(rest) >= 2:
                 allow.append(rest[1])
@@ -412,7 +425,7 @@ def dispatch(argv: List[str]) -> int:
             else:
                 print(f"知らない引数: {rest[0]}", file=sys.stderr)
                 return EXIT_PRECONDITION
-        return cmd_lockdiff(root, argv[1], allow)
+        return cmd_lockdiff(root, base_ref or default_base(root), allow)
     print(__doc__, file=sys.stderr)
     return EXIT_PRECONDITION
 

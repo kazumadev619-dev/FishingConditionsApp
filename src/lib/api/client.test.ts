@@ -118,27 +118,6 @@ describe('ApiClient のリトライ', () => {
     await promise;
   });
 
-  // develop の実装と同じ挙動を保つ（#379）。リトライ先の応答が不正な JSON なら、
-  // ApiError に包まず SyntaxError がそのまま届く。/api/weather では 500 になる。
-  it('503 のあとの応答が不正な JSON なら、SyntaxError がそのまま届く', async () => {
-    fetchMock
-      .mockResolvedValueOnce(httpError(503))
-      .mockResolvedValueOnce(
-        new Response('not json', { status: 200, headers: { 'content-type': 'text/html' } }),
-      );
-
-    const settled = newClient()
-      .get('/x')
-      .then(
-        () => 'resolved',
-        (e: unknown) => e,
-      );
-    await vi.runAllTimersAsync();
-
-    expect(await settled).toBeInstanceOf(SyntaxError);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
   it('fetch が失敗しても、中断用のタイマーは残さない', async () => {
     fetchMock.mockRejectedValue(new TypeError('Invalid URL'));
 
@@ -205,6 +184,68 @@ describe('ApiClient のリトライ', () => {
     expect(error.type).toBe(ApiErrorType.NETWORK_ERROR);
     expect(error.message).toBe('Unexpected error: boom');
     expect(error.retryable).toBe(false);
+  });
+});
+
+// 根拠: issue #551 の案A、docs/reference/api-error-handling.md「上流の応答が不正なとき」。
+// 200 で本文の JSON が壊れていたら 502 の ApiError（SERVER_ERROR・retryable: true）にし、自動リトライはしない。
+describe('ApiClient の 200 で壊れた JSON（#551）', () => {
+  const brokenJson = () =>
+    new Response('<!DOCTYPE html><p>maintenance</p>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+  const read = () => readMetric('fishing.upstream.request.duration');
+  const serverError = {
+    attributes: { 'server.address': 'example.test', 'error.type': ApiErrorType.SERVER_ERROR },
+    value: 1,
+  };
+
+  // 呼び出し回数は上流のクォータの仕様
+  it('502 の ApiError を投げ、自動リトライせず、エラー種別つきで 1 回だけ数える', async () => {
+    fetchMock.mockImplementation(async () => brokenJson());
+
+    const error = await failure(newClient().get('/x'));
+
+    expect(error.statusCode).toBe(502);
+    expect(error.type).toBe(ApiErrorType.SERVER_ERROR);
+    expect(error.retryable).toBe(true);
+    // 上流の本文はメッセージに入れない
+    expect(error.message).toBe('Invalid JSON response from upstream');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read()).toEqual([serverError]);
+  });
+
+  it('リトライ先の応答が壊れた JSON でも同じで、そこでリトライを止める', async () => {
+    fetchMock.mockResolvedValueOnce(httpError(503)).mockImplementation(async () => brokenJson());
+
+    const error = await failure(newClient().get('/x'));
+
+    expect(error.statusCode).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await read()).toEqual([{ ...serverError, value: 2 }]);
+  });
+
+  // 本文の読み取り中の切断は JSON の誤りではなく、ネットワークの失敗として扱う
+  it('本文の読み取りが途中で切れたら、NETWORK_ERROR として 1 回だけ数える', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('terminated'));
+      },
+    });
+    fetchMock.mockResolvedValue(new Response(body, { status: 200 }));
+
+    const error = await failure(newClient().get('/x'));
+
+    expect(error.type).toBe(ApiErrorType.NETWORK_ERROR);
+    expect(error.statusCode).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read()).toEqual([
+      {
+        attributes: { 'server.address': 'example.test', 'error.type': ApiErrorType.NETWORK_ERROR },
+        value: 1,
+      },
+    ]);
   });
 });
 

@@ -5,8 +5,6 @@ description: コード変更が直接の diff の外で何を壊しうるかを�
 
 # blast-radius
 
-> **参考元:** pstack（MIT License, Copyright (c) 2026 Lauren Tan）[`blast-radius`](https://github.com/cursor/plugins/tree/main/pstack/skills/blast-radius)
-
 変更の安全性を「grep で呼び出し元を一覧にした」だけで済ませず、**diff の外で壊れうる急所を特定し、実際に動かして証明する**スキル。
 
 ## このリポジトリで必ず確認すべき波及境界

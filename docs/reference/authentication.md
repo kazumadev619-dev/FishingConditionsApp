@@ -1,8 +1,8 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
-> - **最終確認**: 2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/app/api/auth/[...nextauth]/route.ts`、`src/lib/actions.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
+> - **最終確認**: 2026-12-06（#553 で、ログアウトの節を直し、セッションの期限を「ログインから7日、延びない」に変えた）。2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。
 
@@ -145,10 +145,22 @@
 
 制約:
 
-- ログアウトは、そのブラウザのセッション Cookie（`authjs.session-token`。HTTPS では `__Secure-` 付き）を消すだけで、サーバー側の失効はしません。セッションは JWT で、サーバーに発行済みトークンの記録がないためです（`src/auth/config.ts`）。控えられたトークンは、ログアウトのあとも期限（7日。使うたびに延びる）まで使えます。
+- ログアウトは、そのブラウザのセッション Cookie（`authjs.session-token`。HTTPS では `__Secure-` 付き）を消すだけで、サーバー側の失効はしません。セッションは JWT で、サーバーに発行済みトークンの記録がないためです（`src/auth/config.ts`）。ログアウトの前に写し取られたトークン（盗まれた場合を含む）は、ログアウトのあとも期限（ログインから7日）まで使えます。
 - Google からはログアウトしません。消えるのはこのアプリのセッションだけです。Google にログインしたままのブラウザでは、「Googleでログイン」を押すと、パスワードを入力せずに同じアカウントへ戻れる可能性があります（Google 側の画面は未確認）。
 
-今の実装は、「そのブラウザは未ログインになる」を満たさない場合があります。ログアウトの時点で処理中だった要求の応答があとから届くと、その応答のセッション更新の Cookie（`src/proxy.ts` が引き継ぐものなど）で、ログインした状態に戻ります。
+セッションの期限は、ログインから7日です。使っても延びないので、7日ごとに再ログインします。Auth.js は JWT でも、セッションを読むたびに期限を延ばしたセッション Cookie を再発行します。ログアウトのあとにその応答が届くと、ログインした状態に戻る（[#553](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/553)）ため、次の応答では再発行を返しません（値のあるセッション Cookie の `Set-Cookie` を除きます）。
+
+- `src/proxy.ts` が通すページと API の応答、ログイン済みの `/login` などへの `/dashboard` のリダイレクト応答
+- `GET`・`POST /api/auth/session` の応答（`src/app/api/auth/[...nextauth]/route.ts`。`proxy.ts` を通らない）
+
+読めないトークンを消す `Set-Cookie`（削除）は、これまでどおり返します。ログイン・ログアウト・Google のコールバックは、セッション Cookie を発行・削除するので、変えません。`/api/auth/session` の本文の `expires` は「今から7日」と出ますが、Cookie は延びないので、実際の期限ではありません。
+
+ログアウトの時点で処理中だった要求の応答があとから届いても、そのブラウザは未ログインのままです。
+
+- 制約: ログアウトと並行して処理中だった**ログインの要求**（パスワード、Google）は、新しいセッションを発行するので、ログアウトのあとに届くと、ログインした状態になります。再発行ではなく、利用者が送ったログインの結果なので、この変更では防ぎません。
+- 制約: セッションの更新（`useSession().update()`、`POST /api/auth/session` の `data`）の結果は、Cookie に保存されません。いまのコードは使っていません。使い始めるときは、この方式を見直します。
+- 制約: セッション Cookie が分割されるほど大きいトークンで、分割の数が変わる応答（約 3.9KB の境目をまたぐとき）は、古い分割の削除だけが返り、新しい値は返りません。その要求でログアウトした状態になります（安全な側に倒れます）。いまの小さいトークンでは起きません。
+- 制約: セッション Cookie の中の `id` が空・UUID でない古いトークンは、引き直した `id` が Cookie に保存されません。そのため期限まで、要求のたびに DB で引き直します（`jwtCallback`。[#375](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/375)、[#482](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/482)）。
 
 実装では、`AppSidebar.tsx` が `next-auth/react` の `signOut({ callbackUrl: '/login' })` を呼びます。ただし `redirect` コールバック（`src/auth/config.ts`）が行き先を `/dashboard` に置き換えるため、`/login` へは、未ログインで `/dashboard` を開いたときのアクセス制御で移ります。
 

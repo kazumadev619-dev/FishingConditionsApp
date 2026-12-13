@@ -1,7 +1,8 @@
 # Kubernetes マニフェスト
 
-> **#555 以降、`deploy.yml` は k3s に適用しない**（ビルドと署名だけ）。本番への反映は fishing-infra の Flux（設計は fishing-infra#12）。
-> この `k8s/` は戻すときのために残してあり、以下の「`deploy.yml` が行う」という記述は移行の前の動きを指す。
+> **#555 以降、`deploy.yml` は k3s に適用しない**（ビルドと署名だけ）。本番への反映は fishing-infra の Flux へ移行中（設計は fishing-infra#12）。
+> この `k8s/` は戻すときのために残してあり、以下の「`deploy.yml` が行う」「deploy のスモーク」「CI 駆動のデプロイ」という記述は、**移行の前の動き**を指す（いまの `deploy.yml` は kubectl・sops・スモークを持たない）。
+> 移行後の Secret のキーは fishing-infra の `apps/fishing-app/` が持つ。`INTERNAL_TOKEN_SECRET`（#563）は、この `k8s/secret.enc.yaml` には無い。
 
 `FishingConditionsApp`（Next.js）を Raspberry Pi 5 上の k3s にデプロイするための
 マニフェスト。本番一系統のみで、環境ごとの overlay は持たない。
@@ -87,13 +88,13 @@ DB に繋がらないと Ready にならず、`rollout status` が落ちて止�
 ロールアウトは完了する。migrate は `DATABASE_URL_DIRECT` しか読まないので、pooled 側
 だけ壊れた場合は migrate も通る。
 
-そこで `deploy.yml` は **Apply manifests の前に** `db-check` Job（アプリと同じイメージ・
+そこで（移行前の）`deploy.yml` は **Apply manifests の前に** `db-check` Job（アプリと同じイメージ・
 同じ `pg` ドライバで `DATABASE_URL` に `SELECT 1`）を流し、繋がらなければロールアウト
 せずに止める（#191）。旧 Pod はそのまま動き続ける。`rollout undo` では Secret 起因の
 障害は直らない（作り直された Pod も壊れた Secret を読む）ので、旧 Pod を消す前に
 止めるしかない。ログにはエラーコードだけを出し、接続文字列は出さない。
 
-加えてブロッキングスモークで `/readyz` を**デプロイごとに1回だけ**叩く（直前の migrate で
+加えて（移行前は）ブロッキングスモークで `/readyz` を**デプロイごとに1回だけ**叩いていた（直前の migrate で
 compute は起きており、1回きりなので autosuspend も妨げない）。
 
 **Secret はロールアウトより前に適用済み**なので、db-check で止まっても壊れた Secret は
@@ -112,7 +113,9 @@ kustomize build k8s/ | kubeconform -strict -summary
 
 これは PR ごとに CI（`.github/workflows/ci.yml` の `manifests` ジョブ）でも実行される。
 
-## デプロイ
+## デプロイ（移行前の手順。戻すときの参照）
+
+#555 以降、`deploy.yml` は k3s に適用しない。本番への反映は fishing-infra の Flux へ**移行中**で、切り替えが済むまでの本番は、切り替え前の版のまま動いている。この節は、`k8s/` から手で戻すときのために残している。
 
 **順序が重要。** この順でないと初回・2 回目のどちらかが必ず失敗する。
 
@@ -142,7 +145,7 @@ Secret を扱えず、暗号文のまま Secret を上書きして全 Pod を起
 常に `kustomize build k8s/ | kubectl apply -f -` を使う。
 
 > `ttlSecondsAfterFinished: 3600` があるため、前回から 1 時間以上空けば
-> delete 無しでも偶然通る。だが CI 駆動のデプロイでは常に手順 2 が要る。
+> delete 無しでも偶然通る。だが（移行前の）CI 駆動のデプロイでは常に手順 2 が要った。
 
 ### ConfigMap は名前にハッシュが付く
 
