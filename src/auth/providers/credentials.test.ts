@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cache } from '@/lib/cache/client';
 import { issueVerificationEmail } from '@/lib/email';
+import { logger } from '@/lib/logger';
 import { hasActiveVerificationToken } from '@/lib/token';
 import { getUser } from '../utils/userRepository';
 import { credentialsProvider, EmailNotVerifiedError, RateLimitedError } from './credentials';
@@ -194,6 +195,34 @@ describe('credentials の回数制限', () => {
 
     await expect(authorize(wrong(credentials.email))).rejects.toBeInstanceOf(RateLimitedError);
     expect(slotsInUse()).toBe(before);
+  });
+
+  it('上限で拒んだときは、warn を残す', async () => {
+    givenUser(new Date(), false);
+    for (let i = 0; i < 5; i++) {
+      await authorize(wrong(credentials.email));
+    }
+    vi.mocked(logger.warn).mockClear();
+
+    await expect(authorize(wrong(credentials.email))).rejects.toBeInstanceOf(RateLimitedError);
+    expect(logger.warn).toHaveBeenCalledWith(
+      { email: credentials.email },
+      'Login rate limit exceeded',
+    );
+  });
+
+  it('確認メールの再送が上限に達したときは、送らずに warn を残す', async () => {
+    givenUser(null, true);
+    vi.mocked(hasActiveVerificationToken).mockResolvedValue(false);
+    await expect(authorize(credentials)).rejects.toBeInstanceOf(EmailNotVerifiedError);
+    vi.mocked(logger.warn).mockClear();
+
+    await expect(authorize(credentials)).rejects.toBeInstanceOf(EmailNotVerifiedError);
+    expect(issueVerificationEmail).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      { email: credentials.email },
+      'Verification email resend limit exceeded',
+    );
   });
 
   it('接続元の上限で拒んだ要求は、そのアドレスの枠を使わない', async () => {

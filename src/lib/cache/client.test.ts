@@ -183,6 +183,8 @@ describe('CacheClient.decrement', () => {
     // 期限が切れたキーを DECR すると TTL の無い負の値が残るので、読んでから減らす
     expect(script).toMatch(/get/i);
     expect(script).toMatch(/decr/i);
+    // 0 になったキーは消す（TTL の付いた 0 が残ると、次の失敗が短い窓で数えられる）
+    expect(script).toMatch(/del/i);
   });
 
   // 「キーが無い・0 のとき減らさない」は Lua の中の判定で、ここでは eval をモックしている。実 Redis で確かめた（無いキーは作らず、0 は負にせず、TTL は保つ）
@@ -343,10 +345,17 @@ describe('Redis が応答しないときのコマンド失敗のログ', () => {
       { key: 'k', err: timeout },
       'Failed to increment counter',
     ],
+    [
+      'decrement',
+      () => cache.decrement('k'),
+      { key: 'k', err: timeout },
+      'Failed to decrement counter',
+    ],
   ])('%s の失敗も間引く（最初の1回だけ error）', async (_name, run, fields, message) => {
     redisMock.multi.mockReturnValue({
       set: () => ({ incr: () => ({ exec: () => Promise.reject(timeout) }) }),
     });
+    redisMock.eval.mockRejectedValue(timeout);
 
     await run();
     await run();

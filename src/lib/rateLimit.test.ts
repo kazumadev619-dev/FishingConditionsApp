@@ -432,12 +432,27 @@ describe('認証の入口の回数制限', () => {
       await expect(attempt.release()).resolves.toBeUndefined();
     });
 
-    it('release の失敗はエラーにしない', async () => {
+    it('release の失敗はエラーにせず、warn を残す', async () => {
       fromIp('203.0.113.1');
       vi.mocked(cache.decrement).mockRejectedValue(new Error('redis down'));
       const attempt = await reserveLoginAttempt('owner@example.test');
 
       await expect(attempt.release()).resolves.toBeUndefined();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ error: expect.any(Error) }),
+        'Failed to release a rate limit slot',
+      );
+    });
+
+    it('release を2回呼んでも、枠は1回分しか返さない', async () => {
+      fromIp('203.0.113.1');
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      await attempt.release();
+      await attempt.release();
+
+      expect(cache.decrement).toHaveBeenCalledTimes(2);
+      expect(counts.get(ipKey('203.0.113.1'))).toBe(0);
     });
   });
 
@@ -474,6 +489,16 @@ describe('認証の入口の回数制限', () => {
       expect(results.filter((limited) => !limited)).toHaveLength(1);
       const hash = createHash('sha256').update('owner@example.test').digest('hex');
       expect(cache.increment).toHaveBeenCalledWith(`ratelimit:resend:hour:${hash}`, 3600);
+    });
+
+    it('1時間の枠で止めた要求は、1日の枠を減らさない', async () => {
+      const hash = createHash('sha256').update('owner@example.test').digest('hex');
+      await isResendRateLimited('owner@example.test');
+      for (let i = 0; i < 4; i++) {
+        await expect(isResendRateLimited('owner@example.test')).resolves.toBe(true);
+      }
+
+      expect(counts.get(`ratelimit:resend:day:${hash}`)).toBe(1);
     });
 
     it('1時間たつごとに送れても、1日3通まで', async () => {
