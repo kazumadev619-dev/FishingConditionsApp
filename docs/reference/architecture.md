@@ -61,7 +61,7 @@ graph TB
 | キャッシュ     | Redis (k3s Pod)              | 7.x                       | 外部API結果のキャッシュ、レート制限      |
 | デプロイ       | Raspberry Pi 5 + k3s         | -                         | Cloudflare Tunnel + Traefik、arm64本番   |
 | CI             | GitHub Actions               | -                         | PR で型・Lint・ビルド・k8s マニフェストを検証 |
-| CD             | GitHub Actions → GHCR        | -                         | `main` への push で `deploy.yml` が動く。linux/arm64 のイメージを作って GHCR へ push し、k3s に適用する |
+| CD             | GitHub Actions → GHCR        | -                         | `main` への push で `deploy.yml` が動く。linux/arm64 のイメージを作って GHCR へ push し、cosign で署名する。k3s への適用は fishing-infra の Flux が行う |
 
 > バージョンは `package-lock.json` の解決済みの版（2026-11-20）。`package.json` の範囲は `^` で、更新で動く。
 

@@ -54,9 +54,10 @@ Google Maps API は、主に住所から座標への変換（ジオコーディ�
 `deploy.yml` の `build-args` でイメージに焼き込まれる。Secret を替えただけでは本番は変わらない。
 
 1. GitHub の Settings → Secrets and variables → Actions で Secret を更新する
-2. `gh workflow run deploy.yml --ref main` で Deploy を流し直す（新しいコミットは要らない）
-3. ログの `Apply manifests` に `deployment.apps/fishing-app configured` が出ていること。
-   `unchanged` なら Pod は入れ替わっていない
+2. `gh workflow run deploy.yml --ref main` でビルドと署名を流し直す（新しいコミットは要らない）。
+   実行ごとにタグが変わる（`run_attempt` を含む）
+3. 本番に反映するには、新しい署名付きのタグが fishing-infra に取り込まれ、Flux が適用する必要がある
+   （fishing-infra の `Update images` が出す PR をオーナーがマージする）。この workflow は本番を変えない
 
 イメージのタグは `sha-<短縮SHA>-<run_number>-<run_attempt>` で実行ごとに変わるので、
 同じコミットでも Pod が入れ替わる（#275）。
