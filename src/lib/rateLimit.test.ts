@@ -10,13 +10,14 @@ import {
   isRateLimited,
   isResendRateLimited,
   isSignupRateLimited,
-  isVerifyEmailRateLimited,
   isUserRateLimited,
+  isVerifyEmailRateLimited,
+  recordLoginFailure,
   withUserRateLimit,
 } from './rateLimit';
 
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn(), get: vi.fn() } }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: vi.fn() } }));
 vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
@@ -179,8 +180,10 @@ describe('isSignupRateLimited', () => {
   };
   const distinctAddress = (i: number) => `user${i}@example.test`;
 
+  let counts: Map<string, number>;
+
   beforeEach(() => {
-    const counts = new Map<string, number>();
+    counts = new Map<string, number>();
     vi.mocked(cache.increment).mockImplementation(async (key) => {
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
@@ -314,8 +317,10 @@ describe('認証の入口の回数制限', () => {
   const fromIp = (ip: string) =>
     vi.mocked(headers).mockResolvedValue(new Headers({ 'cf-connecting-ip': ip }) as never);
 
+  let counts: Map<string, number>;
+
   beforeEach(() => {
-    const counts = new Map<string, number>();
+    counts = new Map<string, number>();
     vi.mocked(cache.increment).mockImplementation(async (key) => {
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
@@ -332,34 +337,45 @@ describe('認証の入口の回数制限', () => {
     return passed;
   };
 
-  describe('isLoginRateLimited', () => {
-    it('接続元ごとに15分10回まで', async () => {
+  describe('ログインの失敗の回数制限', () => {
+    beforeEach(() => {
+      vi.mocked(cache.get).mockImplementation(async (key) => {
+        const count = counts.get(key);
+        return count === undefined ? { hit: false } : { hit: true, value: count as never };
+      });
+    });
+
+    it('判定は読むだけで、数を増やさない', async () => {
       fromIp('203.0.113.1');
 
-      await expect(passes(12, (i) => isLoginRateLimited(`user${i}@example.test`))).resolves.toBe(
-        10,
-      );
+      for (let i = 0; i < 20; i++) {
+        await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
+      }
+      expect(cache.increment).not.toHaveBeenCalled();
+    });
+
+    it('接続元ごとに15分10回失敗すると止まる', async () => {
+      fromIp('203.0.113.1');
+
+      await passes(9, (i) => recordLoginFailure(`user${i}@example.test`).then(() => false));
+      await expect(isLoginRateLimited('other@example.test')).resolves.toBe(false);
+      await recordLoginFailure('user9@example.test');
+
+      await expect(isLoginRateLimited('other@example.test')).resolves.toBe(true);
       expect(cache.increment).toHaveBeenCalledWith('ratelimit:login:ip:203.0.113.1', 900);
     });
 
-    it('同じアドレスは接続元が変わっても15分5回まで', async () => {
-      await expect(
-        passes(7, (i) => {
-          fromIp(`203.0.113.${i + 1}`);
-          return isLoginRateLimited('Owner+1@example.test');
-        }),
-      ).resolves.toBe(5);
+    it('同じアドレスは接続元が変わっても15分5回失敗すると止まる', async () => {
+      for (let i = 0; i < 5; i++) {
+        fromIp(`203.0.113.${i + 1}`);
+        await expect(isLoginRateLimited('Owner+1@example.test')).resolves.toBe(false);
+        await recordLoginFailure('Owner+1@example.test');
+      }
+      fromIp('198.51.100.9');
+
+      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(true);
       const hash = createHash('sha256').update('owner@example.test').digest('hex');
       expect(cache.increment).toHaveBeenCalledWith(`ratelimit:login:address:${hash}`, 900);
-    });
-
-    it('接続元の上限を超えた要求はアドレスの枠を減らさない', async () => {
-      fromIp('203.0.113.1');
-      await passes(10, (i) => isLoginRateLimited(`user${i}@example.test`));
-      await isLoginRateLimited('owner@example.test');
-      fromIp('203.0.113.2');
-
-      await expect(passes(5, () => isLoginRateLimited('owner@example.test'))).resolves.toBe(5);
     });
 
     it('登録の枠とは別に数える', async () => {
@@ -372,7 +388,9 @@ describe('認証の入口の回数制限', () => {
     it('Redis が使えないときは制限しない', async () => {
       fromIp('203.0.113.1');
       vi.mocked(cache.increment).mockResolvedValue(null);
+      vi.mocked(cache.get).mockResolvedValue({ hit: false });
 
+      await recordLoginFailure('owner@example.test');
       await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
     });
   });

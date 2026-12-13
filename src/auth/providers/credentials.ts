@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
-import { isLoginRateLimited, isResendRateLimited } from '@/lib/rateLimit';
+import { isLoginRateLimited, isResendRateLimited, recordLoginFailure } from '@/lib/rateLimit';
 import { hasActiveVerificationToken } from '@/lib/token';
 import { getUser } from '../utils/userRepository';
 
@@ -60,6 +60,7 @@ export const credentialsProvider = Credentials({
 
     if (!user || !user.password_hash) {
       await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      await recordLoginFailure(email);
       logger.warn(
         { email: maskEmail(email) },
         'User authentication failed: user not found or password hash missing',
@@ -77,6 +78,7 @@ export const credentialsProvider = Credentials({
       return user;
     }
 
+    await recordLoginFailure(email);
     logger.warn({ email: maskEmail(email) }, 'User authentication failed: invalid credentials');
     return null;
   },

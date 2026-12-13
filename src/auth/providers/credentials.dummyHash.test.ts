@@ -9,7 +9,12 @@ vi.mock('bcrypt', async (importOriginal) => {
   return { default: { ...real, compare: vi.fn(real.compare) } };
 });
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn().mockResolvedValue(1) } }));
+vi.mock('@/lib/cache/client', () => ({
+  cache: {
+    increment: vi.fn().mockResolvedValue(1),
+    get: vi.fn().mockResolvedValue({ hit: false }),
+  },
+}));
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ 'cf-connecting-ip': '203.0.113.1' })),
 }));
