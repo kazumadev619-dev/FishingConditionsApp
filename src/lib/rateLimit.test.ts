@@ -6,18 +6,17 @@ import { auth } from '@/auth';
 import { cache } from '@/lib/cache/client';
 import { logger } from '@/lib/logger';
 import {
-  isLoginRateLimited,
   isRateLimited,
   isResendRateLimited,
   isSignupRateLimited,
   isUserRateLimited,
   isVerifyEmailRateLimited,
-  recordLoginFailure,
+  reserveLoginAttempt,
   withUserRateLimit,
 } from './rateLimit';
 
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn(), get: vi.fn() } }));
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn(), decrement: vi.fn() } }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: vi.fn() } }));
 vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
@@ -337,61 +336,108 @@ describe('認証の入口の回数制限', () => {
     return passed;
   };
 
-  describe('ログインの失敗の回数制限', () => {
+  describe('reserveLoginAttempt', () => {
+    const ipKey = (ip: string) => `ratelimit:login:ip:${ip}`;
+    const addressKeyOf = (email: string) =>
+      `ratelimit:login:address:${createHash('sha256').update(email).digest('hex')}`;
+
     beforeEach(() => {
-      vi.mocked(cache.get).mockImplementation(async (key) => {
-        const count = counts.get(key);
-        return count === undefined ? { hit: false } : { hit: true, value: count as never };
+      vi.mocked(cache.decrement).mockImplementation(async (key) => {
+        const count = counts.get(key) ?? 0;
+        if (count <= 0) return null;
+        counts.set(key, count - 1);
+        return count - 1;
       });
     });
 
-    it('判定は読むだけで、数を増やさない', async () => {
+    it('接続元ごとに15分10回まで枠を取れる', async () => {
       fromIp('203.0.113.1');
 
-      for (let i = 0; i < 20; i++) {
-        await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
-      }
-      expect(cache.increment).not.toHaveBeenCalled();
+      await expect(
+        passes(12, async (i) => (await reserveLoginAttempt(`user${i}@example.test`)).limited),
+      ).resolves.toBe(10);
+      expect(cache.increment).toHaveBeenCalledWith(ipKey('203.0.113.1'), 900);
     });
 
-    it('接続元ごとに15分10回失敗すると止まる', async () => {
+    it('同じアドレスは接続元が変わっても15分5回まで枠を取れる', async () => {
+      await expect(
+        passes(7, async (i) => {
+          fromIp(`203.0.113.${i + 1}`);
+          return (await reserveLoginAttempt('Owner+1@example.test')).limited;
+        }),
+      ).resolves.toBe(5);
+      expect(cache.increment).toHaveBeenCalledWith(addressKeyOf('owner@example.test'), 900);
+    });
+
+    it('同時に50件取ろうとしても、取れるのは上限の5件まで', async () => {
       fromIp('203.0.113.1');
 
-      await passes(9, (i) => recordLoginFailure(`user${i}@example.test`).then(() => false));
-      await expect(isLoginRateLimited('other@example.test')).resolves.toBe(false);
-      await recordLoginFailure('user9@example.test');
+      const attempts = await Promise.all(
+        Array.from({ length: 50 }, () => reserveLoginAttempt('owner@example.test')),
+      );
 
-      await expect(isLoginRateLimited('other@example.test')).resolves.toBe(true);
-      expect(cache.increment).toHaveBeenCalledWith('ratelimit:login:ip:203.0.113.1', 900);
+      expect(attempts.filter((a) => !a.limited)).toHaveLength(5);
     });
 
-    it('同じアドレスは接続元が変わっても15分5回失敗すると止まる', async () => {
+    it('接続元の上限で拒んだ要求は、接続元の枠もアドレスの枠も減らさない', async () => {
+      fromIp('203.0.113.1');
+      await passes(10, async (i) => (await reserveLoginAttempt(`user${i}@example.test`)).limited);
+
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      expect(attempt.limited).toBe(true);
+      expect(counts.get(ipKey('203.0.113.1'))).toBe(10);
+      expect(counts.get(addressKeyOf('owner@example.test'))).toBeUndefined();
+    });
+
+    it('アドレスの上限で拒んだ要求は、取った接続元の枠を返す', async () => {
       for (let i = 0; i < 5; i++) {
         fromIp(`203.0.113.${i + 1}`);
-        await expect(isLoginRateLimited('Owner+1@example.test')).resolves.toBe(false);
-        await recordLoginFailure('Owner+1@example.test');
+        await reserveLoginAttempt('owner@example.test');
       }
       fromIp('198.51.100.9');
 
-      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(true);
-      const hash = createHash('sha256').update('owner@example.test').digest('hex');
-      expect(cache.increment).toHaveBeenCalledWith(`ratelimit:login:address:${hash}`, 900);
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      expect(attempt.limited).toBe(true);
+      expect(counts.get(ipKey('198.51.100.9'))).toBe(0);
+      expect(counts.get(addressKeyOf('owner@example.test'))).toBe(5);
+    });
+
+    it('release で両方の枠を返す', async () => {
+      fromIp('203.0.113.1');
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      await attempt.release();
+
+      expect(counts.get(ipKey('203.0.113.1'))).toBe(0);
+      expect(counts.get(addressKeyOf('owner@example.test'))).toBe(0);
     });
 
     it('登録の枠とは別に数える', async () => {
       fromIp('203.0.113.1');
       await passes(3, () => isSignupRateLimited('owner@example.test'));
 
-      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
+      await expect((await reserveLoginAttempt('owner@example.test')).limited).toBe(false);
     });
 
-    it('Redis が使えないときは制限しない', async () => {
+    it('Redis が使えないときは制限せず、release もエラーにしない', async () => {
       fromIp('203.0.113.1');
       vi.mocked(cache.increment).mockResolvedValue(null);
-      vi.mocked(cache.get).mockResolvedValue({ hit: false });
+      vi.mocked(cache.decrement).mockResolvedValue(null);
 
-      await recordLoginFailure('owner@example.test');
-      await expect(isLoginRateLimited('owner@example.test')).resolves.toBe(false);
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      expect(attempt.limited).toBe(false);
+      await expect(attempt.release()).resolves.toBeUndefined();
+    });
+
+    it('release の失敗はエラーにしない', async () => {
+      fromIp('203.0.113.1');
+      vi.mocked(cache.decrement).mockRejectedValue(new Error('redis down'));
+      const attempt = await reserveLoginAttempt('owner@example.test');
+
+      await expect(attempt.release()).resolves.toBeUndefined();
     });
   });
 

@@ -174,6 +174,28 @@ class CacheClient {
       return null;
     }
   }
+
+  /**
+   * カウンタを1減らして、減らした後の値を返す。キーが無い・0 のとき、使えないときは null。
+   * 期限が切れたキーを DECR すると TTL の無い負の値が残るので、読んでから減らす
+   * （1回の Lua なので間に割り込まれない）。TTL は DECR が保つ。
+   */
+  public async decrement(key: string): Promise<number | null> {
+    if (!this.isAvailable() || !this.client) {
+      return null;
+    }
+    try {
+      const count = await this.client.eval(
+        "local v = tonumber(redis.call('get', KEYS[1])); if v and v > 0 then return redis.call('decr', KEYS[1]) end",
+        1,
+        key,
+      );
+      return typeof count === 'number' ? count : null;
+    } catch (err) {
+      this.logCommandError({ key, err }, 'Failed to decrement counter');
+      return null;
+    }
+  }
 }
 
 // next dev はこのモジュールを評価し直すので、使い回さないと接続が増え続ける。

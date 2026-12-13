@@ -12,7 +12,7 @@ vi.mock('@/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/cache/client', () => ({
   cache: {
     increment: vi.fn().mockResolvedValue(1),
-    get: vi.fn().mockResolvedValue({ hit: false }),
+    decrement: vi.fn().mockResolvedValue(null),
   },
 }));
 vi.mock('next/headers', () => ({

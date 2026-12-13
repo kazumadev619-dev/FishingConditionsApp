@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
 import { logger, maskEmail } from '@/lib/logger';
-import { isLoginRateLimited, isResendRateLimited, recordLoginFailure } from '@/lib/rateLimit';
+import { isResendRateLimited, reserveLoginAttempt } from '@/lib/rateLimit';
 import { hasActiveVerificationToken } from '@/lib/token';
 import { getUser } from '../utils/userRepository';
 
@@ -51,35 +51,44 @@ export const credentialsProvider = Credentials({
 
     const { email, password } = parsedCredentials.data;
 
-    if (await isLoginRateLimited(email)) {
+    const attempt = await reserveLoginAttempt(email);
+    if (attempt.limited) {
       logger.warn({ email: maskEmail(email) }, 'Login rate limit exceeded');
       throw new RateLimitedError();
     }
 
-    const user = await getUser(email);
+    // 取った枠は、パスワードが違った失敗のときだけ返さない（成功・未確認・障害では返す）
+    let failed = false;
+    try {
+      const user = await getUser(email);
 
-    if (!user || !user.password_hash) {
-      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
-      await recordLoginFailure(email);
-      logger.warn(
-        { email: maskEmail(email) },
-        'User authentication failed: user not found or password hash missing',
-      );
-      return null;
-    }
-
-    const passwordsMatch = await bcrypt.compare(password, user.password_hash);
-
-    if (passwordsMatch) {
-      if (!user.email_verified_at) {
-        await resendVerificationEmail(user.email);
-        throw new EmailNotVerifiedError();
+      if (!user || !user.password_hash) {
+        await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+        failed = true;
+        logger.warn(
+          { email: maskEmail(email) },
+          'User authentication failed: user not found or password hash missing',
+        );
+        return null;
       }
-      return user;
-    }
 
-    await recordLoginFailure(email);
-    logger.warn({ email: maskEmail(email) }, 'User authentication failed: invalid credentials');
-    return null;
+      const passwordsMatch = await bcrypt.compare(password, user.password_hash);
+
+      if (passwordsMatch) {
+        if (!user.email_verified_at) {
+          await resendVerificationEmail(user.email);
+          throw new EmailNotVerifiedError();
+        }
+        return user;
+      }
+
+      failed = true;
+      logger.warn({ email: maskEmail(email) }, 'User authentication failed: invalid credentials');
+      return null;
+    } finally {
+      if (!failed) {
+        await attempt.release();
+      }
+    }
   },
 });

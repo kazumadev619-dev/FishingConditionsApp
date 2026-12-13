@@ -8,6 +8,7 @@ const redisMock = vi.hoisted(() => {
     get: vi.fn(),
     set: vi.fn(),
     multi: vi.fn(),
+    eval: vi.fn(),
     disconnect: vi.fn(),
     constructed: vi.fn(),
     handlers: {} as Record<string, (arg?: unknown) => void>,
@@ -34,6 +35,7 @@ vi.mock('ioredis', () => ({
       redisMock.handlers[event] = handler;
     };
     multi = redisMock.multi;
+    eval = redisMock.eval;
     disconnect = redisMock.disconnect;
   },
 }));
@@ -167,6 +169,41 @@ describe('CacheClient.increment', () => {
 
     await expect(cache.increment('k', 60)).resolves.toBeNull();
     expect(redisMock.multi).not.toHaveBeenCalled();
+  });
+});
+
+describe('CacheClient.decrement', () => {
+  it('キーがあって 0 より大きいときだけ1減らし、減らした後の値を返す', async () => {
+    redisMock.eval.mockResolvedValue(2);
+
+    await expect(cache.decrement('k')).resolves.toBe(2);
+    const [script, keyCount, key] = redisMock.eval.mock.calls[0];
+    expect(keyCount).toBe(1);
+    expect(key).toBe('k');
+    // 期限が切れたキーを DECR すると TTL の無い負の値が残るので、読んでから減らす
+    expect(script).toMatch(/get/i);
+    expect(script).toMatch(/decr/i);
+  });
+
+  it('キーが無い・0 のときは減らさず null を返す', async () => {
+    redisMock.eval.mockResolvedValue(null);
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+  });
+
+  it('Redis のエラーは null にしてログに残す', async () => {
+    startCommandLogClock();
+    redisMock.eval.mockRejectedValue(new Error('boom'));
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+    expect(loggerMock.error).toHaveBeenCalled();
+  });
+
+  it('接続できないときは null を返す', async () => {
+    redisMock.status = 'end';
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+    expect(redisMock.eval).not.toHaveBeenCalled();
   });
 });
 

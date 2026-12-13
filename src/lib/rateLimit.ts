@@ -118,40 +118,53 @@ export function isSignupRateLimited(email: string): Promise<boolean> {
   });
 }
 
-/** 読むだけの判定。Redis が使えない・キーが無いときは制限しない */
-async function hasReached(key: string, limit: number): Promise<boolean> {
-  const result = await cache.get<number>(`ratelimit:${key}`);
-  return result.hit && typeof result.value === 'number' && result.value >= limit;
-}
-
 const loginIpKey = async () => {
   const ip = (await headers()).get('cf-connecting-ip') ?? '';
   return `login:ip:${clientNetwork(ip)}`;
 };
 const loginAddressKey = (email: string) => `login:address:${addressKey(email)}`;
 
-/**
- * パスワードのログインが、失敗の回数の上限に達しているか。読むだけで、数は増やさない。
- * bcrypt より先に呼ぶ。接続元ごとに15分10回・アドレスごとに15分5回まで。
- *
- * ponytail: 判定と recordLoginFailure の間（bcrypt の計算を挟む）は別の操作なので、
- * 同時に届いた要求は、最初の失敗が記録される前に、すべて判定を通る。超える数に
- * アプリ側の上限は無く、同時に送れた数で決まる。上げる条件: 同時送信で枠が意味を
- * 失うと分かったとき。判定で枠を先に取り、正しいログインで戻す形に替える。
- */
-export async function isLoginRateLimited(email: string): Promise<boolean> {
-  return (
-    (await hasReached(await loginIpKey(), LOGIN_LIMIT_PER_IP)) ||
-    hasReached(loginAddressKey(email), LOGIN_LIMIT_PER_ADDRESS)
-  );
+/** 取った枠を1つ返す。失敗してもログインの結果は変えない */
+async function giveBack(key: string): Promise<void> {
+  try {
+    await cache.decrement(`ratelimit:${key}`);
+  } catch (error) {
+    logger.warn({ error }, 'Failed to release a rate limit slot');
+  }
 }
 
-/** ログインに失敗したときだけ呼ぶ。接続元とアドレスの両方の数を増やす */
-export async function recordLoginFailure(email: string): Promise<void> {
-  await Promise.all([
-    cache.increment(`ratelimit:${await loginIpKey()}`, LOGIN_WINDOW_SECONDS),
-    cache.increment(`ratelimit:${loginAddressKey(email)}`, LOGIN_WINDOW_SECONDS),
-  ]);
+/**
+ * パスワードのログインの枠を、bcrypt の前に取る。接続元ごとに15分10回・アドレスごとに15分5回。
+ * 枠は INCR（数えるのと判定が1回の操作）で取るので、同時に来ても上限を超えて通らない。
+ * 上限を超えたら、取った枠を返して limited を返す。接続元の上限で拒んだ要求は、
+ * アドレスの枠を取らない。
+ *
+ * 呼び出し側は、ログインに失敗したとき以外（成功、未確認、障害）は release を呼んで枠を返す。
+ * 失敗だけが枠を使い続けるので、正しくログインした利用者は枠を使わない。
+ * Redis が使えないときは取れず、制限しない。
+ */
+export async function reserveLoginAttempt(
+  email: string,
+): Promise<{ limited: boolean; release: () => Promise<void> }> {
+  const held: string[] = [];
+  const release = async () => {
+    await Promise.all(held.splice(0).map(giveBack));
+  };
+  const take = async (key: string, limit: number) => {
+    const count = await cache.increment(`ratelimit:${key}`, LOGIN_WINDOW_SECONDS);
+    if (count === null) return false;
+    held.push(key);
+    return count > limit;
+  };
+
+  if (
+    (await take(await loginIpKey(), LOGIN_LIMIT_PER_IP)) ||
+    (await take(loginAddressKey(email), LOGIN_LIMIT_PER_ADDRESS))
+  ) {
+    await release();
+    return { limited: true, release: async () => {} };
+  }
+  return { limited: false, release };
 }
 
 /** メール確認の POST を、接続元ごとに制限する。トークンの照会より先に呼ぶ */

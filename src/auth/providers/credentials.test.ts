@@ -18,7 +18,7 @@ vi.mock('@/lib/token', () => ({
 }));
 // 回数制限は実物を通し、数える先の Redis と接続元のヘッダだけ差し替える
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn(), get: vi.fn() } }));
+vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn(), decrement: vi.fn() } }));
 vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('../utils/userRepository', () => ({ getUser: vi.fn() }));
 
@@ -52,9 +52,12 @@ beforeEach(() => {
     counts.set(key, count);
     return count;
   });
-  vi.mocked(cache.get).mockImplementation(async (key) =>
-    counts.has(key) ? { hit: true, value: counts.get(key) as never } : { hit: false },
-  );
+  vi.mocked(cache.decrement).mockImplementation(async (key) => {
+    const count = counts.get(key) ?? 0;
+    if (count <= 0) return null;
+    counts.set(key, count - 1);
+    return count - 1;
+  });
 });
 
 afterEach(() => vi.clearAllMocks());
@@ -126,6 +129,8 @@ describe('credentials の authorize', () => {
 
 describe('credentials の回数制限', () => {
   const wrong = (email: string) => ({ email, password: 'Wrong-Passw0rd!' });
+  /** 今、枠を使っている数（取った数から返した数を引いたもの）の合計 */
+  const slotsInUse = () => [...counts.values()].reduce((sum, count) => sum + count, 0);
 
   it('同じ接続元で10回失敗すると、11回目は bcrypt を呼ばずに拒否する', async () => {
     givenUser(new Date(), false);
@@ -158,7 +163,7 @@ describe('credentials の回数制限', () => {
     for (let i = 0; i < 12; i++) {
       await expect(authorize(credentials)).resolves.toMatchObject({ email: credentials.email });
     }
-    expect(cache.increment).not.toHaveBeenCalled();
+    expect(slotsInUse()).toBe(0);
   });
 
   it('未確認のアカウントに正しいパスワードでログインしても、枠を使わない', async () => {
@@ -168,7 +173,7 @@ describe('credentials の回数制限', () => {
     for (let i = 0; i < 12; i++) {
       await expect(authorize(credentials)).rejects.toBeInstanceOf(EmailNotVerifiedError);
     }
-    expect(cache.increment).not.toHaveBeenCalled();
+    expect(slotsInUse()).toBe(0);
   });
 
   it('利用者が見つからない失敗も数える', async () => {
@@ -180,15 +185,76 @@ describe('credentials の回数制限', () => {
     await expect(authorize(wrong(credentials.email))).rejects.toBeInstanceOf(RateLimitedError);
   });
 
-  it('上限に達した要求は、数を増やさない', async () => {
+  it('上限に達した要求は、取った枠を返し、数を増やさない', async () => {
     givenUser(new Date(), false);
     for (let i = 0; i < 5; i++) {
       await authorize(wrong(credentials.email));
     }
-    vi.mocked(cache.increment).mockClear();
+    const before = slotsInUse();
 
     await expect(authorize(wrong(credentials.email))).rejects.toBeInstanceOf(RateLimitedError);
-    expect(cache.increment).not.toHaveBeenCalled();
+    expect(slotsInUse()).toBe(before);
+  });
+
+  it('接続元の上限で拒んだ要求は、そのアドレスの枠を使わない', async () => {
+    givenUser(new Date(), false);
+    for (let i = 0; i < 10; i++) {
+      await authorize(wrong(`user${i}@example.com`));
+    }
+
+    await expect(authorize(wrong('fresh@example.com'))).rejects.toBeInstanceOf(RateLimitedError);
+    fromIp('198.51.100.9');
+    // fresh@ の枠は減っていないので、別の接続元から5回まで bcrypt に届く
+    vi.mocked(bcrypt.compare).mockClear();
+    for (let i = 0; i < 5; i++) {
+      await authorize(wrong('fresh@example.com'));
+    }
+    expect(bcrypt.compare).toHaveBeenCalledTimes(5);
+  });
+
+  it('同じアドレスに同時に50件送っても、bcrypt に届くのは上限の5件まで', async () => {
+    givenUser(new Date(), false);
+    vi.mocked(bcrypt.compare).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return false;
+    });
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 50 }, () => authorize(wrong(credentials.email))),
+    );
+
+    expect(bcrypt.compare).toHaveBeenCalledTimes(5);
+    expect(
+      results.filter((r) => r.status === 'rejected' && r.reason instanceof RateLimitedError),
+    ).toHaveLength(45);
+  });
+
+  it('同じ接続元から別々のアドレスへ同時に50件送っても、bcrypt に届くのは上限の10件まで', async () => {
+    givenUser(new Date(), false);
+    vi.mocked(bcrypt.compare).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return false;
+    });
+
+    await Promise.allSettled(
+      Array.from({ length: 50 }, (_, i) => authorize(wrong(`user${i}@example.com`))),
+    );
+
+    expect(bcrypt.compare).toHaveBeenCalledTimes(10);
+  });
+
+  it('枠を返す処理が失敗しても、ログインの結果は変えない', async () => {
+    givenUser(new Date(), true);
+    vi.mocked(cache.decrement).mockRejectedValue(new Error('redis down'));
+
+    await expect(authorize(credentials)).resolves.toMatchObject({ email: credentials.email });
+  });
+
+  it('利用者の照会が失敗したときは、取った枠を返す', async () => {
+    vi.mocked(getUser).mockRejectedValue(new Error('db down'));
+
+    await expect(authorize(credentials)).rejects.toThrow('db down');
+    expect(slotsInUse()).toBe(0);
   });
 
   it('上限の手前なら、正しいパスワードでログインできる', async () => {
@@ -245,7 +311,7 @@ describe('credentials の回数制限', () => {
 
   it('Redis が使えないときは、回数を数えずにログインを通す', async () => {
     vi.mocked(cache.increment).mockResolvedValue(null);
-    vi.mocked(cache.get).mockResolvedValue({ hit: false });
+    vi.mocked(cache.decrement).mockResolvedValue(null);
     givenUser(new Date(), true);
 
     await expect(authorize(credentials)).resolves.toMatchObject({ email: credentials.email });
@@ -266,7 +332,6 @@ describe('credentials の回数制限', () => {
     await authorize({ ...credentials, password: 'short' });
 
     expect(cache.increment).not.toHaveBeenCalled();
-    expect(cache.get).not.toHaveBeenCalled();
   });
 
   it('129 文字のパスワードは、bcrypt を呼ばずに拒否する', async () => {
