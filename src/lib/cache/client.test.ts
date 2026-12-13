@@ -185,7 +185,8 @@ describe('CacheClient.decrement', () => {
     expect(script).toMatch(/decr/i);
   });
 
-  it('キーが無い・0 のときは減らさず null を返す', async () => {
+  // 「キーが無い・0 のとき減らさない」は Lua の中の判定で、ここでは eval をモックしている。実 Redis で確かめた（無いキーは作らず、0 は負にせず、TTL は保つ）
+  it('eval が値を返さなかったときは null を返す', async () => {
     redisMock.eval.mockResolvedValue(null);
 
     await expect(cache.decrement('k')).resolves.toBeNull();

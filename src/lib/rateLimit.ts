@@ -142,6 +142,10 @@ async function giveBack(key: string): Promise<void> {
  * 呼び出し側は、ログインに失敗したとき以外（成功、未確認、障害）は release を呼んで枠を返す。
  * 失敗だけが枠を使い続けるので、正しくログインした利用者は枠を使わない。
  * Redis が使えないときは取れず、制限しない。
+ *
+ * ponytail: 窓は固定。窓の境目をまたいだ要求の release は、新しい窓の数を減らす。
+ * 減るのは境目で処理中だった要求が持つ枠まで（上限を超えない）。上げる条件: 境目の緩みが
+ * 問題になったとき。枠のキーに窓の番号を入れて、同じ窓の枠だけ返す。
  */
 export async function reserveLoginAttempt(
   email: string,
