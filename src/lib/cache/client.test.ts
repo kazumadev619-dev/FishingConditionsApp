@@ -173,7 +173,7 @@ describe('CacheClient.increment', () => {
 });
 
 describe('CacheClient.decrement', () => {
-  it('キーがあって 0 より大きいときだけ1減らし、減らした後の値を返す', async () => {
+  it('Lua で読んでから減らし（0 になるときは消し）、減らした後の値を返す', async () => {
     redisMock.eval.mockResolvedValue(2);
 
     await expect(cache.decrement('k')).resolves.toBe(2);
@@ -187,7 +187,7 @@ describe('CacheClient.decrement', () => {
     expect(script).toMatch(/del/i);
   });
 
-  // 「キーが無い・0 のとき減らさない」は Lua の中の判定で、ここでは eval をモックしている。実 Redis で確かめた（無いキーは作らず、0 は負にせず、TTL は保つ）
+  // 「キーが無い・0 のとき減らさない」は Lua の中の判定で、ここでは eval をモックしている。実 Redis で確かめる（src/lib/cache/client.redis.test.ts。CI では必ず走る）
   it('eval が値を返さなかったときは null を返す', async () => {
     redisMock.eval.mockResolvedValue(null);
 

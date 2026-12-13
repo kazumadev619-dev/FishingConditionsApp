@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // 実 Redis でだけ確かめられる（Lua の中の判定）。TEST_REDIS_URL を指定したときだけ走る。
 // 例: docker run --rm -p 16399:6379 redis:7-alpine → TEST_REDIS_URL=redis://localhost:16399
+// CI では必ず指定する（ci.yml の quality-check の services）。指定が消えたら skip で通さず落とす
 const redisUrl = process.env.TEST_REDIS_URL;
+
+it.runIf(process.env.CI && !redisUrl)('CI では TEST_REDIS_URL を指定する', () => {
+  expect.fail('TEST_REDIS_URL が無いので、実 Redis のテストが走らない');
+});
 
 describe.skipIf(!redisUrl)('CacheClient.decrement（実 Redis）', () => {
   let cache: typeof import('./client').cache;

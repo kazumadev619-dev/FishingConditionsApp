@@ -446,13 +446,14 @@ describe('認証の入口の回数制限', () => {
 
     it('release を2回呼んでも、枠は1回分しか返さない', async () => {
       fromIp('203.0.113.1');
-      const attempt = await reserveLoginAttempt('owner@example.test');
+      const first = await reserveLoginAttempt('owner@example.test');
+      await reserveLoginAttempt('other@example.test');
 
-      await attempt.release();
-      await attempt.release();
+      await first.release();
+      await first.release();
 
-      expect(cache.decrement).toHaveBeenCalledTimes(2);
-      expect(counts.get(ipKey('203.0.113.1'))).toBe(0);
+      // 2つ取って1つ返したので、接続元の数は1のまま（二重に返すと0になる）
+      expect(counts.get(ipKey('203.0.113.1'))).toBe(1);
     });
   });
 
