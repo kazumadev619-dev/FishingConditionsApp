@@ -25,6 +25,10 @@ const ERROR_MESSAGES: Record<string, { title: string; description: string }> = {
     title: '一時的に利用できません',
     description: '時間をおいてリンクを開き直してください。',
   },
+  rate_limited: {
+    title: '試行回数が上限に達しました',
+    description: '時間をおいてリンクを開き直してください。',
+  },
   server_error: {
     title: 'サーバーエラー',
     description: 'サーバーでエラーが発生しました。時間をおいて再度お試しください。',
@@ -38,7 +42,9 @@ function VerificationErrorContent() {
   const errorInfo =
     ERROR_MESSAGES[Object.hasOwn(ERROR_MESSAGES, errorType) ? errorType : 'server_error'];
   // これらになるのは登録済みの人。新規登録を押すと「既に使用されています」になる
-  const loginFirst = ['invalid_token', 'missing_token', 'unavailable'].includes(errorType);
+  const loginFirst = ['invalid_token', 'missing_token', 'unavailable', 'rate_limited'].includes(
+    errorType,
+  );
   const login = { href: '/login', label: 'ログインページへ' };
   const register = { href: '/register', label: '新規登録ページへ' };
   const [primary, secondary] = loginFirst ? [login, register] : [register, login];

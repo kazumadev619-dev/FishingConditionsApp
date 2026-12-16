@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
+import { isVerifyEmailRateLimited } from '@/lib/rateLimit';
 import { deleteVerificationToken, verifyToken } from '@/lib/token';
 
 /**
@@ -17,6 +18,11 @@ export async function POST(request: NextRequest) {
     new NextResponse(null, { status: 303, headers: { Location: path } });
 
   try {
+    if (await isVerifyEmailRateLimited()) {
+      logger.warn({ route: '/api/auth/verify-email' }, 'Rate limit exceeded');
+      return redirectTo('/auth/verification-error?error=rate_limited');
+    }
+
     const token = (await request.formData()).get('token');
 
     if (typeof token !== 'string' || !token) {

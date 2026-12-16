@@ -34,6 +34,18 @@ jobs:
       matrix:
         node-version: [26.x]
 
+    # 実 Redis でだけ確かめられるテスト（src/lib/cache/client.redis.test.ts）のため。
+    # TEST_REDIS_URL が無いとそのテストは CI で落ちる（skip のまま通らない）
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+
     steps:
       # 1. リポジトリのチェックアウト
       - name: Checkout repository
@@ -78,6 +90,8 @@ jobs:
 
       # 7. ユニットテスト（Vitest）
       - name: Run unit tests
+        env:
+          TEST_REDIS_URL: redis://localhost:6379
         run: npm run test
 
       # 8. ワークフローの静的検査（actionlint）

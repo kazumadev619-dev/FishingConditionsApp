@@ -8,6 +8,7 @@ const redisMock = vi.hoisted(() => {
     get: vi.fn(),
     set: vi.fn(),
     multi: vi.fn(),
+    eval: vi.fn(),
     disconnect: vi.fn(),
     constructed: vi.fn(),
     handlers: {} as Record<string, (arg?: unknown) => void>,
@@ -34,6 +35,7 @@ vi.mock('ioredis', () => ({
       redisMock.handlers[event] = handler;
     };
     multi = redisMock.multi;
+    eval = redisMock.eval;
     disconnect = redisMock.disconnect;
   },
 }));
@@ -167,6 +169,44 @@ describe('CacheClient.increment', () => {
 
     await expect(cache.increment('k', 60)).resolves.toBeNull();
     expect(redisMock.multi).not.toHaveBeenCalled();
+  });
+});
+
+describe('CacheClient.decrement', () => {
+  it('Lua で読んでから減らし（0 になるときは消し）、減らした後の値を返す', async () => {
+    redisMock.eval.mockResolvedValue(2);
+
+    await expect(cache.decrement('k')).resolves.toBe(2);
+    const [script, keyCount, key] = redisMock.eval.mock.calls[0];
+    expect(keyCount).toBe(1);
+    expect(key).toBe('k');
+    // 期限が切れたキーを DECR すると TTL の無い負の値が残るので、読んでから減らす
+    expect(script).toMatch(/get/i);
+    expect(script).toMatch(/decr/i);
+    // 0 になったキーは消す（TTL の付いた 0 が残ると、次の失敗が短い窓で数えられる）
+    expect(script).toMatch(/del/i);
+  });
+
+  // 「キーが無い・0 のとき減らさない」は Lua の中の判定で、ここでは eval をモックしている。実 Redis で確かめる（src/lib/cache/client.redis.test.ts。CI では必ず走る）
+  it('eval が値を返さなかったときは null を返す', async () => {
+    redisMock.eval.mockResolvedValue(null);
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+  });
+
+  it('Redis のエラーは null にしてログに残す', async () => {
+    startCommandLogClock();
+    redisMock.eval.mockRejectedValue(new Error('boom'));
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+    expect(loggerMock.error).toHaveBeenCalled();
+  });
+
+  it('接続できないときは null を返す', async () => {
+    redisMock.status = 'end';
+
+    await expect(cache.decrement('k')).resolves.toBeNull();
+    expect(redisMock.eval).not.toHaveBeenCalled();
   });
 });
 
@@ -305,10 +345,17 @@ describe('Redis が応答しないときのコマンド失敗のログ', () => {
       { key: 'k', err: timeout },
       'Failed to increment counter',
     ],
+    [
+      'decrement',
+      () => cache.decrement('k'),
+      { key: 'k', err: timeout },
+      'Failed to decrement counter',
+    ],
   ])('%s の失敗も間引く（最初の1回だけ error）', async (_name, run, fields, message) => {
     redisMock.multi.mockReturnValue({
       set: () => ({ incr: () => ({ exec: () => Promise.reject(timeout) }) }),
     });
+    redisMock.eval.mockRejectedValue(timeout);
 
     await run();
     await run();
