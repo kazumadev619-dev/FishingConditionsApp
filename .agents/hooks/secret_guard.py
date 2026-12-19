@@ -122,6 +122,24 @@ def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES, ignore_case: boo
         return False
 
 
+def regex_hits_secret(pattern: str, ignore_case: bool = False, samples=SECRET_GLOB_SAMPLES) -> bool:
+    """`find -regex` が秘密のファイル名に当たりうるか。find は全パスに完全一致で比べる。
+
+    shortcut: 既定の emacs 構文は 括弧と `|` のバックスラッシュの有無の入れ替えだけで Python に直す。他の構文（`[[:alpha:]]` など）は
+    読めないと通す。見落としが出たら変換を足す。
+    """
+    swapped = re.sub(r"\\([()|{}])|([()|{}])", lambda m: m.group(1) or "\\" + m.group(2), pattern)
+    flags = re.IGNORECASE if ignore_case else 0
+    for candidate in (pattern, swapped):
+        try:
+            rx = re.compile(candidate, flags)
+        except re.error:
+            continue
+        if any(rx.fullmatch(prefix + sample) for sample in samples for prefix in ("", "./", "./sub/")):
+            return True
+    return False
+
+
 def secret_expansion(token: str) -> Optional[str]:
     """`$NAME` / `${NAME}` で秘密らしい変数を展開していれば、その名前。
 
@@ -474,16 +492,18 @@ def rule_secret_files(cmd: SimpleCommand, positions: Set[int], main: Optional[in
     return None
 
 
-FIND_NAME_FLAGS = ("-name", "-iname", "-path", "-ipath", "-wholename")
+FIND_NAME_FLAGS = ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename")
+FIND_REGEX_FLAGS = ("-regex", "-iregex")
 
 
 def rule_find(cmd: SimpleCommand) -> Optional[str]:
     args = cmd.args
     if not any(program(a) == "find" for a in args):
         return None
-    patterns = [(args[i + 1], a in ("-iname", "-ipath")) for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
+    patterns = [(args[i + 1], a in ("-iname", "-ipath", "-iwholename")) for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
+    regexes = [(args[i + 1], a == "-iregex") for i, a in enumerate(args) if a in FIND_REGEX_FLAGS and i + 1 < len(args)]
     dumpers = [program(a) for a in args if program(a) in DUMPERS or program(a) in GREP_QUIET_FLAGS]
-    if dumpers and any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns):
+    if dumpers and (any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns) or any(regex_hits_secret(p, ic) for p, ic in regexes)):
         return f"`find ... -exec {dumpers[0]}` で秘密のファイルの中身を出そうとしている"
     return None
 
