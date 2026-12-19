@@ -103,9 +103,14 @@ SECRET_GLOB_SAMPLES = (
 )
 
 
-def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES) -> bool:
-    """グロブが秘密のファイル名に当たりうるか。展開せずに名前だけで見る。"""
+def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES, ignore_case: bool = False) -> bool:
+    """グロブが秘密のファイル名に当たりうるか。展開せずに名前だけで見る。
+
+    ignore_case は `find -iname` 用。sample は小文字なので、パターンを小文字にして比べる。
+    """
     base = pattern.rsplit("/", 1)[-1]
+    if ignore_case:
+        base = base.lower()
     if not base:
         return False
     if is_secret_file(base):
@@ -298,7 +303,8 @@ def split_commands(tokens: List[str]) -> List[SimpleCommand]:
 
 
 def program(token: str) -> str:
-    return token.rsplit("/", 1)[-1]
+    # APFS などはコマンド名の大文字小文字を区別しない。比べる前に小文字にそろえる
+    return token.rsplit("/", 1)[-1].lower()
 
 
 # 後ろに別のコマンドを取るもの。値を取るオプションは値ごと読み飛ばす
@@ -475,9 +481,9 @@ def rule_find(cmd: SimpleCommand) -> Optional[str]:
     args = cmd.args
     if not any(program(a) == "find" for a in args):
         return None
-    patterns = [args[i + 1] for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
+    patterns = [(args[i + 1], a in ("-iname", "-ipath")) for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
     dumpers = [program(a) for a in args if program(a) in DUMPERS or program(a) in GREP_QUIET_FLAGS]
-    if dumpers and any(glob_hits_secret(p) for p in patterns):
+    if dumpers and any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns):
         return f"`find ... -exec {dumpers[0]}` で秘密のファイルの中身を出そうとしている"
     return None
 
@@ -650,7 +656,7 @@ def rule_kubectl(cmd: SimpleCommand, positions: Set[int], cwd: Optional[str]) ->
             a == "--template" or a.startswith("--template=") for a in rest
         )
         names_secret = any(
-            part.split("/")[0].split(".")[0] in ("secret", "secrets") for w in words for part in w.split(",")
+            part.split("/")[0].split(".")[0].lower() in ("secret", "secrets") for w in words for part in w.split(",")
         )
         if words[:1] == ["get"] and names_secret and prints_values:
             return "`kubectl get secret` で Secret の値を出そうとしている（件数や名前だけなら -o を付けない）"
