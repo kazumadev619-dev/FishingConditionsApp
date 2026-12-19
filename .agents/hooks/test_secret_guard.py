@@ -507,16 +507,16 @@ class FindIgnoreCaseGlobTest(unittest.TestCase):
     def test_iname_ipathの大文字グロブは止める(self):
         for flag, pattern in [("-iname", ".E*"), ("-iname", "ID_R*"), ("-iname", "SERVER.K*"), ("-ipath", "*/.ENV*"), ("-iname", "KUBEC*")]:
             with self.subTest(flag=flag, pattern=pattern):
-                self.assertIsNotNone(secret_guard.check_bash(f"find . {flag} '{pattern}' -exec cat {{}} \;"))
+                self.assertIsNotNone(secret_guard.check_bash(f"find . {flag} '{pattern}' -exec cat {{}} \\;"))
 
     def test_区別するnameは大文字グロブを今まで通り通す(self):
         # bash の find -name は大文字小文字を区別する。`.E*` は `.env` に当たらない
-        self.assertIsNone(secret_guard.check_bash("find . -name '.E*' -exec cat {} \;"))
+        self.assertIsNone(secret_guard.check_bash("find . -name '.E*' -exec cat {} \\;"))
 
     def test_秘密に当たらないiname_は大文字でも通す(self):
         for pattern in ["README*", "*.MD", "PACKAGE.JSON", "SRC*"]:
             with self.subTest(pattern=pattern):
-                self.assertIsNone(secret_guard.check_bash(f"find . -iname '{pattern}' -exec cat {{}} \;"))
+                self.assertIsNone(secret_guard.check_bash(f"find . -iname '{pattern}' -exec cat {{}} \\;"))
 
     def test_glob_hits_secretのignore_case(self):
         self.assertFalse(secret_guard.glob_hits_secret(".E*"))
