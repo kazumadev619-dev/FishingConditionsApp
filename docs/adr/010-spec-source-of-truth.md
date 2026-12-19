@@ -75,3 +75,14 @@
 「代替案: 文書の更新を CI で強制する（今回は見送り）」について、[#509](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/509) で一部を入れた。仕様（正）の文書の「対応する実装」を変えた PR で、同じ PR での文書の更新か、PR 本文の確認行（`仕様の確認: <文書名>: 変更なし（理由）`）を求める（`scripts/check-spec-docs.mjs`、`.github/workflows/ci.yml`、仕組みは `docs/guides/ci-cd.md`）。変更の中身が仕様に当たるかは見ていない。人のレビューの代わりではなく、確認を忘れないための仕組み。決定の本文は書き換えない。
 
 - develop → main の昇格 PR では飛ばす。develop 向けの各 PR で確認済みのため。
+
+## 追記: 文書と実装の突き合わせテストと、`openapi/fishing-api.yaml` の位置づけ（2026-12-19）
+
+[#599](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/599) で、次の3点を書き足す。決定の本文は書き換えない。
+
+- **「見直すべきタイミング」の1つ目に当たる。** `scripts/geocoding-status-docs.test.ts`（[#569](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/569)）は、`docs/reference/api-error-handling.md` の Geocoding の段落を読み、`googleMapsClient.ts` の status の扱いと分類（`ApiErrorType`・`retryable`）を比べる。「文書と実装を結びつけて検査する方法」が、この範囲では見つかったことになる。#509 と同じく、一部だけを入れたもので、「文書の更新を CI で強制する」全体の代わりにはならない。
+- **正の範囲の線引き。** `docs/README.md` は「API の形（Fishing-api）は `openapi/fishing-api.yaml`」と書き、「仕様の正は `docs/reference/`」と並べて、2つ目の正を置いている。次のように分ける。
+  - `docs/reference/` の「仕様（正）」の文書: 振る舞いの規則（エラーの分類、スコアの計算、認証の流れ、計測の名前）。
+  - `openapi/fishing-api.yaml`: Fishing-api（Go）との HTTP の形（パス、リクエストとレスポンスの型）。実体は Fishing-api の `api/openapi.yaml` で、`openapi/fishing-api.lock` の固定コミットから取得した写し。CI（`npm run openapi:check`）が、写しと生成した型 `src/lib/api/fishing-api.gen.ts` のずれを検出する。
+  - 両者が重なる点（エラーの3分類など）は、振る舞いは `docs/reference/` に従い、`openapi/fishing-api.yaml` はそれに合わせる（yaml の description がそう書いている）。
+- **型の生成（[#533](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/533)）は、決定の「文書から実装やテストを生成する仕組みは作らない」に反しない。** 生成の入力の `openapi/fishing-api.yaml` は `docs/reference/` の文書ではなく、機械で読むために作られた API の定義だから。
