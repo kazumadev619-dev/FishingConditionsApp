@@ -14,6 +14,7 @@ PR作成/push → GitHub Actions CI起動
   │   ├─ ESLint
   │   ├─ Biome Format Check
   │   ├─ TypeScript Type Check
+  │   ├─ Fishing-api の仕様と生成した型の確認（Check Fishing-api spec and generated types）
   │   ├─ Vitest（ユニットテスト）
   │   ├─ actionlint（ワークフローの検査）
   │   └─ 仕様（正）文書の確認（develop 向けの pull_request 時のみ）
@@ -61,6 +62,7 @@ PR作成/push → GitHub Actions CI起動
 | **ESLint** | `npm run lint` | コーディング規約違反、潜在的バグの検出 |
 | **Biome** | `npm run format:check` | コードフォーマットの統一性確認 |
 | **TypeScript** | `npm run type-check` | 型安全性の検証 |
+| **Fishing-api の仕様と型** | `npm run openapi:check`（step 名は `Check Fishing-api spec and generated types`。失敗したら5秒おいて3回まで試す） | `openapi/fishing-api.lock` の固定コミットから仕様を取り直し、コミット済みの `openapi/` と `src/lib/api/fishing-api.gen.ts` に差が出ないことの確認（#495） |
 | **Vitest** | `npm run test` | ユニットテストの実行 |
 | **actionlint** | （ワークフローの検査） | `.github/workflows/` の構文・式の誤りの検出 |
 | **仕様（正）文書の確認** | `node scripts/check-spec-docs.mjs`（`pull_request` 時のみ。`main` 向けの昇格 PR では飛ばす） | 仕様（正）文書の「対応する実装」を変えた PR で文書の確認漏れを検出 |

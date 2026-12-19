@@ -386,6 +386,73 @@ class GlobTest(unittest.TestCase):
         self.assertIsNotNone(secret_guard.check_bash("cat '[g-c]' .env.local", cwd=str(self.cwd)))
 
 
+class IsSecretFileCaseTest(unittest.TestCase):
+    """APFS などは大文字小文字を区別しない。名前の大文字を変えても止める（#596）。"""
+
+    LOWER = [".env", ".env.local", "server.key", "cert.pem", "bundle.p12", "bundle.pfx", "id_rsa", "id_ed25519", "deploy_rsa", ".npmrc", ".netrc", "credentials"]
+    SAFE = [".env.example", ".env.sample", ".env.template", ".env.dist"]
+
+    def test_小文字で止める名前は大文字や混在でも止める(self):
+        for name in self.LOWER:
+            for variant in (name.upper(), name.title()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_file(variant))
+                    self.assertTrue(secret_guard.is_secret_file("/Users/someone/proj/" + variant))
+
+    def test_Secrets_YAMLも止める(self):
+        self.assertTrue(secret_guard.is_secret_file("k8s/Secrets.YAML"))
+
+    def test_大文字を足しても通す名前は通したまま(self):
+        for name in self.SAFE:
+            for variant in (name, name.upper(), name.title()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_file(variant))
+
+    def test_暗号化済みの名前は今まで通り通す(self):
+        self.assertFalse(secret_guard.is_secret_file("k8s/secret.enc.yaml"))
+
+    def test_ENCが大文字の名前は暗号化済みとみなさず止める(self):
+        self.assertTrue(secret_guard.is_secret_file("k8s/secret.ENC.yaml"))
+
+    def test_Readでも大文字の名前を止める(self):
+        for path in [".ENV", "ID_RSA", "Server.KEY"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+
+class IsSecretDirectoryCaseTest(unittest.TestCase):
+    """ディレクトリ名も大文字小文字を区別しない FS で素通りさせない（#596）。"""
+
+    DIRS = [".ssh", ".kube", ".gnupg", "age", "sops/age"]
+    NOT_SECRET = [".config", "agenda", ".sshd", "kube", "src"]
+
+    def test_小文字で止めるディレクトリは大文字や混在でも止める(self):
+        for name in self.DIRS:
+            for variant in (name, name.upper(), name.title(), name.swapcase()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_directory("/Users/someone/" + variant))
+                    self.assertTrue(secret_guard.is_secret_directory("/Users/someone/" + variant + "/"))
+
+    def test_Readでも大文字のディレクトリを止める(self):
+        for path in ["/Users/someone/.SSH", "/Users/someone/.Kube/", "/Users/someone/.config/SOPS/AGE"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+    def test_大文字のkube配下のファイルも止める(self):
+        for path in ["/home/pi/.KUBE/fishing-ci.yaml", "/home/pi/.Kube/config"]:
+            with self.subTest(path=path):
+                self.assertTrue(secret_guard.is_secret_file(path))
+
+    def test_通す名前は大文字にしても通したまま(self):
+        for name in self.NOT_SECRET:
+            for variant in (name, name.upper()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_directory("/Users/someone/" + variant))
+        for path in ["~/.kube/cache/discovery/x.json", "~/.KUBE/CACHE/discovery/x.json", "~/.Kube/http-cache/x"]:
+            with self.subTest(path=path):
+                self.assertFalse(secret_guard.is_secret_file(path))
+
+
 class ReadTest(unittest.TestCase):
     def test_block(self):
         for path in ["/Users/someone/proj/.env.local", ".env", "/home/pi/.kube/config", "k8s/secret.yaml"]:

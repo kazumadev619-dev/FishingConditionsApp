@@ -44,7 +44,7 @@ SECRET_BASENAMES = (".npmrc", ".netrc", "_netrc", ".pgpass", "credentials")
 # 中に鍵やトークンが入るディレクトリ。Read や Grep はディレクトリごと読める
 SECRET_DIRECTORIES = (".ssh", ".kube", ".gnupg", "age")
 # ~/.kube/ の下は config 以外の名前の接続ファイルもある（fishing-ci.yaml など）。cache は API の一覧だけ
-KUBE_DIR = re.compile(r"(^|/)\.kube/(?!cache/|http-cache/)")
+KUBE_DIR = re.compile(r"(^|/)\.kube/(?!cache/|http-cache/)", re.IGNORECASE)
 KUBECONFIG_EXTENSIONS = ("", ".yaml", ".yml", ".conf", ".json")
 
 SECRET_VAR = re.compile(r"SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|CREDENTIAL|DATABASE_URL|REDIS_URL")
@@ -54,23 +54,25 @@ def is_secret_file(path: str) -> bool:
     p = path.strip().rstrip("/")
     if not p:
         return False
-    base = p.rsplit("/", 1)[-1]
+    raw = p.rsplit("/", 1)[-1]
+    # APFS などは大文字小文字を区別しない。名前の判定は小文字にしてから行う
+    base = raw.lower()
     if base == ".env" or (base.startswith(".env.") and not SAFE_ENV_SUFFIX.search(base)):
         return True
     if base.endswith(KEY_SUFFIXES) or SSH_PRIVATE_KEY.search(base) or base in SECRET_BASENAMES:
         return True
-    stem, extension = os.path.splitext(base.lower())
+    stem, extension = os.path.splitext(base)
     if "kubeconfig" in stem and extension in KUBECONFIG_EXTENSIONS:
         return True
     if KUBE_DIR.search(p):
         return True
-    if PLAIN_K8S_SECRET.search(base) and ".enc." not in base:
+    if PLAIN_K8S_SECRET.search(base) and ".enc." not in raw:
         return True
     return p.endswith(SECRET_PATH_SUFFIXES)
 
 
 def is_secret_directory(path: str) -> bool:
-    p = path.strip().rstrip("/")
+    p = path.strip().rstrip("/").lower()
     return bool(p) and (p.rsplit("/", 1)[-1] in SECRET_DIRECTORIES or p.endswith("sops/age"))
 
 

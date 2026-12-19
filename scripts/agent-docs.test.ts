@@ -144,9 +144,10 @@ describe('索引と仕様文書の対応する実装', () => {
 
 describe('秘密のファイルを追跡しない', () => {
   // .env.example と、sops で暗号化した *.enc.yaml は追跡してよい
-  const SECRET_FILE = /^(\.env(\.(?!example$).*)?|.*\.key|.*_rsa|.*kubeconfig.*)$/i;
+  const SECRET_FILE =
+    /^(\.env(\.(?!example$).*)?|.*\.key|.*_rsa|.*\.p12|.*\.pfx|id_ed25519|.*kubeconfig.*)$/i;
 
-  it('追跡中のファイルに .env・*.key・*_rsa・kubeconfig が無い', () => {
+  it('追跡中のファイルに .env・*.key・*_rsa・*.p12・*.pfx・id_ed25519・kubeconfig が無い', () => {
     const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n');
     expect(tracked.filter((path) => SECRET_FILE.test(basename(path)))).toEqual([]);
   });
@@ -162,6 +163,12 @@ describe('秘密のファイルを追跡しない', () => {
     'SERVER.KEY',
     'deploy_rsa',
     'DEPLOY_RSA',
+    'bundle.p12',
+    'BUNDLE.P12',
+    'bundle.pfx',
+    'BUNDLE.PFX',
+    'id_ed25519',
+    'ID_ED25519',
     'kubeconfig',
     'KUBECONFIG',
   ];

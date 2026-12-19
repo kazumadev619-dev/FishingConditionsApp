@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { AuthError } from 'next-auth';
 import { z } from 'zod';
 import { signIn } from '@/auth';
-import { EmailNotVerifiedError } from '@/auth/providers/credentials';
+import { EmailNotVerifiedError, RateLimitedError } from '@/auth/providers/credentials';
 import { Prisma } from '@/generated/prisma/client';
 import { isDatabaseUnavailableError, logDatabaseError } from '@/lib/apiErrorUtils';
 import { issueVerificationEmail } from '@/lib/email';
@@ -66,7 +66,7 @@ async function purgeStaleSignups() {
       },
     });
     await prisma.verification_tokens.deleteMany({
-      where: { expires_at: { lt: new Date(now) } },
+      where: { expires_at: { lte: new Date(now) } },
     });
   } catch (err) {
     if (isDatabaseUnavailableError(err)) {
@@ -199,6 +199,9 @@ export async function authenticate(_prevState: string | undefined, formData: For
         case 'CredentialsSignin':
           if (error instanceof EmailNotVerifiedError) {
             return 'メールアドレスが確認できていません。確認メールのリンクを開いてください。';
+          }
+          if (error instanceof RateLimitedError) {
+            return '試行回数が上限に達しました。時間をおいて再度お試しください。';
           }
           return 'メールアドレスまたはパスワードが正しくありません。';
         case 'CallbackRouteError': {
