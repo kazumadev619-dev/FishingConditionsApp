@@ -61,7 +61,7 @@ def is_secret_file(path: str) -> bool:
         return True
     if base.endswith(KEY_SUFFIXES) or SSH_PRIVATE_KEY.search(base) or base in SECRET_BASENAMES:
         return True
-    stem, extension = os.path.splitext(base.lower())
+    stem, extension = os.path.splitext(base)
     if "kubeconfig" in stem and extension in KUBECONFIG_EXTENSIONS:
         return True
     if KUBE_DIR.search(p):

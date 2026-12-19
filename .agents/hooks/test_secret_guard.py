@@ -411,6 +411,9 @@ class IsSecretFileCaseTest(unittest.TestCase):
     def test_暗号化済みの名前は今まで通り通す(self):
         self.assertFalse(secret_guard.is_secret_file("k8s/secret.enc.yaml"))
 
+    def test_ENCが大文字の名前は暗号化済みとみなさず止める(self):
+        self.assertTrue(secret_guard.is_secret_file("k8s/secret.ENC.yaml"))
+
     def test_Readでも大文字の名前を止める(self):
         for path in [".ENV", "ID_RSA", "Server.KEY"]:
             with self.subTest(path=path):
