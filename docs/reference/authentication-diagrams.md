@@ -422,7 +422,7 @@ flowchart TD
 
 ```
 
-> セッションの期限は、ログインから7日。使っても延びない（#553。`src/auth/config.ts` の `maxAge`）。
+> セッションの期限は、ログインから7日。使っても延びない（#553。7日は `src/auth/config.ts` の `maxAge`、延ばさない処理は `src/auth/withoutSessionCookie.ts`）。
 
 > Cookie 名は Auth.js v5 の既定（v4 の `next-auth.session-token` ではない）。HTTPS のときの `__Secure-` 付きの名前は `src/proxy.test.ts` が使っている。`@auth/core` の `lib/utils/cookie.js` で確認済み（HTTPS では `__Secure-authjs.session-token`。CSRF の Cookie は `__Host-` 付き）。ブラウザでは未確認。
 

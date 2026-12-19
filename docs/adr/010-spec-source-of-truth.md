@@ -80,7 +80,7 @@
 
 [#599](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/599) で、次の3点を書き足す。決定の本文は書き換えない。
 
-- **「見直すべきタイミング」の1つ目に当たる。** `scripts/geocoding-status-docs.test.ts`（[#569](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/569)）は、`docs/reference/api-error-handling.md` の Geocoding の段落を読み、`googleMapsClient.ts` の status の扱いと分類（`ApiErrorType`・`retryable`）を比べる。「文書と実装を結びつけて検査する方法」が、この範囲では見つかったことになる。#509 と同じく、一部だけを入れたもので、「文書の更新を CI で強制する」全体の代わりにはならない。
+- **「見直すべきタイミング」の1つ目に当たる。** `scripts/geocoding-status-docs.test.ts`（[#569](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/569)）は、`docs/reference/api-error-handling.md` の Geocoding の段落を読み、`googleMapsClient.ts` の status の扱いと分類（`ApiErrorType`・`retryable`）、`src/types/google.maps.ts` の `GeocodingStatus` を比べる。「文書と実装を結びつけて検査する方法」が、この範囲では見つかったことになる。#509 と同じく、一部だけを入れたもので、「文書の更新を CI で強制する」全体の代わりにはならない。
 - **正の範囲の線引き。** `docs/README.md` は「API の形（Fishing-api）は `openapi/fishing-api.yaml`」と書き、「仕様の正は `docs/reference/`」と並べて、2つ目の正を置いている。次のように分ける。
   - `docs/reference/` の「仕様（正）」の文書: 振る舞いの規則（エラーの分類、スコアの計算、認証の流れ、計測の名前）。
   - `openapi/fishing-api.yaml`: Fishing-api（Go）との HTTP の形（パス、リクエストとレスポンスの型）。実体は Fishing-api の `api/openapi.yaml` で、`openapi/fishing-api.lock` の固定コミットから取得した写し。CI（`npm run openapi:check`）が、写しと生成した型 `src/lib/api/fishing-api.gen.ts` のずれを検出する。
