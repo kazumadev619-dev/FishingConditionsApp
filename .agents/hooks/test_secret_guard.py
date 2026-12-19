@@ -453,6 +453,33 @@ class IsSecretDirectoryCaseTest(unittest.TestCase):
                 self.assertFalse(secret_guard.is_secret_file(path))
 
 
+class IsSecretPathSuffixCaseTest(unittest.TestCase):
+    """パス末尾で見る名前（SECRET_PATH_SUFFIXES）も、大文字小文字を区別しない FS で素通りさせない（#596）。"""
+
+    SUFFIXES = ["rancher/k3s/k3s.yaml", "sops/age/keys.txt", "gh/hosts.yml", ".docker/config.json", ".aws/credentials", ".aws/config"]
+    NOT_SECRET = ["sops/age/keys.txt.bak", "gh/hosts.yml.example", "my.docker/config.json.txt", "aws/config", "sops/keys.txt"]
+
+    def test_小文字で止める末尾は大文字や混在でも止める(self):
+        for name in self.SUFFIXES:
+            for variant in (name, name.upper(), name.title(), name.swapcase()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_file("/Users/someone/.config/" + variant))
+
+    def test_Readでも大文字の末尾を止める(self):
+        for path in ["/Users/someone/.config/SOPS/AGE/keys.txt", "/Users/someone/.AWS/Credentials", "~/.Docker/Config.JSON"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+    def test_Bashのcatでも大文字の末尾を止める(self):
+        self.assertIsNotNone(secret_guard.check_bash("cat ~/.config/SOPS/AGE/KEYS.TXT"))
+
+    def test_通す名前は大文字にしても通したまま(self):
+        for name in self.NOT_SECRET:
+            for variant in (name, name.upper()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_file("/Users/someone/" + variant))
+
+
 class ReadTest(unittest.TestCase):
     def test_block(self):
         for path in ["/Users/someone/proj/.env.local", ".env", "/home/pi/.kube/config", "k8s/secret.yaml"]:
