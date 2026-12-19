@@ -7,18 +7,32 @@ vi.mock('./prisma', () => ({
   default: { verification_tokens: { count: vi.fn(), findUnique: vi.fn(), delete: vi.fn() } },
 }));
 
+// 反証テスト（Antigravity が「時刻固定と戻り値」の観点で提案し、実装者が取り込んだ。仕様: #549、docs/reference/authentication.md）
 describe('hasActiveVerificationToken', () => {
-  it('期限内のトークンだけを数える', async () => {
-    vi.mocked(prisma.verification_tokens.count).mockResolvedValue(0);
+  const NOW = new Date('2026-12-19T00:00:00.000Z');
 
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it('現在時刻より後に切れるトークンだけを数え、1件以上なら true、0件なら false を返す', async () => {
+    vi.mocked(prisma.verification_tokens.count).mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+    await expect(hasActiveVerificationToken('owner@example.com')).resolves.toBe(true);
     await expect(hasActiveVerificationToken('owner@example.com')).resolves.toBe(false);
 
-    expect(prisma.verification_tokens.count).toHaveBeenCalledWith({
-      where: { email: 'owner@example.com', expires_at: { gt: expect.any(Date) } },
+    expect(prisma.verification_tokens.count).toHaveBeenNthCalledWith(1, {
+      where: { email: 'owner@example.com', expires_at: { gt: NOW } },
     });
   });
 });
 
+// 先に書いた境界テスト（実装者。期限ちょうどは無効: #549）
 describe('verifyToken の期限の境界（期限ちょうどは無効）', () => {
   const NOW = new Date('2026-12-19T00:00:00.000Z');
 
