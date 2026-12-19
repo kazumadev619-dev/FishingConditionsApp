@@ -68,7 +68,8 @@ def is_secret_file(path: str) -> bool:
         return True
     if PLAIN_K8S_SECRET.search(base) and ".enc." not in raw:
         return True
-    return p.endswith(SECRET_PATH_SUFFIXES)
+    # 末尾一致も小文字にそろえる（#596）
+    return p.lower().endswith(SECRET_PATH_SUFFIXES)
 
 
 def is_secret_directory(path: str) -> bool:
