@@ -1,11 +1,25 @@
 import { Auth } from '@auth/core';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { googleProvider } from './google';
 
 // 守る状態（#554）: Google ログインは、ログイン済みのブラウザでも毎回アカウントの選択画面を出す。
 // 期待値: docs/reference/authentication.md「4. Google OAuth認証」の2
 // 実際に Google へ送る認可 URL を、Auth.js の signin 処理から取り出して確かめる
+afterEach(() => vi.unstubAllGlobals());
+
 it('Google の認可の要求に prompt=select_account が付く', async () => {
+  // Auth.js は認可 URL を discovery で取りに行く。外へ通信しないよう、その応答だけをスタブにする
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        issuer: 'https://accounts.google.com',
+        authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+        token_endpoint: 'https://oauth2.googleapis.com/token',
+        userinfo_endpoint: 'https://openidconnect.googleapis.com/v1/userinfo',
+      }),
+    ),
+  );
   const csrf = 'test-csrf-token';
   const res = await Auth(
     new Request('https://app.test/api/auth/signin/google', {
