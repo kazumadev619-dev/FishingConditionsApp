@@ -228,7 +228,7 @@ describe('signup', () => {
       },
     });
     expect(prisma.verification_tokens.deleteMany).toHaveBeenCalledWith({
-      where: { expires_at: { lt: now } },
+      where: { expires_at: { lte: now } }, // 期限ちょうども消す（verifyToken の無効と同じ）
     });
   });
 

@@ -53,8 +53,8 @@ export async function verifyToken(token: string): Promise<string | null> {
     return null; // トークンが見つからない
   }
 
-  // 有効期限チェック
-  if (verificationToken.expires_at < new Date()) {
+  // 有効期限チェック（期限ちょうどは無効。hasActiveVerificationToken の gt と同じ）
+  if (verificationToken.expires_at <= new Date()) {
     // 期限切れトークンを削除（失敗しても、無効であることは変わらない）
     await deleteVerificationToken(token);
     return null;
