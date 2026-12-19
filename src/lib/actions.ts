@@ -66,7 +66,7 @@ async function purgeStaleSignups() {
       },
     });
     await prisma.verification_tokens.deleteMany({
-      where: { expires_at: { lt: new Date(now) } },
+      where: { expires_at: { lte: new Date(now) } },
     });
   } catch (err) {
     if (isDatabaseUnavailableError(err)) {

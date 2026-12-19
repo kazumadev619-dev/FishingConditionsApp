@@ -243,6 +243,9 @@ docs/superpowers/
 # 大文字の名前も無視する（CI の git は大文字小文字を区別する）
 *.[kK][eE][yY]
 *_[rR][sS][aA]
+*.[pP]12
+*.[pP][fF][xX]
+[iI][dD]_[eE][dD]25519
 *[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG]*
 # 環境別の .env.* も無視する。雛形の .env.example だけは追跡する
 .[eE][nN][vV]

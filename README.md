@@ -59,7 +59,7 @@
 
 | 項目       | バージョン                                              |
 | ---------- | ------------------------------------------------------- |
-| Node.js    | 26.14.0（`docker/Dockerfile`、CI は `26.x`）             |
+| Node.js    | 26.15.1（`docker/Dockerfile`、CI は `26.x`）             |
 | TypeScript | 6.0.3（`type-check` は `typescript-7` `7.0.2` を使用） |
 
 ### Phase 1: MVP技術スタック

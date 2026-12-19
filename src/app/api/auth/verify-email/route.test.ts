@@ -273,3 +273,49 @@ describe('POST /api/auth/verify-email（反証）', () => {
     expect(location(await post('token-1'))).toBe('/auth/verification-success');
   });
 });
+
+// 反証テスト（Antigravity が「期限ちょうどの境界と削除の競合」の観点で提案し、実装者が取り込んだ。仕様: #549、docs/reference/authentication.md）
+describe('POST /api/auth/verify-email（期限ちょうど）', () => {
+  const NOW = new Date('2026-12-19T00:00:00.000Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('期限の1ms前は確認済みにし、期限ちょうどは確認済みにせず invalid_token にする', async () => {
+    givenToken(1);
+    givenUser();
+    const valid = await post('token-1');
+    expect(location(valid)).toBe('/auth/verification-success');
+    expect(prisma.users.update).toHaveBeenCalledTimes(1);
+
+    vi.mocked(prisma.users.update).mockClear();
+    vi.mocked(prisma.verification_tokens.delete).mockClear();
+    givenToken(0);
+    const exact = await post('token-1');
+    expect(exact.status).toBe(303);
+    expect(location(exact)).toBe(errorPage('invalid_token'));
+    expect(prisma.users.update).not.toHaveBeenCalled();
+    tokenDeleted();
+  });
+
+  it('期限ちょうどに削除が競合（P2025）しても、500 にせず invalid_token と warn で返す', async () => {
+    givenToken(0);
+    givenUser();
+    vi.mocked(prisma.verification_tokens.delete).mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Record to delete does not exist.', {
+        code: 'P2025',
+        clientVersion: 'test',
+      }),
+    );
+
+    const res = await post('token-1');
+    expect(res.status).toBe(303);
+    expect(location(res)).toBe(errorPage('invalid_token'));
+    expect(prisma.users.update).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});

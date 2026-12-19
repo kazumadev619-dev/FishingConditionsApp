@@ -386,6 +386,40 @@ class GlobTest(unittest.TestCase):
         self.assertIsNotNone(secret_guard.check_bash("cat '[g-c]' .env.local", cwd=str(self.cwd)))
 
 
+class IsSecretFileCaseTest(unittest.TestCase):
+    """APFS などは大文字小文字を区別しない。名前の大文字を変えても止める（#596）。"""
+
+    LOWER = [".env", ".env.local", "server.key", "cert.pem", "bundle.p12", "bundle.pfx", "id_rsa", "id_ed25519", "deploy_rsa", ".npmrc", ".netrc", "credentials"]
+    SAFE = [".env.example", ".env.sample", ".env.template", ".env.dist"]
+
+    def test_小文字で止める名前は大文字や混在でも止める(self):
+        for name in self.LOWER:
+            for variant in (name.upper(), name.title()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_file(variant))
+                    self.assertTrue(secret_guard.is_secret_file("/Users/someone/proj/" + variant))
+
+    def test_Secrets_YAMLも止める(self):
+        self.assertTrue(secret_guard.is_secret_file("k8s/Secrets.YAML"))
+
+    def test_大文字を足しても通す名前は通したまま(self):
+        for name in self.SAFE:
+            for variant in (name, name.upper(), name.title()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_file(variant))
+
+    def test_暗号化済みの名前は今まで通り通す(self):
+        self.assertFalse(secret_guard.is_secret_file("k8s/secret.enc.yaml"))
+
+    def test_ENCが大文字の名前は暗号化済みとみなさず止める(self):
+        self.assertTrue(secret_guard.is_secret_file("k8s/secret.ENC.yaml"))
+
+    def test_Readでも大文字の名前を止める(self):
+        for path in [".ENV", "ID_RSA", "Server.KEY"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+
 class ReadTest(unittest.TestCase):
     def test_block(self):
         for path in ["/Users/someone/proj/.env.local", ".env", "/home/pi/.kube/config", "k8s/secret.yaml"]:
