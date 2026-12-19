@@ -116,7 +116,9 @@
 
 1. ユーザーがログインページ (`/login`) または登録ページ (`/register`) で「Googleでログイン」ボタンをクリックします。
 2. `signIn('google', { callbackUrl: '/dashboard' })` が呼び出され、Google OAuth画面へリダイレクトされます。
-3. ユーザーがGoogleアカウントで認証します。
+   認可の要求には、常に `prompt=select_account` を付けます（Google のプロバイダー設定 `src/auth/providers/google.ts` の1か所）。Google にログイン済みのブラウザでも、毎回アカウントの選択画面が出ます（[#554](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/554)）。
+3. ユーザーがアカウントの選択画面で使うアカウントを選び、Googleアカウントで認証します。
+   選択画面は本人確認ではありません。端末を使える人なら、画面に出たアカウントをそのまま選べます。
 4. `/api/auth/callback/google` へリダイレクトされ、`src/auth/index.ts` の `signIn` コールバックが実行されます。
    Google のプロフィールの `email_verified` が `true` でなければ、ここで拒否します。
 5. **連携済みの場合**（Google の `sub` が `identities` にある）:
@@ -150,7 +152,7 @@
 制約:
 
 - ログアウトは、そのブラウザのセッション Cookie（`authjs.session-token`。HTTPS では `__Secure-` 付き）を消すだけで、サーバー側の失効はしません。セッションは JWT で、サーバーに発行済みトークンの記録がないためです（`src/auth/config.ts`）。ログアウトの前に写し取られたトークン（盗まれた場合を含む）は、ログアウトのあとも期限（ログインから7日）まで使えます。
-- Google からはログアウトしません。消えるのはこのアプリのセッションだけです。Google にログインしたままのブラウザでは、「Googleでログイン」を押すと、パスワードを入力せずに同じアカウントへ戻れる可能性があります（Google 側の画面は未確認）。
+- Google からはログアウトしません。消えるのはこのアプリのセッションだけです。Google にログインしたままのブラウザでも、「Googleでログイン」を押すと、毎回アカウントの選択画面が出ます（`prompt=select_account`。「4. Google OAuth認証」）。ただし選択画面は本人確認ではないので、画面に出たアカウントを選べば、パスワードを入力せずに同じアカウントへ戻れます。
 
 セッションの期限は、ログインから7日です。使っても延びないので、7日ごとに再ログインします。Auth.js は JWT でも、セッションを読むたびに期限を延ばしたセッション Cookie を再発行します。ログアウトのあとにその応答が届くと、ログインした状態に戻る（[#553](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/553)）ため、次の応答では再発行を返しません（値のあるセッション Cookie の `Set-Cookie` を除きます）。
 
@@ -311,6 +313,7 @@ import { signIn } from 'next-auth/react';
 
 const handleGoogleSignIn = async () => {
   try {
+    // prompt=select_account は src/auth/providers/google.ts が付ける
     await signIn('google', { callbackUrl: '/dashboard' });
   } catch (error) {
     console.error('Google sign-in error:', error);
