@@ -3,7 +3,9 @@ import prisma from './prisma';
 import { hasActiveVerificationToken, verifyToken } from './token';
 
 vi.mock('./logger', () => ({ logger: { warn: vi.fn(), error: vi.fn() }, maskEmail: vi.fn() }));
-vi.mock('./prisma', () => ({ default: { verification_tokens: { count: vi.fn(), findUnique: vi.fn(), delete: vi.fn() } } }));
+vi.mock('./prisma', () => ({
+  default: { verification_tokens: { count: vi.fn(), findUnique: vi.fn(), delete: vi.fn() } },
+}));
 
 describe('hasActiveVerificationToken', () => {
   it('期限内のトークンだけを数える', async () => {
