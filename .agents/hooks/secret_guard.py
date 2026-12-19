@@ -54,7 +54,9 @@ def is_secret_file(path: str) -> bool:
     p = path.strip().rstrip("/")
     if not p:
         return False
-    base = p.rsplit("/", 1)[-1]
+    raw = p.rsplit("/", 1)[-1]
+    # APFS などは大文字小文字を区別しない。名前の判定は小文字にしてから行う
+    base = raw.lower()
     if base == ".env" or (base.startswith(".env.") and not SAFE_ENV_SUFFIX.search(base)):
         return True
     if base.endswith(KEY_SUFFIXES) or SSH_PRIVATE_KEY.search(base) or base in SECRET_BASENAMES:
@@ -64,7 +66,7 @@ def is_secret_file(path: str) -> bool:
         return True
     if KUBE_DIR.search(p):
         return True
-    if PLAIN_K8S_SECRET.search(base) and ".enc." not in base:
+    if PLAIN_K8S_SECRET.search(base) and ".enc." not in raw:
         return True
     return p.endswith(SECRET_PATH_SUFFIXES)
 
