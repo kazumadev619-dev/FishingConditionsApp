@@ -420,6 +420,39 @@ class IsSecretFileCaseTest(unittest.TestCase):
                 self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
 
 
+class IsSecretDirectoryCaseTest(unittest.TestCase):
+    """ディレクトリ名も大文字小文字を区別しない FS で素通りさせない（#596）。"""
+
+    DIRS = [".ssh", ".kube", ".gnupg", "age", "sops/age"]
+    NOT_SECRET = [".config", "agenda", ".sshd", "kube", "src"]
+
+    def test_小文字で止めるディレクトリは大文字や混在でも止める(self):
+        for name in self.DIRS:
+            for variant in (name, name.upper(), name.title(), name.swapcase()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_directory("/Users/someone/" + variant))
+                    self.assertTrue(secret_guard.is_secret_directory("/Users/someone/" + variant + "/"))
+
+    def test_Readでも大文字のディレクトリを止める(self):
+        for path in ["/Users/someone/.SSH", "/Users/someone/.Kube/", "/Users/someone/.config/SOPS/AGE"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+    def test_大文字のkube配下のファイルも止める(self):
+        for path in ["/home/pi/.KUBE/fishing-ci.yaml", "/home/pi/.Kube/config"]:
+            with self.subTest(path=path):
+                self.assertTrue(secret_guard.is_secret_file(path))
+
+    def test_通す名前は大文字にしても通したまま(self):
+        for name in self.NOT_SECRET:
+            for variant in (name, name.upper()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_directory("/Users/someone/" + variant))
+        for path in ["~/.kube/cache/discovery/x.json", "~/.KUBE/CACHE/discovery/x.json", "~/.Kube/http-cache/x"]:
+            with self.subTest(path=path):
+                self.assertFalse(secret_guard.is_secret_file(path))
+
+
 class ReadTest(unittest.TestCase):
     def test_block(self):
         for path in ["/Users/someone/proj/.env.local", ".env", "/home/pi/.kube/config", "k8s/secret.yaml"]:
