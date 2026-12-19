@@ -162,6 +162,12 @@ describe('秘密のファイルを追跡しない', () => {
     'SERVER.KEY',
     'deploy_rsa',
     'DEPLOY_RSA',
+    'bundle.p12',
+    'BUNDLE.P12',
+    'bundle.pfx',
+    'BUNDLE.PFX',
+    'id_ed25519',
+    'ID_ED25519',
     'kubeconfig',
     'KUBECONFIG',
   ];
