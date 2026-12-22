@@ -9,7 +9,7 @@
  */
 export const SMALL_BODY_LIMIT_BYTES = 4096;
 
-/** 本文を上限まで読む。Content-Length は偽れるので、読みながら数える。超えたら null */
+/** 本文を上限まで読む。Content-Length は実際の大きさと違うことがあるので、読みながら数える。超えたら null */
 export async function readBodyWithin(request: Request, maxBytes: number): Promise<string | null> {
   const reader = request.body?.getReader();
   if (!reader) return '';
