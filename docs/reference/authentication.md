@@ -39,7 +39,7 @@
 
 ### その他
 
-- `src/app/api/auth/[...nextauth]/route.ts`: `next-auth` が使用するAPIルートです。POST の本文は 4,096 バイトまで受け取り、超えると `next-auth` に渡さずに 413 を返します（[api-error-handling.md](./api-error-handling.md#エラーの分類と扱い)）。画面が送る本文は、Google ログインの開始が 99 バイト、ログアウトが 95 バイトです。
+- `src/app/api/auth/[...nextauth]/route.ts`: `next-auth` が使用するAPIルートです。POST の本文は 4,096 バイトまで受け取り、超えると `next-auth` に渡さずに 413 を返します（[api-error-handling.md](./api-error-handling.md#エラーの分類と扱い)）。値の理由は `src/lib/requestBody.ts` のコメントにあります。
 - `src/lib/actions.ts`: ユーザー登録 (`signup`) やログイン (`authenticate`) のためのサーバーアクションを定義しています。
 - `src/types/next-auth.d.ts`: Next-Authの型拡張（セッション/JWTトークンにユーザーIDを追加）。
 
