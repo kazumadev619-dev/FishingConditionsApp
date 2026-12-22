@@ -1,6 +1,6 @@
 /**
  * 釣りやすさスコア計算API
- * GET /api/scores?lat=35.6762&lon=139.6503&prefectureCode=13&portCode=12345&date=2025-12-24
+ * GET /api/scores?lat=35.6762&lon=139.6503&prefectureCode=13&portCode=2
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -17,6 +17,8 @@ import { withServerTiming } from '@/lib/serverTiming';
 import { getTideData } from '@/lib/tideService';
 import { getJapanDateTimeParts } from '@/lib/utils/dateUtils';
 import {
+  DATE_RANGE_DAYS,
+  isDateWithinRange,
   isValidDateString,
   PORT_CODE_REGEX,
   PREFECTURE_CODE_REGEX,
@@ -127,6 +129,13 @@ async function handleGet(request: NextRequest) {
     if (!isValidDateString(dateStr)) {
       return NextResponse.json(
         { error: 'Invalid date. Use an existing date in YYYY-MM-DD format' },
+        { status: 400 },
+      );
+    }
+
+    if (!isDateWithinRange(dateStr, now)) {
+      return NextResponse.json(
+        { error: `Invalid date. Must be within ${DATE_RANGE_DAYS} days of today (JST)` },
         { status: 400 },
       );
     }

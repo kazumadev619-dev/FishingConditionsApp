@@ -302,6 +302,18 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 
 応答には、不正だった値も上流の本文も入れない（`message` はログにだけ残る）。点を付けられない値を 0 点として扱う案は採らない（点と説明文が食い違うため）。
 
+## 潮汐とスコアの入力の形
+
+`/api/conditions/tide` と `/api/scores` は、次の形でない値に HTTP 400 を返す（`src/lib/validators/`）。上流は呼ばず、ログも出さない。
+
+| パラメータ | 通す形 |
+|---|---|
+| `prefectureCode` | 1〜2桁の数字。先頭に 0 を付けない（`2` は通り、`02` は 400。`0` は通る） |
+| `portCode` | 1〜4桁の数字。先頭に 0 を付けない |
+| `date` | 実在する `YYYY-MM-DD` で、日本時間の今日の前後7日まで。省略すると今日 |
+
+番号の書き方は、港のデータ（`code.csv`）に合わせている。
+
 ## `/api/scores` の上流の呼び出し
 
 `/api/scores` は、天気 API キーが未設定のとき `/api/weather` と同じく HTTP 503（`API_NOT_CONFIGURED`）を返す（#473）。スコアを計算するとき（キャッシュのミス、または `skipCache=true`）は、天気（OpenWeather）と潮汐（tide736）を並べて呼ぶ（`src/app/api/scores/route.ts`、#432）。互いに依存しないので、待ち時間は遅いほう 1 つぶんで済む。キャッシュにヒットしたときは、どちらも呼ばない。

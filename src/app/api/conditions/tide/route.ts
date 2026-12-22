@@ -7,7 +7,9 @@ import { withUserRateLimit } from '@/lib/rateLimit';
 import { withServerTiming } from '@/lib/serverTiming';
 import { getTideData } from '@/lib/tideService';
 import {
+  DATE_RANGE_DAYS,
   getTodayDateString,
+  isDateWithinRange,
   isValidDateString,
   PORT_CODE_REGEX,
   PREFECTURE_CODE_REGEX,
@@ -43,6 +45,13 @@ async function handleGet(request: NextRequest) {
 
     if (!isValidDateString(date)) {
       return createErrorResponse('Invalid date. Use an existing date in YYYY-MM-DD format', 400);
+    }
+
+    if (!isDateWithinRange(date)) {
+      return createErrorResponse(
+        `Invalid date. Must be within ${DATE_RANGE_DAYS} days of today (JST)`,
+        400,
+      );
     }
 
     if (!['day', 'week', 'month'].includes(range)) {
