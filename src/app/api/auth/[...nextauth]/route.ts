@@ -1,6 +1,7 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { handlers } from '@/auth'; // Referring to the auth.ts we just created
 import { withoutSessionCookie } from '@/auth/withoutSessionCookie';
+import { readBodyWithin, SMALL_BODY_LIMIT_BYTES } from '@/lib/requestBody';
 
 /**
  * /api/auth/session は、読むたびにセッション Cookie を再発行する。proxy.ts を通らないので、ここで除く。
@@ -17,4 +18,17 @@ const withoutReissueOnSession =
   };
 
 export const GET = withoutReissueOnSession(handlers.GET);
-export const POST = withoutReissueOnSession(handlers.POST);
+export const POST = withoutReissueOnSession(async (request) => {
+  const body = await readBodyWithin(request, SMALL_BODY_LIMIT_BYTES);
+  if (body === null) {
+    return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+  }
+
+  return handlers.POST(
+    new NextRequest(request.url, {
+      method: 'POST',
+      headers: request.headers,
+      body: body || undefined, // 空なら「本文なし」にする。空文字のままだと、Auth.js が JSON として読んで失敗する
+    }),
+  );
+});
