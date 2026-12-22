@@ -319,3 +319,58 @@ describe('POST /api/auth/verify-email（期限ちょうど）', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 });
+
+// 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」の本文の大きさ（4,096 バイトまで。超えたら 413）
+describe('POST /api/auth/verify-email（本文の大きさ）', () => {
+  const LIMIT = 4096;
+  const send = (body: BodyInit, headers?: Record<string, string>) =>
+    route.POST(
+      new NextRequest('https://app.test/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+        body,
+        duplex: 'half', // ReadableStream を渡すときに要る
+      } as unknown as ConstructorParameters<typeof NextRequest>[1]),
+    );
+  const formOfBytes = (n: number) => {
+    const head = 'token=token-1&pad=';
+    return head + 'a'.repeat(n - head.length);
+  };
+
+  it.each([
+    ['上限を1バイト超える本文', () => send(formOfBytes(LIMIT + 1))],
+    [
+      'Content-Length が実際より小さい本文',
+      () => send(formOfBytes(LIMIT + 1), { 'content-length': '10' }),
+    ],
+    [
+      'Content-Length が無く、小分けに届く本文',
+      () => send(new Blob([formOfBytes(LIMIT + 1)]).stream()),
+    ],
+  ])('%sは 413 で、トークンを照会しない', async (_name, request) => {
+    givenToken();
+    givenUser();
+
+    const response = await request();
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'Payload too large' });
+    expect(prisma.verification_tokens.findUnique).not.toHaveBeenCalled();
+    expect(prisma.users.update).not.toHaveBeenCalled();
+  });
+
+  it('上限ちょうどの本文は通す', async () => {
+    givenToken();
+    givenUser();
+
+    expect(location(await send(formOfBytes(LIMIT)))).toBe('/auth/verification-success');
+  });
+
+  it('符号化された token は、元の文字に戻して照会する', async () => {
+    await send('token=a%2Bb+c%26d');
+
+    expect(prisma.verification_tokens.findUnique).toHaveBeenCalledWith({
+      where: { token: 'a+b c&d' },
+    });
+  });
+});

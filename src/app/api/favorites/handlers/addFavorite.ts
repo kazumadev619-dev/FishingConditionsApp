@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { CONSTRAINTS, isViolationOf } from '@/lib/prismaConstraints';
 import { withUserRateLimit } from '@/lib/rateLimit';
+import { readBodyWithin, SMALL_BODY_LIMIT_BYTES } from '@/lib/requestBody';
 import { isValidUUID } from '@/lib/validators';
 import type {
   FavoriteAddResponse,
@@ -65,7 +66,11 @@ async function addFavorite(request: NextRequest, userId: string): Promise<AddFav
 
     let body: FavoriteRequest | null;
     try {
-      body = await request.json();
+      const text = await readBodyWithin(request, SMALL_BODY_LIMIT_BYTES);
+      if (text === null) {
+        return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+      }
+      body = JSON.parse(text);
     } catch {
       // 本文が JSON でないのは入力の誤り。500 にすると障害として数えられる（#330）
       return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
