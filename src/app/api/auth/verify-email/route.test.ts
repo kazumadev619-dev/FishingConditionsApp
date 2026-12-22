@@ -359,6 +359,16 @@ describe('POST /api/auth/verify-email（本文の大きさ）', () => {
     expect(prisma.users.update).not.toHaveBeenCalled();
   });
 
+  it('回数の上限を超えていれば、大きな本文でも 303 で rate_limited を先に返す', async () => {
+    vi.mocked(cache.increment).mockResolvedValue(11);
+
+    const response = await send(formOfBytes(LIMIT + 1));
+
+    expect(response.status).toBe(303);
+    expect(location(response)).toBe(errorPage('rate_limited'));
+    expect(prisma.verification_tokens.findUnique).not.toHaveBeenCalled();
+  });
+
   it('上限ちょうどの本文は通す', async () => {
     givenToken();
     givenUser();

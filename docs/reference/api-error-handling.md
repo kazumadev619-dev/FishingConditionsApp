@@ -331,7 +331,7 @@ API ルートごとの現状は、ここに書かない（コードが変わる�
 
 お気に入りの件数が1人あたりの上限に達したときの `POST /api/favorites` は 422 `{"error":"Favorites limit reached"}`。入力の検証（400）のあと、`locations` を作る前に判定する。登録済みの地点の再登録でも、上限に達していれば 409 でなく 422 を返す。
 
-本文を受け取るルートは、大きさに上限を設け、超えたら 413 `{"error":"Payload too large"}` を返す。大きさは `Content-Length` でなく、実際に届いたバイト数で数え、上限を超えたところで読むのをやめる（`src/lib/requestBody.ts` の `readBodyWithin`）。
+次の3つのルートは、本文の大きさに上限を設け、超えたら 413 `{"error":"Payload too large"}` を返す。大きさは `Content-Length` でなく、実際に届いたバイト数で数え、上限を超えたところで読むのをやめる（`src/lib/requestBody.ts` の `readBodyWithin`）。
 
 | ルート | 上限 | 判定の順 |
 |---|---|---|

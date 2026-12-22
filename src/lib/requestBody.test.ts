@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readBodyWithin } from './requestBody';
 
+// 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」の本文の大きさ（届いたバイト数で数え、上限を超えたところで読むのをやめる）
 describe('readBodyWithin', () => {
   it('上限を超えたところで読むのをやめ、残りを受け取らない', async () => {
     let sent = 0;
