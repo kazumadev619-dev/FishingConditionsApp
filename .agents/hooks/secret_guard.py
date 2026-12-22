@@ -500,10 +500,12 @@ FIND_REGEX_FLAGS = ("-regex", "-iregex")
 
 
 def find_start_points(args: List[str]) -> List[str]:
-    """find の開始点（前置きの旗 -H -L -P -D -On の後、式の最初の `-` で始まる語より前）。-D の値（tree など）も開始点に混ざるが、秘密の名前ではないので害がない。"""
+    """find の開始点（前置きの旗 -H -L -P -D x -On と、あれば `--` の後、式の最初の `-` で始まる語より前）。"""
     i = next(k for k, a in enumerate(args) if program(a) == "find") + 1
     while i < len(args) and (args[i] in ("-H", "-L", "-P") or args[i].startswith("-O") or args[i] == "-D"):
-        i += 1  # -D の値は開始点として見ても害がない
+        i += 2 if args[i] == "-D" else 1  # -D は値を取る
+    if i < len(args) and args[i] == "--":
+        i += 1
     points = []
     while i < len(args) and not args[i].startswith("-"):
         points.append(args[i])

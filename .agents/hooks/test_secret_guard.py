@@ -604,9 +604,14 @@ class FindStartPointTest(unittest.TestCase):
         self.assertIsNotNone(secret_guard.check_bash(f"find src docs .env -type f{self.EXEC}"))
 
     def test_前置きの旗の後ろの開始点も止める(self):
-        for flag in ["-L", "-H", "-P", "-L -H", "-D tree", "-O3"]:
+        for flag in ["-L", "-H", "-P", "-L -H", "-D tree", "-O3", "-D tree -L", "-D tree -H", "-D tree -O3", "-D tree -D rates", "-L -D tree"]:
             with self.subTest(flag=flag):
                 self.assertIsNotNone(secret_guard.check_bash(f"find {flag} .env{self.EXEC}"))
+
+    def test_オプション終端の後ろの開始点も止める(self):
+        for command in ["find -- .env", "find -L -- .env", "find -D tree -- .env", "find -- src .env"]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(secret_guard.check_bash(f"{command}{self.EXEC}"))
 
     def test_開始点が秘密でなければ通す(self):
         for command in [
@@ -616,6 +621,10 @@ class FindStartPointTest(unittest.TestCase):
             "find .env.example -exec cat {} +",
             "find -L src docs -exec cat {} +",
             "find .envrc-docs -exec cat {} +",
+            "find -D tree src -exec cat {} +",
+            "find -D tree -L src -exec cat {} +",
+            "find -- src -exec cat {} +",
+            "find -- -newer .env -exec cat {} +",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(secret_guard.check_bash(command))
