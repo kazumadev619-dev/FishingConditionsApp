@@ -342,7 +342,7 @@ API ルートごとの現状は、ここに書かない（コードが変わる�
 
 4,096 バイトは、通常の本文の大きさに対して十分な値として決めた。根拠は `src/lib/requestBody.ts` のコメントにある。
 
-`src/proxy.ts` を通る要求の本文は、128KB（131,072 バイト）まで読む（`next.config.mjs` の `experimental.proxyClientMaxBodySize`）。Next.js は、超えた要求を拒まず、超えた分を落としてルートに渡す。落ちるのは塊（最大 64KB）の単位なので、残りは 64KB を超え、上の表のルートはどれも 413 を返す。Server Action（登録とログイン）の本文もここを通る。通常は 2KB に満たない。この上限より大きな本文を受け取るルートや Server Action を足すときは、値を見直す。
+`src/proxy.ts` を通る要求の本文は、128KB（131,072 バイト）まで読む（`next.config.mjs` の `experimental.proxyClientMaxBodySize`）。Next.js は、超えた要求を拒まず、超えた分を落としてルートに渡す。落ちるのは塊（最大 64KB）の単位なので、残りは 64KB を超え、proxy を通る `POST /api/favorites` と `POST /api/client-errors` は 413 を返す。Server Action（登録とログイン）の本文もここを通る。通常は 2KB に満たない。128KB を超えると、本文の解析に失敗して 500 になる。この上限より大きな本文を受け取るルートや Server Action を足すときは、値を見直す。
 
 回数制限（429）の `warn` には、ルート名（`routeName`）と利用者 ID（`userId`）を載せる（`src/lib/rateLimit.ts` の `withUserRateLimit`。#476）。
 
