@@ -56,9 +56,9 @@ function path(i) {
   // 座標は小数 2 桁でキーになる。i から重ならない格子点を作る
   const lat = cached ? '35.68' : (25 + (i % 2000) * 0.01).toFixed(2);
   const lon = cached ? '139.65' : (125 + Math.floor(i / 2000) * 0.01).toFixed(2);
-  // 港コードは 1〜9999。使い切ったら都道府県コードを変える
+  // 港コードは 1〜9999。使い切ったら都道府県コードを変える。0 はスタブが 503 を返す港（0-24）を含むので使わない
   const port = cached ? 1 : (i % 9999) + 1;
-  const prefecture = cached ? 13 : Math.floor(i / 9999) % 100;
+  const prefecture = cached ? 13 : 1 + (Math.floor(i / 9999) % 99);
   switch (TARGET) {
     case 'floor':
       return '/api/weather?lat=x&lon=y'; // 入力検証で 400。認証とレート制限の後に返る

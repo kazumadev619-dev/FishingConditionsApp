@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '@/lib/logger';
 import { GET as tide } from './conditions/tide/route';
 import { GET as scores } from './scores/route';
 
@@ -23,6 +24,8 @@ vi.mock('@/lib/openWeatherService', () => ({
 const upstream = vi.fn();
 
 beforeEach(() => {
+  // import のときに出る警告も消すため、テストの前に消す
+  vi.clearAllMocks();
   vi.useFakeTimers({ now: new Date('2026-10-12T12:00:00+09:00'), toFake: ['Date'] });
   cacheMock.get.mockResolvedValue({ hit: false });
   cacheMock.set.mockResolvedValue(true);
@@ -39,7 +42,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 type Route = readonly [
@@ -55,31 +57,43 @@ const routes: Route[] = [
 const call = ([, GET, base]: Route, params: Record<string, string>) =>
   GET(new NextRequest(`https://app.test${base}${new URLSearchParams(params)}`));
 
+// 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（上流は呼ばず、ログも出さない）
+async function expectRejected(response: Response, error: string) {
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toBe(error);
+  expect(upstream).not.toHaveBeenCalled();
+  expect(cacheMock.get).not.toHaveBeenCalled();
+  expect(cacheMock.set).not.toHaveBeenCalled();
+  expect(logger.info).not.toHaveBeenCalled();
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(logger.error).not.toHaveBeenCalled();
+}
+
 // 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」
 describe.each(routes)('%s の都道府県コードと港コードの形', (...route) => {
   it.each(['02', '00', '013', '100', '1a', '-1', '１３', '13\n'])(
-    '都道府県コード %j は 400 を返し、上流もキャッシュも使わない',
+    '都道府県コード %j は 400 を返し、上流もキャッシュもログも使わない',
     async (prefectureCode) => {
       const response = await call(route, { prefectureCode, portCode: '2' });
 
-      expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe('Invalid prefectureCode format');
-      expect(upstream).not.toHaveBeenCalled();
-      expect(cacheMock.set).not.toHaveBeenCalled();
+      await expectRejected(response, 'Invalid prefectureCode format');
     },
   );
 
   it.each(['02', '00', '0002', '10000', '1'.repeat(20), '2a', 'abc', '-1', '２', '2\n'])(
-    '港コード %j は 400 を返し、上流もキャッシュも使わない',
+    '港コード %j は 400 を返し、上流もキャッシュもログも使わない',
     async (portCode) => {
       const response = await call(route, { prefectureCode: '13', portCode });
 
-      expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe('Invalid portCode format');
-      expect(upstream).not.toHaveBeenCalled();
-      expect(cacheMock.set).not.toHaveBeenCalled();
+      await expectRejected(response, 'Invalid portCode format');
     },
   );
+
+  it.each(['0', '99'])('都道府県コード %j は通る', async (prefectureCode) => {
+    const response = await call(route, { prefectureCode, portCode: '2' });
+
+    expect(response.status).toBe(200);
+  });
 
   it.each(['0', '9999'])('港コード %j は通る', async (portCode) => {
     const response = await call(route, { prefectureCode: '13', portCode });
@@ -118,16 +132,11 @@ describe.each(routes)('%s の日付の範囲', (...route) => {
     });
 
     it.each(['2026-10-04', '2026-10-20', '2016-10-12', '2036-10-12'])(
-      '%s は 400 を返し、上流もキャッシュも使わない',
+      '%s は 400 を返し、上流もキャッシュもログも使わない',
       async (date) => {
         const response = await call(route, { prefectureCode: '13', portCode: '2', date });
 
-        expect(response.status).toBe(400);
-        expect((await response.json()).error).toBe(
-          'Invalid date. Must be within 7 days of today (JST)',
-        );
-        expect(upstream).not.toHaveBeenCalled();
-        expect(cacheMock.set).not.toHaveBeenCalled();
+        await expectRejected(response, 'Invalid date. Must be within 7 days of today (JST)');
       },
     );
   });
