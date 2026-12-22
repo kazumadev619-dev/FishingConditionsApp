@@ -585,6 +585,60 @@ class FindWholenameRegexTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
 
+class FindStartPointTest(unittest.TestCase):
+    """find の開始点に秘密のファイル名を直接書く形も止める（#616）。名前の旗を使わないので旗の判定では見えない。"""
+
+    EXEC = " -exec cat {} +"
+
+    def run_hook(self, command):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/tmp"}
+        return subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+
+    def test_開始点の秘密のファイル名は止める(self):
+        for start in [".env", "./config/.env.production", ".ENV", "./sub/ID_RSA", "k8s/secret.yaml", "server.key"]:
+            with self.subTest(start=start):
+                self.assertIsNotNone(secret_guard.check_bash(f"find {start}{self.EXEC}"))
+
+    def test_複数の開始点のどれかが秘密なら止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(f"find src .env docs{self.EXEC}"))
+        self.assertIsNotNone(secret_guard.check_bash(f"find src docs .env -type f{self.EXEC}"))
+
+    def test_前置きの旗の後ろの開始点も止める(self):
+        for flag in ["-L", "-H", "-P", "-L -H", "-D tree", "-O3"]:
+            with self.subTest(flag=flag):
+                self.assertIsNotNone(secret_guard.check_bash(f"find {flag} .env{self.EXEC}"))
+
+    def test_開始点が秘密でなければ通す(self):
+        for command in [
+            "find . -name '*.ts' -exec cat {} +",
+            "find src -type f -exec cat {} +",
+            "find /tmp/x -exec ls {} +",
+            "find .env.example -exec cat {} +",
+            "find -L src docs -exec cat {} +",
+            "find .envrc-docs -exec cat {} +",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+    def test_旗より後ろの名前は開始点として見ない(self):
+        # `-newer .env` などの値は開始点ではない。中身を出す形ではないので通す
+        self.assertIsNone(secret_guard.check_bash("find src -newer .env -exec cat {} +"))
+
+    def test_中身を出さないfindは通す(self):
+        self.assertIsNone(secret_guard.check_bash("find .env -type f"))
+
+    def test_hookをstdinのJSONで呼んでも止める(self):
+        for command in ["find .env -exec cat {} +", "find -L ./config/.env.production -exec cat {} +", "find src .ENV -exec cat {} +"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_hook(command).returncode, 2)
+
+    def test_hookをstdinのJSONで呼んで普通のfindは通す(self):
+        for command in ["find src -type f -exec cat {} +", "find .env.example -exec cat {} +"]:
+            with self.subTest(command=command):
+                result = self.run_hook(command)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
 class ProgramCaseTest(unittest.TestCase):
     """APFS などはコマンド名の大文字小文字を区別しない。大文字で書いても止める（#616）。"""
 

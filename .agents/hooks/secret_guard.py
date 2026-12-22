@@ -499,6 +499,18 @@ FIND_NAME_FLAGS = ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholen
 FIND_REGEX_FLAGS = ("-regex", "-iregex")
 
 
+def find_start_points(args: List[str]) -> List[str]:
+    """find の開始点（前置きの旗 -H -L -P -D x -On の後、式の最初の `-` で始まる語より前）。"""
+    i = next(k for k, a in enumerate(args) if program(a) == "find") + 1
+    while i < len(args) and (args[i] in ("-H", "-L", "-P") or args[i].startswith("-O") or args[i] == "-D"):
+        i += 1  # -D の値は開始点として見ても害がない
+    points = []
+    while i < len(args) and not args[i].startswith("-"):
+        points.append(args[i])
+        i += 1
+    return points
+
+
 def rule_find(cmd: SimpleCommand) -> Optional[str]:
     args = cmd.args
     if not any(program(a) == "find" for a in args):
@@ -506,7 +518,8 @@ def rule_find(cmd: SimpleCommand) -> Optional[str]:
     patterns = [(args[i + 1], a in ("-iname", "-ipath", "-iwholename")) for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
     regexes = [(args[i + 1], a == "-iregex") for i, a in enumerate(args) if a in FIND_REGEX_FLAGS and i + 1 < len(args)]
     dumpers = [program(a) for a in args if program(a) in DUMPERS or program(a) in GREP_QUIET_FLAGS]
-    if dumpers and (any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns) or any(regex_hits_secret(p, ic) for p, ic in regexes)):
+    starts = any(is_secret_file(a) for a in find_start_points(args))
+    if dumpers and (starts or any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns) or any(regex_hits_secret(p, ic) for p, ic in regexes)):
         return f"`find ... -exec {dumpers[0]}` で秘密のファイルの中身を出そうとしている"
     return None
 
