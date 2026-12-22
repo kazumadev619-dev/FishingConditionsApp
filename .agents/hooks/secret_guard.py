@@ -22,6 +22,7 @@ import os
 import re
 import shlex
 import sys
+import warnings
 from typing import List, Optional, Set, Tuple
 
 MAX_DEPTH = 5
@@ -122,7 +123,7 @@ def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES, ignore_case: boo
         return False
 
 
-def regex_hits_secret(pattern: str, ignore_case: bool = False, samples=SECRET_GLOB_SAMPLES) -> bool:
+def regex_hits_secret(pattern: str, ignore_case: bool = False) -> bool:
     """`find -regex` が秘密のファイル名に当たりうるか。find は全パスに完全一致で比べる。
 
     shortcut: 既定の emacs 構文は 括弧と `|` のバックスラッシュの有無の入れ替えだけで Python に直す。他の構文（`[[:alpha:]]` など）は
@@ -132,10 +133,12 @@ def regex_hits_secret(pattern: str, ignore_case: bool = False, samples=SECRET_GL
     flags = re.IGNORECASE if ignore_case else 0
     for candidate in (pattern, swapped):
         try:
-            rx = re.compile(candidate, flags)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # `[[:alpha:]]` で FutureWarning が stderr に出る
+                rx = re.compile(candidate, flags)
         except re.error:
             continue
-        if any(rx.fullmatch(prefix + sample) for sample in samples for prefix in ("", "./", "./sub/")):
+        if any(rx.fullmatch(prefix + sample) for sample in SECRET_GLOB_SAMPLES for prefix in ("", "./", "./sub/")):
             return True
     return False
 

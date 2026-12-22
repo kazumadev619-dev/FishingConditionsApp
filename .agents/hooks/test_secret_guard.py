@@ -576,6 +576,10 @@ class FindWholenameRegexTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.run_hook(command).returncode, 2)
 
+    def test_POSIX文字クラスの正規表現でもstderrに警告を出さない(self):
+        result = self.run_hook(r"find src -regex '.*/[[:alpha:]]*\.tsx' -exec cat {} +")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
     def test_hookをstdinのJSONで呼んで普通のfindは通す(self):
         result = self.run_hook(r"find src -regex '.*\.tsx' -exec cat {} +")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
