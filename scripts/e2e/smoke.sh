@@ -39,6 +39,13 @@ check "/readyz が 200（DB と Redis に届く）" "$(code "$APP_URL/readyz")" 
 check "未ログインの /api/favorites は 401" "$(code "$APP_URL/api/favorites")" 401
 check "Cookie を付けた /api/favorites は 200（JWT が通る）" "$(code -H "Cookie: $COOKIE" "$APP_URL/api/favorites")" 200
 
+# proxy が読む本文の上限（128KB）は、ルートの判定を変えない（docs/reference/api-error-handling.md）。
+# 空白のあとに JSON を置くので、末尾まで届いたときだけ 204 になる
+client_error() { printf "%*s" "$1" '{"source":"window-error","message":"e2e smoke"}' |
+  code -H "Cookie: $COOKIE" -H 'Content-Type: application/json' --data-binary @- "$APP_URL/api/client-errors"; }
+check "/api/client-errors は上限ちょうど（21,724 バイト）の本文を末尾まで受け取る" "$(client_error 21724)" 204
+check "/api/client-errors は 128KB を超える本文（131,073 バイト）に 413 を返す" "$(client_error 131073)" 413
+
 # 画面と同じログインの流れ。転送先が APP_URL と同じホストで、Cookie が届くこと。
 # 127.0.0.1 と localhost が混ざると、ブラウザは Cookie を送らず未ログインに戻される
 loc=$(login "$(field verified.email)" "$(field verified.password)")
