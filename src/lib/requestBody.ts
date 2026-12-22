@@ -5,7 +5,7 @@
  * お気に入りの登録は、地点名を上限（200 文字）まで日本語で埋めても 700 バイトに満たない。
  * Auth.js の POST は、Google ログインの開始が 99 バイト、ログアウトが 95 バイト（どちらも callbackUrl は
  * 固定）。パスワードのログインを直接送っても、最大の長さ（メール 255 文字、日本語のパスワード 128 文字、
- * 本番の絶対 URL の callbackUrl）で 1,559 バイト。
+ * 本番の絶対 URL の callbackUrl）で 1,561 バイト。
  * 項目の多い client-errors は、専用の上限（`CLIENT_ERROR_LIMITS.bodyBytes`）を使う。
  */
 export const SMALL_BODY_LIMIT_BYTES = 4096;

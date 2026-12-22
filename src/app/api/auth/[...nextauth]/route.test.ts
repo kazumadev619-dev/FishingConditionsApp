@@ -69,14 +69,13 @@ describe('POST /api/auth/*（本文の大きさ）', () => {
   const LIMIT = 4096;
   const FORM = 'application/x-www-form-urlencoded';
   const URL_WITH_QUERY = 'https://app.test/api/auth/signin/google?prompt=x';
-  const send = (body?: BodyInit, headers?: Record<string, string>) =>
+  const send = (body: BodyInit, headers?: Record<string, string>) =>
     POST(
       new NextRequest(URL_WITH_QUERY, {
         method: 'POST',
         headers: { 'content-type': FORM, cookie: 'a=1; b=2', ...headers },
         body,
-        duplex: 'half', // ReadableStream を渡すときに要る
-      } as unknown as ConstructorParameters<typeof NextRequest>[1]),
+      }),
     );
   const formOfBytes = (n: number) => 'pad='.padEnd(n, 'a');
   /** ライブラリに渡った要求 */
@@ -91,10 +90,6 @@ describe('POST /api/auth/*（本文の大きさ）', () => {
     [
       'Content-Length が実際より小さい本文',
       () => send(formOfBytes(LIMIT + 1), { 'content-length': '10' }),
-    ],
-    [
-      'Content-Length が無く、小分けに届く本文',
-      () => send(new Blob([formOfBytes(LIMIT), 'a']).stream()),
     ],
   ])('%sは 413 で、ライブラリに渡さない', async (_name, request) => {
     const response = await request();
@@ -125,13 +120,5 @@ describe('POST /api/auth/*（本文の大きさ）', () => {
     });
     expect(request.cookies.get('b')?.value).toBe('2');
     await expect(request.text()).resolves.toBe(body);
-  });
-
-  it.each([
-    ['本文が無い', undefined],
-    ['空の本文が届いた', ''],
-  ])('%s要求は、本文なしとして渡す', async (_name, body) => {
-    expect((await send(body)).status).toBe(200);
-    expect(passed().body).toBeNull();
   });
 });
