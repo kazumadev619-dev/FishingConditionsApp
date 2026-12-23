@@ -524,6 +524,67 @@ class FindIgnoreCaseGlobTest(unittest.TestCase):
         self.assertFalse(secret_guard.glob_hits_secret("README*", ignore_case=True))
 
 
+class FindWholenameRegexTest(unittest.TestCase):
+    """find の -iwholename・-regex・-iregex も、秘密のファイル名に当たれば止める（#616）。"""
+
+    EXEC = " -exec cat {} +"
+
+    def run_hook(self, command):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/tmp"}
+        return subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+
+    def test_iwholenameは大文字でも止める(self):
+        for pattern in ["*/.ENV", "./.E*", "*/ID_R*", "*/SERVER.K*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -iwholename '{pattern}'{self.EXEC}"))
+
+    def test_wholenameは今まで通り止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(f"find . -wholename '*/.env'{self.EXEC}"))
+
+    def test_regexは秘密の名前に当たれば止める(self):
+        for pattern in [r".*\.env", r".*/\.env\..*", r".*/id_rsa", r".*/server\.key", r".*/\(\.env\|id_rsa\)", r".*/\.env.*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -regex '{pattern}'{self.EXEC}"))
+
+    def test_regexは大文字小文字を区別する(self):
+        self.assertIsNone(secret_guard.check_bash(r"find . -regex '.*/\.ENV' -exec cat {} +"))
+
+    def test_iregexは大文字でも止める(self):
+        for pattern in [r".*/\.ENV", r".*/ID_RSA", r".*/SERVER\.KEY"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -iregex '{pattern}'{self.EXEC}"))
+
+    def test_regextypeを変えた拡張正規表現も止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(r"find . -regextype posix-extended -regex '.*/(\.env|id_rsa)' -exec cat {} +"))
+
+    def test_秘密と無関係な検索は通す(self):
+        for command in [
+            "find . -name '*.ts' -exec cat {} +",
+            r"find src -regex '.*\.tsx' -exec cat {} +",
+            r"find src -iregex '.*\.TSX' -exec cat {} +",
+            "find src -iwholename '*/README*' -exec cat {} +",
+            r"find . -regex '.*/package\.json' -exec cat {} +",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+    def test_壊れた正規表現で落ちない(self):
+        self.assertIsNone(secret_guard.check_bash("find . -regex '*(' -exec cat {} +"))
+
+    def test_hookをstdinのJSONで呼んでも止める(self):
+        for command in [r"find . -regex '.*\.env' -exec cat {} +", "find . -iwholename '*/.ENV' -exec cat {} +", r"find . -iregex '.*/ID_RSA' -exec cat {} +"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_hook(command).returncode, 2)
+
+    def test_POSIX文字クラスの正規表現でもstderrに警告を出さない(self):
+        result = self.run_hook(r"find src -regex '.*/[[:alpha:]]*\.tsx' -exec cat {} +")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_hookをstdinのJSONで呼んで普通のfindは通す(self):
+        result = self.run_hook(r"find src -regex '.*\.tsx' -exec cat {} +")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
 class ProgramCaseTest(unittest.TestCase):
     """APFS などはコマンド名の大文字小文字を区別しない。大文字で書いても止める（#616）。"""
 
