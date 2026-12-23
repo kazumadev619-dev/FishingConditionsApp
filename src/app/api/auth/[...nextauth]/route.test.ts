@@ -63,3 +63,62 @@ describe.each([
     },
   );
 });
+
+// 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」の本文の大きさ（4,096 バイトまで。超えたら 413）
+describe('POST /api/auth/*（本文の大きさ）', () => {
+  const LIMIT = 4096;
+  const FORM = 'application/x-www-form-urlencoded';
+  const URL_WITH_QUERY = 'https://app.test/api/auth/signin/google?prompt=x';
+  const send = (body: BodyInit, headers?: Record<string, string>) =>
+    POST(
+      new NextRequest(URL_WITH_QUERY, {
+        method: 'POST',
+        headers: { 'content-type': FORM, cookie: 'a=1; b=2', ...headers },
+        body,
+      }),
+    );
+  const formOfBytes = (n: number) => 'pad='.padEnd(n, 'a');
+  /** ライブラリに渡った要求 */
+  const passed = () => handlers.POST.mock.calls[0][0] as NextRequest;
+
+  beforeEach(() => {
+    handlers.POST.mockResolvedValue(upstream());
+  });
+
+  it.each([
+    ['上限を1バイト超える本文', () => send(formOfBytes(LIMIT + 1))],
+    [
+      'Content-Length が実際より小さい本文',
+      () => send(formOfBytes(LIMIT + 1), { 'content-length': '10' }),
+    ],
+  ])('%sは 413 で、ライブラリに渡さない', async (_name, request) => {
+    const response = await request();
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'Payload too large' });
+    expect(handlers.POST).not.toHaveBeenCalled();
+  });
+
+  it('上限ちょうどの本文は、そのまま渡す', async () => {
+    expect((await send(formOfBytes(LIMIT))).status).toBe(200);
+    await expect(passed().text()).resolves.toBe(formOfBytes(LIMIT));
+  });
+
+  it.each([
+    ['フォーム', FORM, 'csrfToken=t&callbackUrl=%2Fdashboard&name=%E6%B5%B7+a'],
+    ['JSON', 'application/json', '{"csrfToken":"t","data":{"name":"海"}}'],
+  ])('%sの本文は、URL・メソッド・ヘッダー・Cookie とともに変えずに渡す', async (_n, type, body) => {
+    await send(body, { 'content-type': type, 'x-auth-return-redirect': '1' });
+
+    const request = passed();
+    expect(request.url).toBe(URL_WITH_QUERY);
+    expect(request.method).toBe('POST');
+    expect(Object.fromEntries(request.headers)).toEqual({
+      'content-type': type,
+      cookie: 'a=1; b=2',
+      'x-auth-return-redirect': '1',
+    });
+    expect(request.cookies.get('b')?.value).toBe('2');
+    await expect(request.text()).resolves.toBe(body);
+  });
+});

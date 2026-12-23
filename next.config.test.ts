@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import nextConfig from './next.config.mjs';
+import { CLIENT_ERROR_LIMITS } from './src/lib/clientErrors';
 
 /**
  * headers() を呼んで結果を返す。
@@ -130,5 +131,19 @@ describe('CSP', () => {
     expect(d['font-src']).toContain('https://fonts.gstatic.com');
     // ベクタータイルのデコードが blob: の Worker で走る
     expect(d['worker-src']).toContain('blob:');
+  });
+});
+
+// 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」の proxy が読む本文の大きさ（128KB）
+describe('proxy が読む本文の大きさ', () => {
+  const limit = nextConfig.experimental?.proxyClientMaxBodySize;
+
+  it('128KB までにする', () => {
+    expect(limit).toBe(131_072);
+  });
+
+  it('上限をまたいだ塊（最大 64KB）が落ちても、残りがルートの最大の上限を超える', () => {
+    // 128KB を超えた本文にも、ルートが 413 を返すため
+    expect(Number(limit) - 65_536).toBeGreaterThan(CLIENT_ERROR_LIMITS.bodyBytes);
   });
 });
