@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { CLIENT_ERROR_LIMITS, CLIENT_ERROR_SOURCES } from '@/lib/clientErrors';
 import { logger } from '@/lib/logger';
 import { withUserRateLimit } from '@/lib/rateLimit';
+import { readBodyWithin } from '@/lib/requestBody';
 
 const bodySchema = z.strictObject({
   source: z.enum(CLIENT_ERROR_SOURCES),
@@ -21,25 +22,6 @@ const bodySchema = z.strictObject({
   digest: z.string().max(CLIENT_ERROR_LIMITS.digest).optional(),
   path: z.string().max(CLIENT_ERROR_LIMITS.path).optional(),
 });
-
-/** 本文を上限まで読む。Content-Length は偽れるので、読みながら数える。超えたら null */
-async function readBodyWithin(request: NextRequest, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  const decoder = new TextDecoder();
-  let text = '';
-  let bytes = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
 
 export const POST = (request: NextRequest) =>
   withUserRateLimit('client-errors', (userId) => handlePost(request, userId));
