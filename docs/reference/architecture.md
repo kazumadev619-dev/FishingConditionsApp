@@ -501,7 +501,7 @@ sequenceDiagram
 - **対策**: メール検証トークンシステムの実装
   - 通常登録時：ユーザー作成後、検証メールを送信（`users.email_verified_at`はnull）
   - Google ログイン時：メールの一致だけでは連携しない。確認済みのアカウントと一致すれば拒否（AccessDenied）し、未確認の行は削除して作り直す
-  - 検証完了後：`users.email_verified_at`を更新する。リンクを開くだけでは確定せず、ボタンの POST で確定する
+  - 検証完了後：`users.email_verified_at`を更新する。リンクを開くだけでは確定せず、登録したときのパスワードを入れたボタンの POST で確定する
 - **トークン管理**:
   - 64文字のランダム文字列（`crypto.randomBytes(32)`）
   - 有効期限1時間
