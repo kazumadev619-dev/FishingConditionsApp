@@ -2,7 +2,7 @@
 
 > - **状態**: 説明（参考）
 > - **対応する実装**: `src/auth/`
-> - **最終確認**: 2026-12-05（#482 の3で、ログインの DB 障害の分岐を足した。Google ログインの失敗の行き先を足した。図は実行して確かめていない）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
+> - **最終確認**: 2026-12-24（メール確認で、登録したときのパスワードを確かめる手順と、違うときの戻り先を足した）。2026-12-05（#482 の3で、ログインの DB 障害の分岐を足した。Google ログインの失敗の行き先を足した。図は実行して確かめていない）。2026-11-20（#388 で、読んで実装と突き合わせて直した。実行はしていない）
 
 このドキュメントでは、Fishing Conditions Appの認証システムのフロー図とシーケンス図を提供します。
 
@@ -118,8 +118,9 @@ sequenceDiagram
             User->>User: メール確認
             User->>User: 検証リンククリック
             User->>UI: /auth/verify-email?token=xxx
-            User->>UI: 確認ボタンを押す
-            UI->>DB: POST /api/auth/verify-email<br/>トークン検証・email_verified_at更新
+            User->>UI: 登録したときのパスワードを入れて<br/>確認ボタンを押す
+            UI->>DB: POST /api/auth/verify-email<br/>トークンとパスワードを検証・email_verified_at更新
+            Note over UI,DB: パスワードが違うときは、入れ直せる同じ画面へ戻る<br/>（/auth/verify-email、error=password）
             DB-->>UI: 成功
             UI->>UI: /auth/verification-successへ
             UI-->>User: 検証完了メッセージ
