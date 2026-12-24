@@ -147,3 +147,11 @@ describe('proxy が読む本文の大きさ', () => {
     expect(Number(limit) - 65_536).toBeGreaterThan(CLIENT_ERROR_LIMITS.bodyBytes);
   });
 });
+
+describe('next dev による AGENTS.md の書き換え', () => {
+  it('Next.js の節を足す設定を、どちらも無効にする', () => {
+    // 既定値は有効なので、項目が消えたときも落ちるよう false と比べる
+    expect(nextConfig.agentRules).toBe(false);
+    expect(nextConfig.experimental?.agentUpgrade).toBe(false);
+  });
+});
