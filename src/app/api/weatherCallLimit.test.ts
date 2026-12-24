@@ -30,15 +30,11 @@ describe('天気の上限に届いたとき、天気を使うルートは同じ�
   it.each([
     ['/api/weather（現在）', weather, '/api/weather?lat=35.6&lon=139.7'],
     ['/api/weather（予報）', weather, '/api/weather?lat=35.6&lon=139.7&type=forecast'],
-    [
-      '/api/scores',
-      scores,
-      '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&date=2026-11-01',
-    ],
+    ['/api/scores', scores, '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2'],
     [
       '/api/scores（skipCache）',
       scores,
-      '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&date=2026-11-01&skipCache=true',
+      '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&skipCache=true',
     ],
   ] as const)('%s', async (_name, GET, url) => {
     const response = await GET(new NextRequest(`https://app.test${url}`));
