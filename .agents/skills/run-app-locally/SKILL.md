@@ -32,7 +32,7 @@ npx dotenv -e .env.local -- prisma migrate status    # "Database schema is up to
 
 `run_in_background` で `npm run dev` を起動し、`/healthz` が返るまで待つ。
 
-`next dev` が `AGENTS.md` に Next.js の節を足す機能は、`next.config.mjs` の `agentRules: false` と `experimental.agentUpgrade: false` で止めている。**終わったら `git diff AGENTS.md CLAUDE.md` を見て、自分の起動で増えた追記があれば戻し、ユーザーに伝える。**
+**Claude が `next dev` を起動すると、Next.js がリポジトリの `AGENTS.md` にブロックを書き足す**（`<!-- BEGIN:nextjs-agent-rules -->`）。書き足す先は `AGENTS.md` があればそちら、無ければ `CLAUDE.md`（next 16.3 の `generate-agent-files.js`）で、このリポジトリには両方あるので `AGENTS.md` に入る。`CLAUDECODE`・`AI_AGENT`・`CURSOR_TRACE_ID` などの環境変数で AI エージェントを検出したときだけ動き、それらが無い端末で人が起動したときは起きない。止めるには `next.config` の `agentRules: false`。入れるか止めるかはプロジェクトの判断なので、勝手に決めない。**終わったら `git diff AGENTS.md CLAUDE.md` を見て、自分の起動で増えた追記なら戻し、ユーザーに伝える。**
 
 ポート 3000 が使われていたら、`lsof -nP -iTCP:3000 -sTCP:LISTEN` で誰のプロセスか確かめる。**自分が起動していないプロセスは止めない。** 別のポート（`npm run dev -- -p 3100`）で起動してよいが、下の表の違いがある。
 
@@ -86,5 +86,5 @@ docker compose rm -sf app
 ## 6. 片付け
 
 - 起動したサーバーのタスクを止め、`lsof -nP -iTCP:<使ったポート> -sTCP:LISTEN` が何も返さないことを確かめる。`pgrep -f "next dev"` は親の node しか当たらず、実際に listen している `next-server` が残っていても見逃す
-- `git status`。自分の起動で変わったファイルが無いこと
+- `git status`。`AGENTS.md` の追記（2.を参照）以外に変わったファイルが無いこと
 - DB と Redis のコンテナは、自分が起動したのでなければ止めない
