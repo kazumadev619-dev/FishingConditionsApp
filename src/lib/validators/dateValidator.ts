@@ -23,23 +23,17 @@ export function isValidDateString(value: string): boolean {
   return parsed.toISOString().startsWith(value);
 }
 
-/** 潮汐とスコアの API が受け付ける日付の幅（日本時間の今日から前後の日数） */
+/** 潮汐とスコアの API が受け付ける日付の幅（日本時間の今日から何日後までか） */
 export const DATE_RANGE_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 日付が、日本時間の今日の前後 DATE_RANGE_DAYS 日に入るか。
+ * 日付が、日本時間の今日から DATE_RANGE_DAYS 日後までに入るか。
  * 実在する日付であること（isValidDateString）を先に確かめてから使う。
  */
-export function isDateWithinRange(value: string, now: Date = new Date()): boolean {
+export function isDateWithinRange(value: string, now: Date): boolean {
   // どちらも日付だけの文字列なので UTC 0 時として読まれ、差はちょうど日数になる
   const days = (Date.parse(value) - Date.parse(formatDateInJapan(now))) / DAY_MS;
-  return Math.abs(days) <= DATE_RANGE_DAYS;
-}
-
-// 日本時間の今日の日付文字列（YYYY-MM-DD）。潮汐データの日付は JST なので、
-// toISOString()（UTC）だと JST の 0〜9 時に前日になる（#296）
-export function getTodayDateString(): string {
-  return formatDateInJapan(new Date());
+  return days >= 0 && days <= DATE_RANGE_DAYS;
 }

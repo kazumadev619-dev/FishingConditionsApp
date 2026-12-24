@@ -2,7 +2,6 @@ export { parseAndValidateCoordinates, roundCoordinate } from './coordinateValida
 export {
   DATE_RANGE_DAYS,
   DATE_REGEX,
-  getTodayDateString,
   isDateWithinRange,
   isValidDateString,
 } from './dateValidator';

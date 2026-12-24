@@ -135,7 +135,7 @@ async function handleGet(request: NextRequest) {
 
     if (!isDateWithinRange(dateStr, now)) {
       return NextResponse.json(
-        { error: `Invalid date. Must be within ${DATE_RANGE_DAYS} days of today (JST)` },
+        { error: `Invalid date. Must be from today to ${DATE_RANGE_DAYS} days ahead (JST)` },
         { status: 400 },
       );
     }

@@ -41,8 +41,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  // Date の差し替えを先に戻す（逆だと、偽の時計の Date が残る）
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -122,35 +123,39 @@ describe.each(routes)('%s の都道府県コードと港コードの形', (...ro
   });
 });
 
-// 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（日本時間の今日の前後 7 日）
+// 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（日本時間の今日から 7 日後まで）
 describe.each(routes)('%s の日付の範囲', (...route) => {
   // どちらも日本時間では 10/12。UTC では、0:00 はまだ 10/11
   describe.each(['2026-10-12T00:00:00+09:00', '2026-10-12T23:59:59+09:00'])('%s', (now) => {
     beforeEach(() => vi.setSystemTime(new Date(now)));
 
-    it.each(['2026-10-05', '2026-10-12', '2026-10-19'])('%s は通る', async (date) => {
+    it.each(['2026-10-12', '2026-10-13', '2026-10-19'])('%s は通る', async (date) => {
       const response = await call(route, { prefectureCode: '13', portCode: '2', date });
 
       expect(response.status).toBe(200);
     });
 
-    it.each(['2026-10-04', '2026-10-20', '2016-10-12', '2036-10-12'])(
+    it.each(['2026-10-11', '2026-10-05', '2026-10-20', '2016-10-12', '2036-10-12'])(
       '%s は 400 を返し、上流もキャッシュもログも使わない',
       async (date) => {
         const response = await call(route, { prefectureCode: '13', portCode: '2', date });
 
-        await expectRejected(response, 'Invalid date. Must be within 7 days of today (JST)');
+        await expectRejected(response, 'Invalid date. Must be from today to 7 days ahead (JST)');
       },
     );
   });
 
-  it('月と年をまたいでも、前後 7 日で数える', async () => {
+  it('月と年をまたいでも、今日から 7 日後までを通す', async () => {
     vi.setSystemTime(new Date('2026-12-28T09:00:00+09:00'));
     const status = async (date: string) =>
       (await call(route, { prefectureCode: '13', portCode: '2', date })).status;
 
     expect(await status('2027-01-04')).toBe(200);
     expect(await status('2027-01-05')).toBe(400);
+
+    vi.setSystemTime(new Date('2027-01-01T00:00:00+09:00'));
+    expect(await status('2026-12-31')).toBe(400);
+    expect(await status('2027-01-01')).toBe(200);
   });
 
   it('date を省略すると、日本時間の今日として通る', async () => {
@@ -179,7 +184,7 @@ describe.each(routes)('%s の日付の範囲', (...route) => {
 
 const VALID = { prefectureCode: '13', portCode: '2' };
 const FORMAT_ERROR = 'Invalid date. Use an existing date in YYYY-MM-DD format';
-const RANGE_ERROR = 'Invalid date. Must be within 7 days of today (JST)';
+const RANGE_ERROR = 'Invalid date. Must be from today to 7 days ahead (JST)';
 
 /** その日付を送ったときの HTTP ステータス */
 const statusOf = async (route: Route, date: string) =>
@@ -193,7 +198,7 @@ async function defaultDate(route: Route) {
   return ['yr', 'mn', 'dy'].map((key) => searchParams.get(key)).join('-');
 }
 
-// 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（日本時間の今日の前後 7 日）
+// 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（日本時間の今日から 7 日後まで）
 describe.each(routes)('%s の日付の境目', (...route) => {
   it.each([
     ['UTC', 0],
@@ -206,15 +211,15 @@ describe.each(routes)('%s の日付の境目', (...route) => {
     vi.setSystemTime(new Date('2026-10-12T00:00:00.000+09:00').getTime() - 1);
     // TZ の指定が効いていること
     expect(new Date().getTimezoneOffset()).toBe(offset);
-    expect(await statusOf(route, '2026-10-03')).toBe(400);
-    expect(await statusOf(route, '2026-10-04')).toBe(200);
+    expect(await statusOf(route, '2026-10-10')).toBe(400);
+    expect(await statusOf(route, '2026-10-11')).toBe(200);
     expect(await statusOf(route, '2026-10-18')).toBe(200);
     expect(await statusOf(route, '2026-10-19')).toBe(400);
     expect(await defaultDate(route)).toBe('2026-10-11');
 
     vi.setSystemTime(new Date('2026-10-12T00:00:00.000+09:00'));
-    expect(await statusOf(route, '2026-10-04')).toBe(400);
-    expect(await statusOf(route, '2026-10-05')).toBe(200);
+    expect(await statusOf(route, '2026-10-11')).toBe(400);
+    expect(await statusOf(route, '2026-10-12')).toBe(200);
     expect(await statusOf(route, '2026-10-19')).toBe(200);
     expect(await statusOf(route, '2026-10-20')).toBe(400);
     expect(await defaultDate(route)).toBe('2026-10-12');
@@ -234,12 +239,33 @@ describe.each(routes)('%s の日付の境目', (...route) => {
   it.each([
     ['うるう年の 2 月末', '2028-02-25', '2028-03-03', '2028-03-04'],
     ['平年の 2 月末', '2026-02-25', '2026-03-04', '2026-03-05'],
-    ['過去側の年', '2027-01-03', '2026-12-27', '2026-12-26'],
-  ])('%sをまたいでも、前後 7 日で数える', async (_name, today, edge, outside) => {
+  ])('%sをまたいでも、7 日後までを通す', async (_name, today, edge, outside) => {
     vi.setSystemTime(new Date(`${today}T00:00:00+09:00`));
 
     expect(await statusOf(route, edge)).toBe(200);
     expect(await statusOf(route, outside)).toBe(400);
+  });
+
+  it('date を省略した要求の処理中に日本時間の 0 時を過ぎても通る', async () => {
+    const midnight = new Date('2026-10-12T00:00:00+09:00').getTime();
+    const FakeDate = Date;
+    const statuses: number[] = [];
+
+    // 現在時刻を読むたびに 1ms 進む時計で、0 時をまたぐ位置を 1 回ずつずらす
+    for (let start = midnight - 20; start <= midnight; start++) {
+      let tick = start;
+      vi.stubGlobal(
+        'Date',
+        class extends FakeDate {
+          constructor(...args: [] | [string | number | Date]) {
+            super(args.length === 0 ? tick++ : args[0]);
+          }
+        },
+      );
+      statuses.push((await call(route, VALID)).status);
+    }
+
+    expect(statuses).toEqual(Array(21).fill(200));
   });
 
   it('2 月 29 日は、うるう年だけ通る', async () => {
@@ -318,7 +344,7 @@ describe.each(routes)('%s の番号の表記', (...route) => {
   });
 });
 
-describe('/api/scores の skipCache と、範囲の端の基準時刻', () => {
+describe('/api/scores の skipCache と、今日より後の基準時刻', () => {
   const scoresRoute = routes[1];
 
   it('skipCache=true でも、範囲の外の日付は 400 を返す', async () => {
@@ -329,8 +355,8 @@ describe('/api/scores の skipCache と、範囲の端の基準時刻', () => {
   });
 
   // 根拠: docs/reference/scoring-algorithm.md「基準時刻」（今日以外は JST 9:00、キーは日付だけ）
-  it.each(['2026-10-05', '2026-10-19'])(
-    '範囲の端の %s は JST 9:00 で計算し、キーは日付だけにする',
+  it.each(['2026-10-13', '2026-10-19'])(
+    '今日より後の %s は JST 9:00 で計算し、キーは日付だけにする',
     async (date) => {
       const response = await call(scoresRoute, { ...VALID, date });
 
@@ -340,4 +366,32 @@ describe('/api/scores の skipCache と、範囲の端の基準時刻', () => {
       expect(keys).toContain(`score:date:${date}:lat:35.6:lon:139.7:port:2:prefecture:13`);
     },
   );
+});
+
+// 絞るのは基準の日付だけで、週と月に含まれる日は絞らない
+describe('/api/conditions/tide の range', () => {
+  it.each(['week', 'month'])('range=%s の応答に過去の日があっても、そのまま返す', async (range) => {
+    const day = { flood: [], edd: [], tide: [] };
+    upstream.mockImplementation(async () =>
+      Response.json({
+        status: 1,
+        message: 'success',
+        tide: {
+          port: { prefecture_code: 13, harbor_code: 2, harbor_namej: '芝浦' },
+          chart: { '2026-10-01': day, '2026-10-12': day, '2026-10-31': day },
+        },
+      }),
+    );
+
+    const response = await call(routes[0], { ...VALID, date: '2026-10-12', range });
+
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.tides.map((t: { date: string }) => t.date)).toEqual([
+      '2026-10-01',
+      '2026-10-12',
+      '2026-10-31',
+    ]);
+    expect(new URL(String(upstream.mock.calls[0][0])).searchParams.get('rg')).toBe(range);
+  });
 });
