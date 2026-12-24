@@ -179,6 +179,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
     expectErrorLog({ errorType: 'NETWORK_ERROR' });
   });
 
+  // 中止の合図は init から直接取る。new Request() の signal は、GC が走ると合図を受け取れないことがある
   const hangUntilAborted = (signal: AbortSignal) =>
     new Promise<never>((_, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason));
@@ -189,9 +190,9 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
     vi.useFakeTimers();
     // 期限のタイマーは呼び出しの直前に始まる。呼ばれてから時間を進める
     const called = Promise.withResolvers<void>();
-    fetchMock.mockImplementation((input, init) => {
+    fetchMock.mockImplementation((_input, init) => {
       called.resolve();
-      return hangUntilAborted(new Request(input, init).signal);
+      return hangUntilAborted(init?.signal as AbortSignal);
     });
 
     let response: Response | undefined;
@@ -216,9 +217,9 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
   it('ヘッダーのあと本文が止まっても、期限で 504', async () => {
     vi.useFakeTimers();
     const called = Promise.withResolvers<void>();
-    fetchMock.mockImplementation(async (input, init) => {
+    fetchMock.mockImplementation(async (_input, init) => {
       called.resolve();
-      const { signal } = new Request(input, init);
+      const signal = init?.signal as AbortSignal;
       return new Response(
         new ReadableStream({
           start: (c) => signal.addEventListener('abort', () => c.error(signal.reason)),
