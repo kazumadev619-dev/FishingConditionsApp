@@ -24,6 +24,7 @@ describe('メール確認ページ', () => {
     expect(input).toMatch(/autocomplete="current-password"/i);
     expect(html).toContain('登録したときのパスワード');
     expect(html).not.toContain('role="alert"');
+    expect(input).not.toMatch(/aria-invalid=|aria-describedby=/);
   });
 
   it('パスワードが違ったときは、入れ直せるフォームと案内を出す', async () => {
@@ -31,5 +32,15 @@ describe('メール確認ページ', () => {
 
     expect(html).toMatch(/role="alert"[^>]*><p>登録したときのパスワードと違います/);
     expect(html).toMatch(/name="token"[^>]*value="token-1"/);
+  });
+
+  it('パスワードが違ったときだけ、欄を誤りとして示し、案内と結び付ける', async () => {
+    const html = await open({ token: 'token-1', error: 'password' });
+    const input = html.match(/<input[^>]*name="password"[^>]*>/)?.[0];
+    const alertId = html.match(/<[^>]*role="alert"[^>]*>/)?.[0].match(/\bid="([^"]+)"/)?.[1];
+
+    expect(input).toContain('aria-invalid="true"');
+    expect(alertId).toBeTruthy();
+    expect(input).toContain(`aria-describedby="${alertId}"`);
   });
 });

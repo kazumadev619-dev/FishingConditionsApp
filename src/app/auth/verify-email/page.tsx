@@ -13,6 +13,7 @@ export default async function VerifyEmailPage({
   searchParams: Promise<{ token?: string; error?: string }>;
 }) {
   const { token = '', error } = await searchParams;
+  const wrongPassword = error === 'password';
 
   return (
     <div className="flex items-center justify-center min-h-screen bg-background">
@@ -35,10 +36,12 @@ export default async function VerifyEmailPage({
                 autoComplete="current-password"
                 maxLength={128}
                 required
+                aria-invalid={wrongPassword || undefined}
+                aria-describedby={wrongPassword ? 'password-error' : undefined}
               />
             </div>
-            {error === 'password' && (
-              <div role="alert" className="grid gap-2 text-sm text-destructive">
+            {wrongPassword && (
+              <div id="password-error" role="alert" className="grid gap-2 text-sm text-destructive">
                 <p>登録したときのパスワードと違います。</p>
                 <p>登録した覚えがない場合は、何もしなくて大丈夫です。</p>
                 <p>
