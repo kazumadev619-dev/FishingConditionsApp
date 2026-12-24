@@ -67,7 +67,7 @@ export function createLocationSearcher({
     const seq = ++latest;
     isSearching = !isTooShort(query);
     heldAnswer = null;
-    setIsLoading(isSearching);
+    setIsLoading(isSearching && !isHidden);
     setError(null);
     setAnsweredQuery(null);
     if (!isSearching) {
