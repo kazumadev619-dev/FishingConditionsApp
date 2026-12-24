@@ -296,7 +296,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | `/api/weather` | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
 | `/api/scores` | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
 | `/api/conditions/tide`（tide736） | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
-| `/api/locations/search`（Geocoding） | HTTP 502。`code` は上流の分類に従う（`RATE_LIMITED` / `CLIENT_ERROR` / `SERVER_ERROR`）、`error` は `getErrorMessage` の固定文言。`RATE_LIMITED` だけは、待つ時間を言い切らない「ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。」にする。検索の画面は、`RATE_LIMITED` で `error` が空でない文字列のときこの文言を出し、ほかは「検索に失敗しました」（401 は「ログインが必要です」）を出す |
+| `/api/locations/search`（Geocoding） | HTTP 502。`code` は上流の分類に従う（`RATE_LIMITED` / `CLIENT_ERROR` / `SERVER_ERROR`）、`error` は `getErrorMessage` の固定文言。`RATE_LIMITED` だけは、待つ時間を言い切らない「ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。」にする。検索の画面は、`RATE_LIMITED` で `error` が空でない文字列のときこの文言を出し、ほかのエラーの応答では「検索に失敗しました」（401 は「ログインが必要です」）を出す |
 | `/` | `try/catch` も `app/error.tsx` も無いので、Next.js 既定のエラー画面 |
 | `/dashboard` | `page.tsx` が天気・潮汐の `ApiError` を受け、`API_ERROR` のログ（`endpoint: '/dashboard'`）を残して、「一時的に利用できません」と「再試行」ボタン（サーバーの描画をやり直す）を描く。`RATE_LIMITED` のときは、画面の説明文を `getErrorMessage` の文言（数分後にお試しください）にする。HTTP は 200。`ApiError` でない例外は投げて、`dashboard/error.tsx` が受ける（同じ文言） |
 
