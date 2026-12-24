@@ -33,6 +33,10 @@ counts=$(node -e '
 check "E2E ユーザー2人が DB にいる" "${counts% *}" 2
 check "港が seed されている（736件）" "${counts#* }" 736
 
+# 間に npx などが挟まると、down の kill が next-server に届かない（#629）。next-server は自分の argv を
+# 「next-server (v…)」に書き換えるので、Linux でも macOS でも args の先頭の語で見分けられる
+check "APP_PID が next-server 自身の PID" "$(ps -o args= -p "$APP_PID" | cut -d' ' -f1)" next-server
+
 COOKIE=$(node scripts/e2e/session-cookie.mjs verified)
 check "/healthz が 200" "$(code "$APP_URL/healthz")" 200
 check "/readyz が 200（DB と Redis に届く）" "$(code "$APP_URL/readyz")" 200
