@@ -31,13 +31,20 @@ interface SearcherSetters {
 
 const isTooShort = (query: string) => query.length < 2;
 
-/** 「見つかりませんでした」を出すか。打ってある言葉そのままの答えが届いていて、0件だったときだけ出す */
-export function isSearchEmpty(
+interface SearchState {
+  results: SearchResult[];
+  isLoading: boolean;
+  error: string | null;
+  answeredQuery: string | null;
+}
+
+/** 画面に出すもの。1文字以下のあいだは何も出さない（答えは state に残るので、同じ言葉に戻せばそのまま出る） */
+export function visibleSearch(
   query: string,
-  answeredQuery: string | null,
-  results: SearchResult[],
-): boolean {
-  return query === answeredQuery && results.length === 0;
+  { results, isLoading, error, answeredQuery }: SearchState,
+) {
+  if (isTooShort(query)) return { results: [], isLoading: false, error: null, isEmpty: false };
+  return { results, isLoading, error, isEmpty: query === answeredQuery && results.length === 0 };
 }
 
 /** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
@@ -48,43 +55,17 @@ export function createLocationSearcher({
   setAnsweredQuery,
 }: SearcherSetters) {
   let latest = 0;
-  let isSearching = false;
-  let isHidden = false;
-  let heldAnswer: (() => void) | null = null;
 
-  /**
-   * 打つたびに、待たずに呼ぶ。1文字以下のあいだに届いた答えは出さずに預かる。
-   * 捨てないのは、待ち時間のうちに同じ言葉へ戻すと、検索が呼び直されないため
-   */
-  const onType = (query: string) => {
-    isHidden = isTooShort(query);
-    setIsLoading(isSearching && !isHidden);
-    if (!isHidden) heldAnswer?.();
-  };
-
-  const search = async (query: string) => {
+  return async (query: string) => {
     // 検索が重なったら、最後に始めたものだけを反映する
     const seq = ++latest;
-    isSearching = !isTooShort(query);
-    heldAnswer = null;
-    setIsLoading(isSearching && !isHidden);
+    setIsLoading(!isTooShort(query));
     setError(null);
     setAnsweredQuery(null);
-    if (!isSearching) {
+    if (isTooShort(query)) {
       setResults([]);
       return;
     }
-
-    const answer = (show: () => void) => {
-      if (seq !== latest) return;
-      heldAnswer = () => {
-        heldAnswer = null;
-        isSearching = false;
-        setIsLoading(false);
-        show();
-      };
-      if (!isHidden) heldAnswer();
-    };
 
     try {
       const response = await fetch(`/api/locations/search?q=${encodeURIComponent(query)}`);
@@ -94,21 +75,18 @@ export function createLocationSearcher({
       }
 
       const data = await response.json();
-      const found: SearchResult[] = data.data || [];
-      answer(() => {
-        setResults(found);
-        setAnsweredQuery(query);
-      });
+      if (seq !== latest) return;
+      setResults(data.data || []);
+      setAnsweredQuery(query);
     } catch (err) {
       logger.error({ err }, 'Location search error');
-      answer(() => {
-        setError(err instanceof Error ? err.message : '検索中にエラーが発生しました');
-        setResults([]);
-      });
+      if (seq !== latest) return;
+      setError(err instanceof Error ? err.message : '検索中にエラーが発生しました');
+      setResults([]);
+    } finally {
+      if (seq === latest) setIsLoading(false);
     }
   };
-
-  return { onType, search };
 }
 
 export function useLocationSearch(query: string) {
@@ -117,24 +95,23 @@ export function useLocationSearch(query: string) {
   const [error, setError] = useState<string | null>(null);
   const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [{ onType, search }] = useState(() =>
+  const [search] = useState(() =>
     createLocationSearcher({ setResults, setIsLoading, setError, setAnsweredQuery }),
   );
 
   // debounce処理（300ms）
   useEffect(() => {
-    onType(query);
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [query, onType]);
+  }, [query]);
 
   // 検索実行
   useEffect(() => {
     search(debouncedQuery);
   }, [debouncedQuery, search]);
 
-  return { results, isLoading, error, isEmpty: isSearchEmpty(query, answeredQuery, results) };
+  return visibleSearch(query, { results, isLoading, error, answeredQuery });
 }

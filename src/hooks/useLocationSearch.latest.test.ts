@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLocationSearcher, isSearchEmpty, type SearchResult } from './useLocationSearch';
+import { createLocationSearcher, type SearchResult, visibleSearch } from './useLocationSearch';
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 
@@ -19,7 +19,7 @@ function createSearcher() {
     error: null as string | null,
     answeredQuery: null as string | null,
   };
-  const searcher = createLocationSearcher({
+  const search = createLocationSearcher({
     setResults: (v) => {
       state.results = v;
     },
@@ -33,13 +33,11 @@ function createSearcher() {
       state.answeredQuery = v;
     },
   });
-  const view = (query: string) => ({
-    names: state.results.map((r) => r.name),
-    isLoading: state.isLoading,
-    error: state.error,
-    isEmpty: isSearchEmpty(query, state.answeredQuery, state.results),
-  });
-  return { view, ...searcher };
+  const view = (query: string) => {
+    const { results, ...rest } = visibleSearch(query, state);
+    return { names: results.map((r) => r.name), ...rest };
+  };
+  return { view, search };
 }
 
 const ok = (...names: string[]) => Response.json({ data: names.map(place) });
@@ -134,40 +132,38 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
   it.each([
     ['結果', () => ok('東京')],
     ['エラー', failed],
-  ])('空の検索に切り替わったら、出ていた%sを消す', async (_label, answer) => {
+  ])('出ていた%sは、すぐ隠し、空の検索に切り替わったら消す', async (_label, answer) => {
     const { view, search } = createSearcher();
     const pending = deferredFetch();
 
     const first = search('東京');
     pending[0](answer());
     await first;
+    expect(view('東')).toEqual(nothing);
     await search('東');
 
-    expect(view('東')).toEqual(nothing);
+    expect(view('東京')).toEqual(nothing);
   });
 
   // 待ち時間が切れるのと同時に文字を消すと、消したあとに検索が始まる
   it('消した直後に始まった検索でも、検索中の印を出さない', () => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     deferredFetch();
 
-    onType('');
     search('東京');
 
     expect(view('')).toEqual(nothing);
   });
 
   it('1文字以下のあいだに届いた答えは、空の検索に切り替わったあとは戻しても出さない', async () => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     const pending = deferredFetch();
 
-    onType('東京');
     const first = search('東京');
-    onType('東');
     pending[0](ok('東京'));
     await first;
+    expect(view('東')).toEqual(nothing);
     await search('東');
-    onType('東京');
 
     expect(view('東京')).toEqual(nothing);
   });
@@ -176,12 +172,10 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
     ['結果', () => ok('東京')],
     ['エラー', failed],
   ])('空の検索に切り替わったあとに届いた答え（%s）', async (_label, late) => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     const pending = deferredFetch();
 
-    onType('東京');
     const first = search('東京');
-    onType('東');
     await search('東');
     expect(view('東')).toEqual(nothing);
     pending[0](late());
@@ -189,7 +183,6 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
 
     expect(view('東')).toEqual(nothing);
     // 2文字以上に戻しても、捨てた答えは出てこない
-    onType('東北');
     expect(view('東北')).toEqual(nothing);
   });
 
@@ -197,12 +190,10 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
     ['結果', () => ok('東京')],
     ['エラー', failed],
   ])('空の検索に切り替わる前（打ってから約0.3秒）に届いた答え（%s）', async (_label, late) => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     const pending = deferredFetch();
 
-    onType('東京');
     const first = search('東京');
-    onType('');
     expect(view('')).toEqual(nothing);
     pending[0](late());
     await first;
@@ -212,27 +203,23 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
 
   // 待ち時間のうちに同じ言葉へ戻すと、検索は呼び直されない。答えを捨てると、何も出ないままになる
   it('約0.3秒のうちに同じ言葉へ戻したら、届いていた答えを出す', async () => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     const pending = deferredFetch();
 
-    onType('東京');
     const first = search('東京');
-    onType('東');
     pending[0](ok('東京'));
     await first;
-    onType('東京');
+    expect(view('東')).toEqual(nothing);
 
     expect(view('東京')).toEqual({ ...nothing, names: ['東京'] });
   });
 
   it('答えが届く前に同じ言葉へ戻したら、検索中の印も戻す', async () => {
-    const { view, onType, search } = createSearcher();
+    const { view, search } = createSearcher();
     const pending = deferredFetch();
 
-    onType('東京');
     const first = search('東京');
-    onType('東');
-    onType('東京');
+    expect(view('東')).toEqual(nothing);
     expect(view('東京')).toEqual({ ...nothing, isLoading: true });
 
     pending[0](ok('東京'));
@@ -278,7 +265,13 @@ describe('「見つかりませんでした」を出すのは、打ってある�
   });
 
   it('結果があるときは出さない', () => {
-    expect(isSearchEmpty('東京', '東京', [place('東京')])).toBe(false);
+    const state = {
+      results: [place('東京')],
+      isLoading: false,
+      error: null,
+      answeredQuery: '東京',
+    };
+    expect(visibleSearch('東京', state).isEmpty).toBe(false);
   });
 
   // 画面は打ったままの文字を送るので、空白だけの違いでも、別の検索として答えを待つ
