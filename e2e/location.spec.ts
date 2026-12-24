@@ -69,9 +69,14 @@ test.describe('場所選択（#439）', () => {
     const tokyoHeld = new Promise<void>((resolve) => {
       releaseTokyo = resolve;
     });
+    let releaseKawasaki = () => {};
+    const kawasakiHeld = new Promise<void>((resolve) => {
+      releaseKawasaki = resolve;
+    });
     await page.route('**/api/locations/search?*', async (route) => {
       const query = new URL(route.request().url()).searchParams.get('q');
       if (query === '東京') await tokyoHeld;
+      if (query === '川崎') await kawasakiHeld;
       const place = {
         place_id: 'yokohama',
         name: '横浜の釣り場',
@@ -79,7 +84,9 @@ test.describe('場所選択（#439）', () => {
         latitude: 35.4,
         longitude: 139.6,
       };
-      await route.fulfill({ json: { status: 200, data: query === '横浜' ? [place] : [] } });
+      await route.fulfill({
+        json: { status: 200, data: query === '横浜' || query === '川崎' ? [place] : [] },
+      });
     });
     await page.goto('/dashboard');
 
@@ -112,5 +119,26 @@ test.describe('場所選択（#439）', () => {
     await input.fill('該当なし');
     await expect(notFound).toBeVisible();
     await expect(candidate).toHaveCount(0);
+
+    // 検索中に1文字へ減らし、画面の時計を止めて、約0.3秒の待ち時間のうちに答えを届かせる
+    const searching = input.locator('..').locator('.animate-spin');
+    await input.fill('川崎');
+    await expect(searching).toBeVisible();
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await input.fill('川');
+    expect(await searching.count()).toBe(0);
+
+    const kawasakiResponse = page.waitForResponse(/\/api\/locations\/search\?/);
+    releaseKawasaki();
+    await (await kawasakiResponse).finished();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await candidate.count()).toBe(0);
+    expect(await notFound.count()).toBe(0);
+    expect(await searching.count()).toBe(0);
+
+    // 答えが届いていたことを、待ち時間のうちに同じ言葉へ戻して確かめる
+    await input.fill('川崎');
+    await expect(candidate).toBeVisible();
   });
 });
