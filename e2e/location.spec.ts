@@ -40,4 +40,25 @@ test.describe('場所選択（#439）', () => {
     await expect(page.getByRole('heading', { name: 'スタブ地点0 の釣り条件' })).toBeVisible();
     await expectDashboard(page);
   });
+
+  test('E2E-LOC-03 「自由検索」が上限に届いたとき、上限の案内が表示される（docs/reference/api-error-handling.md）', async ({
+    authenticatedPage: page,
+  }) => {
+    const message =
+      'ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。';
+    await page.route('**/api/locations/search?*', (route) =>
+      route.fulfill({
+        status: 502,
+        json: { error: message, code: 'RATE_LIMITED', retryable: false },
+      }),
+    );
+    await page.goto('/dashboard');
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '検索' }).click();
+    await page.getByRole('textbox', { name: '場所を検索' }).fill('東京');
+
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByText('検索結果が見つかりませんでした')).toHaveCount(0);
+  });
 });

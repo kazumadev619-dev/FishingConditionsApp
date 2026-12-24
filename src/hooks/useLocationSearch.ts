@@ -17,7 +17,8 @@ export interface SearchResult {
 export async function searchErrorMessage(response: Response): Promise<string> {
   if (response.status === 401) return 'ログインが必要です';
   const body = await response.json().catch(() => null);
-  return body?.code === ApiErrorType.RATE_LIMITED ? body.error : '検索に失敗しました';
+  const hasMessage = typeof body?.error === 'string' && body.error.trim() !== '';
+  return body?.code === ApiErrorType.RATE_LIMITED && hasMessage ? body.error : '検索に失敗しました';
 }
 
 export function useLocationSearch(query: string) {
