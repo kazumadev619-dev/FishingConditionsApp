@@ -1,8 +1,8 @@
 # 🔌 外部API統合ガイド
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/portMappingService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/api/client.ts`、`src/components/molecules/FishingLocationMap.tsx`
-> - **最終確認**: 2026-12-24（天気の呼び出し回数の上限を足した）。2026-12-05（#479 で、tide736 の存在しない港コードへの応答を足した）。2026-11-23（仕様と実装の突き合わせで、対応する実装に `FishingLocationMap.tsx` を、tide736 の `status` が 1 でないときの扱いを足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。状態を「仕様（正）」のままにするかは #392 で決める）
+> - **対応する実装**: `src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/portMappingService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/api/client.ts`、`src/lib/rateLimit.ts`、`src/components/molecules/FishingLocationMap.tsx`
+> - **最終確認**: 2026-12-24（天気の呼び出し回数の上限を足し、回数を数える `rateLimit.ts` を対応する実装に足した）。2026-12-05（#479 で、tide736 の存在しない港コードへの応答を足した）。2026-11-23（仕様と実装の突き合わせで、対応する実装に `FishingLocationMap.tsx` を、tide736 の `status` が 1 でないときの扱いを足した）。2026-11-20（#388 で、読んで実装と突き合わせて直した。状態を「仕様（正）」のままにするかは #392 で決める）
 
 ## 使用しているAPI一覧
 
@@ -34,7 +34,7 @@ OpenWeatherMap を呼ぶ回数は、`/weather` と `/forecast` を合わせて�
 
 - 数えるのは、実際に送る HTTP の呼び出し 1 回ごと。自動リトライも 1 回と数える。キャッシュから返すときと、同じ地点への同時の要求に相乗りしたときは数えない
 - 上限に届いたら、送らずに `RATE_LIMITED` のエラーにする。古い天気で代えず、点数も出さない。結果はキャッシュに入れない。自動リトライもしない
-- 数え始めから 60 秒たつと、また呼べる。Redis が使えないときは制限しない
+- 数え始めから 60 秒たつと、また呼べる。区切りをまたぐ 60 秒では最大で 40 回になりうるが、無料枠の毎分 60 回には収まる。Redis が使えないときは制限しない
 - エラーの返し方は [api-error-handling.md](./api-error-handling.md#上流の応答が不正なとき) にある
 
 ### 🌊 潮汐データ - tide736.net API
