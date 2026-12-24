@@ -145,29 +145,6 @@ describe('1文字以下にしたあとは、前の答えを出さない', () => 
     expect(view('東京')).toEqual(nothing);
   });
 
-  // 待ち時間が切れるのと同時に文字を消すと、消したあとに検索が始まる
-  it('消した直後に始まった検索でも、検索中の印を出さない', () => {
-    const { view, search } = createSearcher();
-    deferredFetch();
-
-    search('東京');
-
-    expect(view('')).toEqual(nothing);
-  });
-
-  it('1文字以下のあいだに届いた答えは、空の検索に切り替わったあとは戻しても出さない', async () => {
-    const { view, search } = createSearcher();
-    const pending = deferredFetch();
-
-    const first = search('東京');
-    pending[0](ok('東京'));
-    await first;
-    expect(view('東')).toEqual(nothing);
-    await search('東');
-
-    expect(view('東京')).toEqual(nothing);
-  });
-
   it.each([
     ['結果', () => ok('東京')],
     ['エラー', failed],

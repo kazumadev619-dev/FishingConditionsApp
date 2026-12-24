@@ -105,6 +105,10 @@ test.describe('場所選択（#439）', () => {
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(await candidate.count()).toBe(1);
 
+    // 1文字にしたら、約0.3秒を待たずに消える
+    await input.fill('横');
+    expect(await candidate.count()).toBe(0);
+
     await input.fill('該当なし');
     await expect(notFound).toBeVisible();
     await expect(candidate).toHaveCount(0);

@@ -38,7 +38,7 @@ interface SearchState {
   answeredQuery: string | null;
 }
 
-/** 画面に出すもの。1文字以下のあいだは何も出さない（答えは state に残るので、同じ言葉に戻せばそのまま出る） */
+/** 画面に出すもの。1文字以下のあいだは何も出さない（答えは state に残るので、約0.3秒のうちに同じ言葉へ戻せばそのまま出る） */
 export function visibleSearch(
   query: string,
   { results, isLoading, error, answeredQuery }: SearchState,
