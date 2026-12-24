@@ -141,13 +141,14 @@ export function createApiErrorResponse(
   error: ApiError,
   context?: Record<string, unknown>,
   extraFields?: Record<string, unknown>,
+  message: string = getErrorMessage(error),
 ): NextResponse<{ error: string; code: ApiErrorType; retryable: boolean }> {
   logApiError(error, context);
 
   return NextResponse.json(
     {
       ...extraFields,
-      error: getErrorMessage(error),
+      error: message,
       code: error.type,
       retryable: error.retryable,
     },

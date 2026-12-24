@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const apiMock = vi.hoisted(() => ({ openWeatherMapClient: { get: vi.fn() } }));
 const cacheMock = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 vi.mock('./cache/client', () => ({ cache: cacheMock }));
+vi.mock('@/auth', () => ({ auth: vi.fn() }));
 vi.mock('./api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api/client')>()),
   ...apiMock,

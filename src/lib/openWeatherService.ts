@@ -14,6 +14,17 @@ import {
   type Jsonified,
   reviveDate,
 } from './cache/helpers';
+import { isRateLimited } from './rateLimit';
+
+/** /weather と /forecast を合わせた、アプリ全体の上限（docs/reference/api-integration.md） */
+const CALL_LIMIT = 20;
+const CALL_WINDOW_SECONDS = 60;
+
+async function assertCallAllowed(): Promise<void> {
+  if (await isRateLimited('openweather', CALL_LIMIT, CALL_WINDOW_SECONDS)) {
+    throw createApiError(429, 'OpenWeatherMap call limit reached in this app');
+  }
+}
 
 /**
  * 天気取得時のオプション
@@ -195,6 +206,7 @@ export async function getCurrentWeather(
         lang,
         units,
       },
+      beforeSend: assertCallAllowed,
     });
     return formatWeatherData(rawData);
   };
@@ -238,6 +250,7 @@ export async function getForecast(
         lang,
         units,
       },
+      beforeSend: assertCallAllowed,
     });
 
   return fetchWithOptionalCache(cacheKey, CACHE_TTL.WEATHER, skipCache, fetcher);

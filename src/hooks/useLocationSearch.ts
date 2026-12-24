@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ApiErrorType } from '@/lib/api/types';
 import { logger } from '@/lib/logger';
 
 export interface SearchResult {
@@ -10,6 +11,13 @@ export interface SearchResult {
   name: string;
   latitude: number;
   longitude: number;
+}
+
+/** 失敗した応答から、画面に出す文言を決める */
+export async function searchErrorMessage(response: Response): Promise<string> {
+  if (response.status === 401) return 'ログインが必要です';
+  const body = await response.json().catch(() => null);
+  return body?.code === ApiErrorType.RATE_LIMITED ? body.error : '検索に失敗しました';
 }
 
 export function useLocationSearch(query: string) {
@@ -45,10 +53,7 @@ export function useLocationSearch(query: string) {
         );
 
         if (!response.ok) {
-          if (response.status === 401) {
-            throw new Error('ログインが必要です');
-          }
-          throw new Error('検索に失敗しました');
+          throw new Error(await searchErrorMessage(response));
         }
 
         const data = await response.json();
