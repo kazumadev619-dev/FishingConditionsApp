@@ -46,7 +46,7 @@ const SCORE_SLOT_MINUTES = 30;
  *
  * - 今日（JST）: 現在時刻で計算する。画面（/ と /dashboard）と同じ値になる。
  *   時間帯スコアと潮汐タイミングは時刻で変わるので、キーに 30 分の枠を足す
- * - 今日以外: 時刻の指定が無いので、その日の代表値として JST 9:00
+ * - 今日より後: 時刻の指定が無いので、その日の代表値として JST 9:00
  *   （new Date('YYYY-MM-DD') は UTC 0 時）で計算する。キーは日付だけ
  */
 function resolveScoreTime(dateStr: string, now: Date): { scoreTime: Date; slot?: string } {

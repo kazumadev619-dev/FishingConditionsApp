@@ -198,6 +198,20 @@ async function defaultDate(route: Route) {
   return ['yr', 'mn', 'dy'].map((key) => searchParams.get(key)).join('-');
 }
 
+/** 現在時刻を読むたびに 1ms 進む時計にする */
+function startTickingClock(start: number) {
+  const CurrentDate = Date;
+  let tick = start;
+  vi.stubGlobal(
+    'Date',
+    class extends CurrentDate {
+      constructor(...args: [] | [string | number | Date]) {
+        super(args.length === 0 ? tick++ : args[0]);
+      }
+    },
+  );
+}
+
 // 根拠: docs/reference/api-error-handling.md「潮汐とスコアの入力の形」（日本時間の今日から 7 日後まで）
 describe.each(routes)('%s の日付の境目', (...route) => {
   it.each([
@@ -238,6 +252,7 @@ describe.each(routes)('%s の日付の境目', (...route) => {
 
   it.each([
     ['うるう年の 2 月末', '2028-02-25', '2028-03-03', '2028-03-04'],
+    ['うるう日の当日から月', '2028-02-29', '2028-03-07', '2028-03-08'],
     ['平年の 2 月末', '2026-02-25', '2026-03-04', '2026-03-05'],
   ])('%sをまたいでも、7 日後までを通す', async (_name, today, edge, outside) => {
     vi.setSystemTime(new Date(`${today}T00:00:00+09:00`));
@@ -248,20 +263,11 @@ describe.each(routes)('%s の日付の境目', (...route) => {
 
   it('date を省略した要求の処理中に日本時間の 0 時を過ぎても通る', async () => {
     const midnight = new Date('2026-10-12T00:00:00+09:00').getTime();
-    const FakeDate = Date;
     const statuses: number[] = [];
 
-    // 現在時刻を読むたびに 1ms 進む時計で、0 時をまたぐ位置を 1 回ずつずらす
+    // 0 時をまたぐ位置を 1 回ずつずらす
     for (let start = midnight - 20; start <= midnight; start++) {
-      let tick = start;
-      vi.stubGlobal(
-        'Date',
-        class extends FakeDate {
-          constructor(...args: [] | [string | number | Date]) {
-            super(args.length === 0 ? tick++ : args[0]);
-          }
-        },
-      );
+      startTickingClock(start);
       statuses.push((await call(route, VALID)).status);
     }
 
@@ -330,18 +336,29 @@ describe.each(routes)('%s の番号の表記', (...route) => {
     await expectRejected(response, error);
   });
 
-  it('同じパラメータが重なったら先頭を検査し、その値を上流に渡す', async () => {
-    const [, GET, base] = route;
-    const get = (query: string) => GET(new NextRequest(`https://app.test${base}${query}`));
+  // 根拠: 同「潮汐とスコアの入力の形」（同じパラメータが重複したときは、最初の値を使う）
+  it.each([
+    ['prefectureCode', '13', '02', 'pc', '13', 'Invalid prefectureCode format'],
+    ['portCode', '2', '02', 'hc', '2', 'Invalid portCode format'],
+    ['date', '2026-10-13', '2026-10-11', 'dy', '13', RANGE_ERROR],
+  ])(
+    '%s が重複したら先頭を検査し、その値を上流に渡す',
+    async (name, valid, invalid, key, sent, error) => {
+      const [, GET, base] = route;
+      const get = (first: string, second: string) => {
+        const params = new URLSearchParams(VALID);
+        params.delete(name);
+        params.append(name, first);
+        params.append(name, second);
+        return GET(new NextRequest(`https://app.test${base}${params}`));
+      };
 
-    await expectRejected(
-      await get('prefectureCode=02&prefectureCode=13&portCode=2'),
-      'Invalid prefectureCode format',
-    );
+      await expectRejected(await get(invalid, valid), error);
 
-    expect((await get('prefectureCode=13&prefectureCode=02&portCode=2')).status).toBe(200);
-    expect(new URL(String(upstream.mock.calls[0][0])).searchParams.get('pc')).toBe('13');
-  });
+      expect((await get(valid, invalid)).status).toBe(200);
+      expect(new URL(String(upstream.mock.calls[0][0])).searchParams.get(key)).toBe(sent);
+    },
+  );
 });
 
 describe('/api/scores の skipCache と、今日より後の基準時刻', () => {
@@ -354,7 +371,7 @@ describe('/api/scores の skipCache と、今日より後の基準時刻', () =>
     );
   });
 
-  // 根拠: docs/reference/scoring-algorithm.md「基準時刻」（今日以外は JST 9:00、キーは日付だけ）
+  // 根拠: docs/reference/scoring-algorithm.md「基準時刻」（今日より後は JST 9:00、キーは日付だけ）
   it.each(['2026-10-13', '2026-10-19'])(
     '今日より後の %s は JST 9:00 で計算し、キーは日付だけにする',
     async (date) => {
@@ -366,11 +383,30 @@ describe('/api/scores の skipCache と、今日より後の基準時刻', () =>
       expect(keys).toContain(`score:date:${date}:lat:35.6:lon:139.7:port:2:prefecture:13`);
     },
   );
+
+  // 根拠: 同（date の省略は現在時刻、キーは JST の 30 分の枠）
+  it('date を省略した要求の処理中に日本時間の 0 時を過ぎても、日付・基準時刻・枠がそろう', async () => {
+    startTickingClock(new Date('2026-10-11T23:59:59.999+09:00').getTime());
+
+    const response = await call(scoresRoute, VALID);
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).score.calculatedAt).toBe('2026-10-11T14:59:59.999Z');
+    const keys = cacheMock.set.mock.calls.map(([key]) => String(key));
+    expect(keys).toContain(
+      'score:date:2026-10-11:lat:35.6:lon:139.7:port:2:prefecture:13:slot:23:30',
+    );
+  });
 });
 
 // 絞るのは基準の日付だけで、週と月に含まれる日は絞らない
 describe('/api/conditions/tide の range', () => {
-  it.each(['week', 'month'])('range=%s の応答に過去の日があっても、そのまま返す', async (range) => {
+  // 省略したときの既定と、検査の順の根拠: openapi/fishing-api.yaml の /api/conditions/tide
+  it.each([
+    ['省略', {}, 'week'],
+    ['week', { range: 'week' }, 'week'],
+    ['month', { range: 'month' }, 'month'],
+  ])('range が%sのとき、応答に過去の日があっても、そのまま返す', async (_name, params, sent) => {
     const day = { flood: [], edd: [], tide: [] };
     upstream.mockImplementation(async () =>
       Response.json({
@@ -383,7 +419,7 @@ describe('/api/conditions/tide の range', () => {
       }),
     );
 
-    const response = await call(routes[0], { ...VALID, date: '2026-10-12', range });
+    const response = await call(routes[0], { ...VALID, date: '2026-10-12', ...params });
 
     expect(response.status).toBe(200);
     const { data } = await response.json();
@@ -392,6 +428,16 @@ describe('/api/conditions/tide の range', () => {
       '2026-10-12',
       '2026-10-31',
     ]);
-    expect(new URL(String(upstream.mock.calls[0][0])).searchParams.get('rg')).toBe(range);
+    expect(new URL(String(upstream.mock.calls[0][0])).searchParams.get('rg')).toBe(sent);
   });
+
+  // 不正な range（year）でも、先に確かめる date の誤りを返す
+  it.each(['week', 'month', 'year'])(
+    'range=%s でも、基準の日付が範囲の外なら date の誤りとして 400 を返す',
+    async (range) => {
+      for (const date of ['2026-10-11', '2026-10-20']) {
+        await expectRejected(await call(routes[0], { ...VALID, date, range }), RANGE_ERROR);
+      }
+    },
+  );
 });
