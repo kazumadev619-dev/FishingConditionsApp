@@ -17,8 +17,10 @@ fi
 for pid in "${APP_PID:-}" "${STUB_PID:-}"; do
   [ -n "$pid" ] && kill "$pid" 2> /dev/null || true
 done
-# npx が子プロセスを残すことがあるので、この環境のアプリのポートで待ち受けているものも止める。
-# ただしポートが別の worktree に渡っていることがあるので、作業ディレクトリがここのものだけにする
+# 上の kill で止まらなかったときのために、この環境のアプリのポートで待ち受けているものも止める。
+# ただしポートが別の worktree に渡っていることがあるので、作業ディレクトリがここのものだけにする。
+# Linux ではここで next-server を引けない。プロセス名が15文字で切れて「next-server (v1」になり、
+# 括弧が閉じないので lsof が読み飛ばす（#629）
 if [ -n "${APP_PORT:-}" ]; then
   for pid in $(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN 2> /dev/null || true); do
     lsof -a -p "$pid" -d cwd -Fn 2> /dev/null | grep -qx "n$PWD" && kill "$pid" 2> /dev/null || true

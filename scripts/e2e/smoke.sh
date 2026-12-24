@@ -34,6 +34,8 @@ check "E2E ユーザー2人が DB にいる" "${counts% *}" 2
 check "港が seed されている（736件）" "${counts#* }" 736
 
 COOKIE=$(node scripts/e2e/session-cookie.mjs verified)
+# down は APP_PID を止める。親の npx などの PID だと、next-server が残る（#629）
+check "APP_PID が next-server 自身" "$(ps -o command= -p "$APP_PID" | cut -d' ' -f1)" next-server
 check "/healthz が 200" "$(code "$APP_URL/healthz")" 200
 check "/readyz が 200（DB と Redis に届く）" "$(code "$APP_URL/readyz")" 200
 check "未ログインの /api/favorites は 401" "$(code "$APP_URL/api/favorites")" 401
