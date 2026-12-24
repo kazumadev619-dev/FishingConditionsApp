@@ -61,4 +61,52 @@ test.describe('場所選択（#439）', () => {
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await expect(page.getByText('検索結果が見つかりませんでした')).toHaveCount(0);
   });
+
+  test('E2E-LOC-04 「自由検索」で打ち直すと、最後に打った言葉の結果だけが表示される', async ({
+    authenticatedPage: page,
+  }) => {
+    let releaseTokyo = () => {};
+    const tokyoHeld = new Promise<void>((resolve) => {
+      releaseTokyo = resolve;
+    });
+    await page.route('**/api/locations/search?*', async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('q');
+      if (query === '東京') await tokyoHeld;
+      const place = {
+        place_id: 'yokohama',
+        name: '横浜の釣り場',
+        formatted_address: '神奈川県横浜市',
+        latitude: 35.4,
+        longitude: 139.6,
+      };
+      await route.fulfill({ json: { status: 200, data: query === '横浜' ? [place] : [] } });
+    });
+    await page.goto('/dashboard');
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '検索' }).click();
+    const input = page.getByRole('textbox', { name: '場所を検索' });
+    const notFound = page.getByText('検索結果が見つかりませんでした');
+
+    const tokyoRequest = page.waitForRequest(/\/api\/locations\/search\?/);
+    await input.fill('東京');
+    // 待ち直さずに、打った直後の表示を見る
+    expect(await notFound.count()).toBe(0);
+    await tokyoRequest;
+
+    await input.fill('横浜');
+    const candidate = page.getByRole('button', { name: /横浜の釣り場/ });
+    await expect(candidate).toBeVisible();
+
+    const tokyoResponse = page.waitForResponse(/\/api\/locations\/search\?/);
+    releaseTokyo();
+    await (await tokyoResponse).finished();
+    // 届いた答えが画面に反映される間を置く
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(await candidate.count()).toBe(1);
+
+    await input.fill('該当なし');
+    await expect(notFound).toBeVisible();
+    await expect(candidate).toHaveCount(0);
+  });
 });
