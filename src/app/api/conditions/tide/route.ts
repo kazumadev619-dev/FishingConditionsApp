@@ -6,8 +6,10 @@ import { logger } from '@/lib/logger';
 import { withUserRateLimit } from '@/lib/rateLimit';
 import { withServerTiming } from '@/lib/serverTiming';
 import { getTideData } from '@/lib/tideService';
+import { formatDateInJapan } from '@/lib/utils/dateUtils';
 import {
-  getTodayDateString,
+  DATE_RANGE_DAYS,
+  isDateWithinRange,
   isValidDateString,
   PORT_CODE_REGEX,
   PREFECTURE_CODE_REGEX,
@@ -22,7 +24,9 @@ async function handleGet(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const prefectureCode = searchParams.get('prefectureCode');
     const portCode = searchParams.get('portCode');
-    const date = searchParams.get('date') || getTodayDateString();
+    // 今日の補完と範囲の検査で同じ時刻を使う（途中で日付が変わっても食い違わない）
+    const now = new Date();
+    const date = searchParams.get('date') || formatDateInJapan(now);
     const range = (searchParams.get('range') as 'day' | 'week' | 'month') || 'week';
 
     if (!prefectureCode) {
@@ -43,6 +47,13 @@ async function handleGet(request: NextRequest) {
 
     if (!isValidDateString(date)) {
       return createErrorResponse('Invalid date. Use an existing date in YYYY-MM-DD format', 400);
+    }
+
+    if (!isDateWithinRange(date, now)) {
+      return createErrorResponse(
+        `Invalid date. Must be from today to ${DATE_RANGE_DAYS} days ahead (JST)`,
+        400,
+      );
     }
 
     if (!['day', 'week', 'month'].includes(range)) {

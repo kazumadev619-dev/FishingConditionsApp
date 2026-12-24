@@ -107,7 +107,7 @@ describe('GET /api/scores の基準時刻（#301）', () => {
     expect(result.key).toMatch(/:slot:00:00$/);
   });
 
-  it('今日以外の日付は、時刻に関係なくその日の JST 9:00 で計算し、キーは日付だけ', async () => {
+  it('今日より後の日付は、時刻に関係なくその日の JST 9:00 で計算し、キーは日付だけ', async () => {
     const first = await scoreAt('2026-10-12T06:10:00+09:00', '2026-10-13');
     const later = await scoreAt('2026-10-12T17:45:00+09:00', '2026-10-13');
 

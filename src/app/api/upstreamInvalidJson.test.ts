@@ -27,11 +27,7 @@ describe('上流が 200 で壊れた JSON を返すと、各ルートは 502 を
   it.each([
     ['/api/weather', weather, '/api/weather?lat=35.6&lon=139.7'],
     ['/api/conditions/tide', tide, '/api/conditions/tide?prefectureCode=13&portCode=2'],
-    [
-      '/api/scores',
-      scores,
-      '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&date=2026-11-01',
-    ],
+    ['/api/scores', scores, '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2'],
     ['/api/locations/search', locationSearch, '/api/locations/search?q=tokyo'],
   ] as const)('%s', async (_name, GET, url) => {
     vi.stubGlobal(

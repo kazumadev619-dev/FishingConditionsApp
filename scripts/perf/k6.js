@@ -56,14 +56,16 @@ function path(i) {
   // 座標は小数 2 桁でキーになる。i から重ならない格子点を作る
   const lat = cached ? '35.68' : (25 + (i % 2000) * 0.01).toFixed(2);
   const lon = cached ? '139.65' : (125 + Math.floor(i / 2000) * 0.01).toFixed(2);
-  const port = cached ? '1' : `p${i}`;
+  // 港コードは 1〜9999。使い切ったら都道府県コードを変える。0 はスタブが 503 を返す港（0-24）を含むので使わない
+  const port = cached ? 1 : (i % 9999) + 1;
+  const prefecture = cached ? 13 : 1 + (Math.floor(i / 9999) % 99);
   switch (TARGET) {
     case 'floor':
       return '/api/weather?lat=x&lon=y'; // 入力検証で 400。認証とレート制限の後に返る
     case 'scores':
-      return `/api/scores?lat=${lat}&lon=${lon}&prefectureCode=13&portCode=${port}`;
+      return `/api/scores?lat=${lat}&lon=${lon}&prefectureCode=${prefecture}&portCode=${port}`;
     case 'tide':
-      return `/api/conditions/tide?prefectureCode=13&portCode=${port}&range=week`;
+      return `/api/conditions/tide?prefectureCode=${prefecture}&portCode=${port}&range=week`;
     case 'weather':
       return `/api/weather?lat=${lat}&lon=${lon}`;
     case 'locations':

@@ -55,8 +55,7 @@ const SECRET = "Can't reach database server at db.internal:5432";
 const request = (url: string, init?: ConstructorParameters<typeof NextRequest>[1]) =>
   new NextRequest(`https://app.test${url}`, init);
 
-const scoresUrl =
-  '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&date=2026-11-01&skipCache=true';
+const scoresUrl = '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&skipCache=true';
 
 /** pino が Error を展開するキーだけを見る。ほかのキーで渡すと `{}` になり理由が残らない（#294） */
 const loggedErrors = () =>
