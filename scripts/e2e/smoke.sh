@@ -45,6 +45,11 @@ client_error() { printf "%*s" "$1" '{"source":"window-error","message":"e2e smok
   code -H "Cookie: $COOKIE" -H 'Content-Type: application/json' --data-binary @- "$APP_URL/api/client-errors"; }
 check "/api/client-errors は上限ちょうど（21,724 バイト）の本文を末尾まで受け取る" "$(client_error 21724)" 204
 check "/api/client-errors は 128KB を超える本文（131,073 バイト）に 413 を返す" "$(client_error 131073)" 413
+# proxy が読む本文の上限は、画面の本文で確かめる（同じ文書）。上限までは全体が解析され、アクションの指定が無いので 400。
+# 1 バイトでも超えると、終わりの区切りが欠けて解析に失敗し 500。66 は、空白を除いた本文のバイト数
+page_form() { printf -- '--e2e\r\nContent-Disposition: form-data; name="padding"\r\n\r\n%*s\r\n--e2e--' $(($1 - 66)) '' |
+  code -H 'Content-Type: multipart/form-data; boundary=e2e' --data-binary @- "$APP_URL/register"; }
+check "proxy が読む本文の上限が 128KB（131,072 バイトは 400、131,073 バイトは 500）" "$(page_form 131072) $(page_form 131073)" "400 500"
 
 # 画面と同じログインの流れ。転送先が APP_URL と同じホストで、Cookie が届くこと。
 # 127.0.0.1 と localhost が混ざると、ブラウザは Cookie を送らず未ログインに戻される
