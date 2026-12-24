@@ -219,7 +219,7 @@ describe('内部トークンは要求ごとに作る（ADR 0009）', () => {
 });
 
 describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
-  // 中止の合図は init から直接取る。new Request() の signal は、Request が GC で消えると合図を受け取れない
+  // 中止の合図は init から直接取る。new Request() の signal は、GC が走ると合図を受け取れないことがある
   const stalledBody = (signal: AbortSignal) =>
     new ReadableStream({
       start: (c) => signal.addEventListener('abort', () => c.error(signal.reason)),

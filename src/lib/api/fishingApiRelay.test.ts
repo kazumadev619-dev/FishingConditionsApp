@@ -179,7 +179,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
     expectErrorLog({ errorType: 'NETWORK_ERROR' });
   });
 
-  // 中止の合図は init から直接取る。new Request() の signal は、Request が GC で消えると合図を受け取れない
+  // 中止の合図は init から直接取る。new Request() の signal は、GC が走ると合図を受け取れないことがある
   const hangUntilAborted = (signal: AbortSignal) =>
     new Promise<never>((_, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason));
