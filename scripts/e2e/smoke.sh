@@ -33,11 +33,28 @@ counts=$(node -e '
 check "E2E ユーザー2人が DB にいる" "${counts% *}" 2
 check "港が seed されている（736件）" "${counts#* }" 736
 
+# 間に npx などが挟まると、down の kill が next-server に届かない（#629）。next-server は自分の argv を
+# 「next-server (v…)」に書き換えるので、Linux でも macOS でも args の先頭の語で見分けられる
+check "APP_PID が next-server 自身の PID" "$(ps -o args= -p "$APP_PID" | cut -d' ' -f1)" next-server
+
 COOKIE=$(node scripts/e2e/session-cookie.mjs verified)
 check "/healthz が 200" "$(code "$APP_URL/healthz")" 200
 check "/readyz が 200（DB と Redis に届く）" "$(code "$APP_URL/readyz")" 200
 check "未ログインの /api/favorites は 401" "$(code "$APP_URL/api/favorites")" 401
 check "Cookie を付けた /api/favorites は 200（JWT が通る）" "$(code -H "Cookie: $COOKIE" "$APP_URL/api/favorites")" 200
+
+# proxy が読む本文の上限（128KB）は、ルートの判定を変えない（docs/reference/api-error-handling.md）。
+# 空白のあとに JSON を置くので、末尾まで届いたときだけ 204 になる
+client_error() { printf "%*s" "$1" '{"source":"window-error","message":"e2e smoke"}' |
+  code -H "Cookie: $COOKIE" -H 'Content-Type: application/json' --data-binary @- "$APP_URL/api/client-errors"; }
+check "/api/client-errors は上限ちょうど（21,724 バイト）の本文を末尾まで受け取る" "$(client_error 21724)" 204
+check "/api/client-errors は 128KB を超える本文（131,073 バイト）に 413 を返す" "$(client_error 131073)" 413
+# 128KB と、超えたときの 500 は docs/reference/api-error-handling.md から。上限ちょうどの 400 は仕様でなく、Next.js 16 の実際の応答。
+# 落ちたとき、2つの応答が同じ値なら、上限の設定が効いていないか、値が変わっている。違う値の組なら、上限は効いていて、
+# Next.js の応答が変わったとみて期待値を直す。66 は、空白を除いた本文のバイト数
+page_form() { printf -- '--e2e\r\nContent-Disposition: form-data; name="padding"\r\n\r\n%*s\r\n--e2e--' $(($1 - 66)) '' |
+  code -H 'Content-Type: multipart/form-data; boundary=e2e' --data-binary @- "$APP_URL/register"; }
+check "proxy が読む本文の上限が 128KB（131,072 バイトは 400、131,073 バイトは 500）" "$(page_form 131072) $(page_form 131073)" "400 500"
 
 # 画面と同じログインの流れ。転送先が APP_URL と同じホストで、Cookie が届くこと。
 # 127.0.0.1 と localhost が混ざると、ブラウザは Cookie を送らず未ログインに戻される

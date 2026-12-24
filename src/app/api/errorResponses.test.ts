@@ -55,8 +55,7 @@ const SECRET = "Can't reach database server at db.internal:5432";
 const request = (url: string, init?: ConstructorParameters<typeof NextRequest>[1]) =>
   new NextRequest(`https://app.test${url}`, init);
 
-const scoresUrl =
-  '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&date=2026-11-01&skipCache=true';
+const scoresUrl = '/api/scores?lat=35.6&lon=139.7&prefectureCode=13&portCode=2&skipCache=true';
 
 /** pino が Error を展開するキーだけを見る。ほかのキーで渡すと `{}` になり理由が残らない（#294） */
 const loggedErrors = () =>
@@ -244,7 +243,7 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
       ],
     ] as const;
 
-    describe.each(upstreamRoutes)('%s', (_routeName, dependency, call, hasSuccessField) => {
+    describe.each(upstreamRoutes)('%s', (routeName, dependency, call, hasSuccessField) => {
       it.each(upstreamCases)(
         '%s は HTTP %i と固定文言を返し、API_ERROR として記録する',
         async (_label, status, thrown, error, retryable, code) => {
@@ -253,9 +252,14 @@ describe('失敗の応答に例外の message を入れない（#313）', () => 
           const response = await call();
 
           expect(response.status).toBe(status);
+          // 仕様: 検索の上限の文言だけは、待つ時間を言い切らない
+          const message =
+            routeName === 'locations/search' && code === ApiErrorType.RATE_LIMITED
+              ? 'ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。'
+              : error;
           const expectedBody = hasSuccessField
-            ? { success: false, error, code, retryable }
-            : { error, code, retryable };
+            ? { success: false, error: message, code, retryable }
+            : { error: message, code, retryable };
           await expect(response.json()).resolves.toEqual(expectedBody);
           expectNotInHeaders(response);
           expect(logger.error).toHaveBeenCalledWith(

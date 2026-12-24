@@ -104,16 +104,18 @@ app_env=(
 
 [ "${SKIP_BUILD:-0}" = 1 ] || "${app_env[@]}" npx --no-install next build > .e2e/build.log 2>&1
 
+# npx を挟まない。挟むと APP_PID が npx になり、down の kill が next-server に届かない（#629）
 nohup "${app_env[@]}" "NODE_OPTIONS=--import $ROOT/scripts/perf/redirect-upstream.mjs" \
   "PERF_STUB_ORIGIN=http://127.0.0.1:$STUB_PORT" \
-  npx --no-install next start -H localhost -p "$APP_PORT" > .e2e/app.log 2>&1 &
+  node_modules/.bin/next start -H localhost -p "$APP_PORT" > .e2e/app.log 2>&1 &
 echo "APP_PID=$!" >> "$STATE"
 
 # /healthz が返っても、返したのが自分のアプリとは限らない（別の worktree のアプリがそのポートにいると、
 # 自分のアプリは EADDRINUSE で死んでいても、curl はそちらに届く）。次の2つで確かめる。
-#   1. 自分が起動したアプリの PID が生きている（EADDRINUSE で死んでいれば、npx も一緒に終わっている）
+#   1. 自分が起動したアプリの PID が生きている（EADDRINUSE なら next-server は
+#      自分で終わるが、この判定の時点ではまだ動いていることがある）
 #   2. lsof でそのポートの待ち受けを引けるなら、作業ディレクトリがこの worktree のものがある。
-#      引けない環境（CI のランナーなど。lsof はあるが待ち受けを返さない）では、1 だけで判断する
+#      Linux の lsof は next-server を引けないので（理由は down.sh）、1 だけで判断する
 owns_port() {
   kill -0 "$(grep '^APP_PID=' "$STATE" | cut -d= -f2)" 2> /dev/null || return 1
   pids=$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN 2> /dev/null || true)

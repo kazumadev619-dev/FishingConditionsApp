@@ -22,6 +22,7 @@ import os
 import re
 import shlex
 import sys
+import warnings
 from typing import List, Optional, Set, Tuple
 
 MAX_DEPTH = 5
@@ -68,7 +69,8 @@ def is_secret_file(path: str) -> bool:
         return True
     if PLAIN_K8S_SECRET.search(base) and ".enc." not in raw:
         return True
-    return p.endswith(SECRET_PATH_SUFFIXES)
+    # 末尾一致も小文字にそろえる（#596）
+    return p.lower().endswith(SECRET_PATH_SUFFIXES)
 
 
 def is_secret_directory(path: str) -> bool:
@@ -102,9 +104,14 @@ SECRET_GLOB_SAMPLES = (
 )
 
 
-def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES) -> bool:
-    """グロブが秘密のファイル名に当たりうるか。展開せずに名前だけで見る。"""
+def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES, ignore_case: bool = False) -> bool:
+    """グロブが秘密のファイル名に当たりうるか。展開せずに名前だけで見る。
+
+    ignore_case は `find -iname` 用。sample は小文字なので、パターンを小文字にして比べる。
+    """
     base = pattern.rsplit("/", 1)[-1]
+    if ignore_case:
+        base = base.lower()
     if not base:
         return False
     if is_secret_file(base):
@@ -114,6 +121,26 @@ def glob_hits_secret(pattern: str, samples=SECRET_GLOB_SAMPLES) -> bool:
     except re.error:
         # `[g-c]` のような範囲は Python 3.9 の fnmatch が正規表現にできない
         return False
+
+
+def regex_hits_secret(pattern: str, ignore_case: bool = False) -> bool:
+    """`find -regex` が秘密のファイル名に当たりうるか。find は全パスに完全一致で比べる。
+
+    shortcut: 既定の emacs 構文は 括弧と `|` のバックスラッシュの有無の入れ替えだけで Python に直す。他の構文（`[[:alpha:]]` など）は
+    読めないと通す。見落としが出たら変換を足す。
+    """
+    swapped = re.sub(r"\\([()|{}])|([()|{}])", lambda m: m.group(1) or "\\" + m.group(2), pattern)
+    flags = re.IGNORECASE if ignore_case else 0
+    for candidate in (pattern, swapped):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # `[[:alpha:]]` で FutureWarning が stderr に出る
+                rx = re.compile(candidate, flags)
+        except re.error:
+            continue
+        if any(rx.fullmatch(prefix + sample) for sample in SECRET_GLOB_SAMPLES for prefix in ("", "./", "./sub/")):
+            return True
+    return False
 
 
 def secret_expansion(token: str) -> Optional[str]:
@@ -297,7 +324,8 @@ def split_commands(tokens: List[str]) -> List[SimpleCommand]:
 
 
 def program(token: str) -> str:
-    return token.rsplit("/", 1)[-1]
+    # APFS などはコマンド名の大文字小文字を区別しない。比べる前に小文字にそろえる
+    return token.rsplit("/", 1)[-1].lower()
 
 
 # 後ろに別のコマンドを取るもの。値を取るオプションは値ごと読み飛ばす
@@ -467,16 +495,33 @@ def rule_secret_files(cmd: SimpleCommand, positions: Set[int], main: Optional[in
     return None
 
 
-FIND_NAME_FLAGS = ("-name", "-iname", "-path", "-ipath", "-wholename")
+FIND_NAME_FLAGS = ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename")
+FIND_REGEX_FLAGS = ("-regex", "-iregex")
+
+
+def find_start_points(args: List[str]) -> List[str]:
+    """find の開始点（前置きの旗 -H -L -P -D x -On と、あれば `--` の後、式の最初の `-` で始まる語より前）。"""
+    i = next(k for k, a in enumerate(args) if program(a) == "find") + 1
+    while i < len(args) and (args[i] in ("-H", "-L", "-P") or args[i].startswith("-O") or args[i] == "-D"):
+        i += 2 if args[i] == "-D" else 1  # -D は値を取る
+    if i < len(args) and args[i] == "--":
+        i += 1
+    points = []
+    while i < len(args) and not args[i].startswith("-"):
+        points.append(args[i])
+        i += 1
+    return points
 
 
 def rule_find(cmd: SimpleCommand) -> Optional[str]:
     args = cmd.args
     if not any(program(a) == "find" for a in args):
         return None
-    patterns = [args[i + 1] for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
+    patterns = [(args[i + 1], a in ("-iname", "-ipath", "-iwholename")) for i, a in enumerate(args) if a in FIND_NAME_FLAGS and i + 1 < len(args)]
+    regexes = [(args[i + 1], a == "-iregex") for i, a in enumerate(args) if a in FIND_REGEX_FLAGS and i + 1 < len(args)]
     dumpers = [program(a) for a in args if program(a) in DUMPERS or program(a) in GREP_QUIET_FLAGS]
-    if dumpers and any(glob_hits_secret(p) for p in patterns):
+    starts = any(is_secret_file(a) for a in find_start_points(args))
+    if dumpers and (starts or any(glob_hits_secret(p, ignore_case=ic) for p, ic in patterns) or any(regex_hits_secret(p, ic) for p, ic in regexes)):
         return f"`find ... -exec {dumpers[0]}` で秘密のファイルの中身を出そうとしている"
     return None
 
@@ -649,7 +694,7 @@ def rule_kubectl(cmd: SimpleCommand, positions: Set[int], cwd: Optional[str]) ->
             a == "--template" or a.startswith("--template=") for a in rest
         )
         names_secret = any(
-            part.split("/")[0].split(".")[0] in ("secret", "secrets") for w in words for part in w.split(",")
+            part.split("/")[0].split(".")[0].lower() in ("secret", "secrets") for w in words for part in w.split(",")
         )
         if words[:1] == ["get"] and names_secret and prints_values:
             return "`kubectl get secret` で Secret の値を出そうとしている（件数や名前だけなら -o を付けない）"

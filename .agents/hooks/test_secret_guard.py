@@ -453,6 +453,227 @@ class IsSecretDirectoryCaseTest(unittest.TestCase):
                 self.assertFalse(secret_guard.is_secret_file(path))
 
 
+class IsSecretPathSuffixCaseTest(unittest.TestCase):
+    """パス末尾で見る名前（SECRET_PATH_SUFFIXES）も、大文字小文字を区別しない FS で素通りさせない（#596）。"""
+
+    SUFFIXES = ["rancher/k3s/k3s.yaml", "sops/age/keys.txt", "gh/hosts.yml", ".docker/config.json", ".aws/credentials", ".aws/config"]
+    NOT_SECRET = ["sops/age/keys.txt.bak", "gh/hosts.yml.example", "my.docker/config.json.txt", "aws/config", "sops/keys.txt"]
+
+    def test_小文字で止める末尾は大文字や混在でも止める(self):
+        for name in self.SUFFIXES:
+            for variant in (name, name.upper(), name.title(), name.swapcase()):
+                with self.subTest(name=variant):
+                    self.assertTrue(secret_guard.is_secret_file("/Users/someone/.config/" + variant))
+
+    def test_Readでも大文字の末尾を止める(self):
+        for path in ["/Users/someone/.config/SOPS/AGE/keys.txt", "/Users/someone/.AWS/Credentials", "~/.Docker/Config.JSON"]:
+            with self.subTest(path=path):
+                self.assertIsNotNone(secret_guard.check_read({"file_path": path}))
+
+    def test_Bashのcatでも大文字の末尾を止める(self):
+        self.assertIsNotNone(secret_guard.check_bash("cat ~/.config/SOPS/AGE/KEYS.TXT"))
+
+    def test_通す名前は大文字にしても通したまま(self):
+        for name in self.NOT_SECRET:
+            for variant in (name, name.upper()):
+                with self.subTest(name=variant):
+                    self.assertFalse(secret_guard.is_secret_file("/Users/someone/" + variant))
+
+
+class KubectlResourceCaseTest(unittest.TestCase):
+    """kubectl はリソース名を小文字にして解決する。大文字で書いても止める（#616）。"""
+
+    def test_大文字や混在のSecretも止める(self):
+        for resource in ["secret", "SECRET", "Secret", "SECRETS", "Secrets", "SeCrEt/x", "SECRET.v1", "pods,SECRET"]:
+            with self.subTest(resource=resource):
+                self.assertIsNotNone(secret_guard.check_bash(f"kubectl get {resource} x -o yaml"))
+
+    def test_kの別名でも止める(self):
+        self.assertIsNotNone(secret_guard.check_bash("k get SECRET -o json"))
+
+    def test_Secret以外は大文字でも通す(self):
+        for resource in ["pods", "PODS", "Pod", "SECRETARY", "Deployment"]:
+            with self.subTest(resource=resource):
+                self.assertIsNone(secret_guard.check_bash(f"kubectl get {resource} -o yaml"))
+
+    def test_値を出さない形は大文字でも通す(self):
+        self.assertIsNone(secret_guard.check_bash("kubectl get SECRET -n fishing"))
+        self.assertIsNone(secret_guard.check_bash("kubectl get SECRET -o name"))
+
+
+class FindIgnoreCaseGlobTest(unittest.TestCase):
+    """find -iname / -ipath は大文字小文字を区別しない。大文字のグロブでも秘密に当たれば止める（#616）。"""
+
+    def test_iname_ipathの大文字グロブは止める(self):
+        for flag, pattern in [("-iname", ".E*"), ("-iname", "ID_R*"), ("-iname", "SERVER.K*"), ("-ipath", "*/.ENV*"), ("-iname", "KUBEC*")]:
+            with self.subTest(flag=flag, pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . {flag} '{pattern}' -exec cat {{}} \\;"))
+
+    def test_区別するnameは大文字グロブを今まで通り通す(self):
+        # bash の find -name は大文字小文字を区別する。`.E*` は `.env` に当たらない
+        self.assertIsNone(secret_guard.check_bash("find . -name '.E*' -exec cat {} \\;"))
+
+    def test_秘密に当たらないiname_は大文字でも通す(self):
+        for pattern in ["README*", "*.MD", "PACKAGE.JSON", "SRC*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(secret_guard.check_bash(f"find . -iname '{pattern}' -exec cat {{}} \\;"))
+
+    def test_glob_hits_secretのignore_case(self):
+        self.assertFalse(secret_guard.glob_hits_secret(".E*"))
+        self.assertTrue(secret_guard.glob_hits_secret(".E*", ignore_case=True))
+        self.assertFalse(secret_guard.glob_hits_secret("README*", ignore_case=True))
+
+
+class FindWholenameRegexTest(unittest.TestCase):
+    """find の -iwholename・-regex・-iregex も、秘密のファイル名に当たれば止める（#616）。"""
+
+    EXEC = " -exec cat {} +"
+
+    def run_hook(self, command):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/tmp"}
+        return subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+
+    def test_iwholenameは大文字でも止める(self):
+        for pattern in ["*/.ENV", "./.E*", "*/ID_R*", "*/SERVER.K*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -iwholename '{pattern}'{self.EXEC}"))
+
+    def test_wholenameは今まで通り止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(f"find . -wholename '*/.env'{self.EXEC}"))
+
+    def test_regexは秘密の名前に当たれば止める(self):
+        for pattern in [r".*\.env", r".*/\.env\..*", r".*/id_rsa", r".*/server\.key", r".*/\(\.env\|id_rsa\)", r".*/\.env.*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -regex '{pattern}'{self.EXEC}"))
+
+    def test_regexは大文字小文字を区別する(self):
+        self.assertIsNone(secret_guard.check_bash(r"find . -regex '.*/\.ENV' -exec cat {} +"))
+
+    def test_iregexは大文字でも止める(self):
+        for pattern in [r".*/\.ENV", r".*/ID_RSA", r".*/SERVER\.KEY"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(secret_guard.check_bash(f"find . -iregex '{pattern}'{self.EXEC}"))
+
+    def test_regextypeを変えた拡張正規表現も止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(r"find . -regextype posix-extended -regex '.*/(\.env|id_rsa)' -exec cat {} +"))
+
+    def test_秘密と無関係な検索は通す(self):
+        for command in [
+            "find . -name '*.ts' -exec cat {} +",
+            r"find src -regex '.*\.tsx' -exec cat {} +",
+            r"find src -iregex '.*\.TSX' -exec cat {} +",
+            "find src -iwholename '*/README*' -exec cat {} +",
+            r"find . -regex '.*/package\.json' -exec cat {} +",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+    def test_壊れた正規表現で落ちない(self):
+        self.assertIsNone(secret_guard.check_bash("find . -regex '*(' -exec cat {} +"))
+
+    def test_hookをstdinのJSONで呼んでも止める(self):
+        for command in [r"find . -regex '.*\.env' -exec cat {} +", "find . -iwholename '*/.ENV' -exec cat {} +", r"find . -iregex '.*/ID_RSA' -exec cat {} +"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_hook(command).returncode, 2)
+
+    def test_POSIX文字クラスの正規表現でもstderrに警告を出さない(self):
+        result = self.run_hook(r"find src -regex '.*/[[:alpha:]]*\.tsx' -exec cat {} +")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_hookをstdinのJSONで呼んで普通のfindは通す(self):
+        result = self.run_hook(r"find src -regex '.*\.tsx' -exec cat {} +")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
+class FindStartPointTest(unittest.TestCase):
+    """find の開始点に秘密のファイル名を直接書く形も止める（#616）。名前の旗を使わないので旗の判定では見えない。"""
+
+    EXEC = " -exec cat {} +"
+
+    def run_hook(self, command):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/tmp"}
+        return subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+
+    def test_開始点の秘密のファイル名は止める(self):
+        for start in [".env", "./config/.env.production", ".ENV", "./sub/ID_RSA", "k8s/secret.yaml", "server.key"]:
+            with self.subTest(start=start):
+                self.assertIsNotNone(secret_guard.check_bash(f"find {start}{self.EXEC}"))
+
+    def test_複数の開始点のどれかが秘密なら止める(self):
+        self.assertIsNotNone(secret_guard.check_bash(f"find src .env docs{self.EXEC}"))
+        self.assertIsNotNone(secret_guard.check_bash(f"find src docs .env -type f{self.EXEC}"))
+
+    def test_前置きの旗の後ろの開始点も止める(self):
+        for flag in ["-L", "-H", "-P", "-L -H", "-D tree", "-O3", "-D tree -L", "-D tree -H", "-D tree -O3", "-D tree -D rates", "-L -D tree"]:
+            with self.subTest(flag=flag):
+                self.assertIsNotNone(secret_guard.check_bash(f"find {flag} .env{self.EXEC}"))
+
+    def test_オプション終端の後ろの開始点も止める(self):
+        for command in ["find -- .env", "find -L -- .env", "find -D tree -- .env", "find -- src .env"]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(secret_guard.check_bash(f"{command}{self.EXEC}"))
+
+    def test_開始点が秘密でなければ通す(self):
+        for command in [
+            "find . -name '*.ts' -exec cat {} +",
+            "find src -type f -exec cat {} +",
+            "find /tmp/x -exec ls {} +",
+            "find .env.example -exec cat {} +",
+            "find -L src docs -exec cat {} +",
+            "find .envrc-docs -exec cat {} +",
+            "find -D tree src -exec cat {} +",
+            "find -D tree -L src -exec cat {} +",
+            "find -- src -exec cat {} +",
+            "find -- -newer .env -exec cat {} +",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+    def test_旗より後ろの名前は開始点として見ない(self):
+        # `-newer .env` などの値は開始点ではない。中身を出す形ではないので通す
+        self.assertIsNone(secret_guard.check_bash("find src -newer .env -exec cat {} +"))
+
+    def test_中身を出さないfindは通す(self):
+        self.assertIsNone(secret_guard.check_bash("find .env -type f"))
+
+    def test_hookをstdinのJSONで呼んでも止める(self):
+        for command in ["find .env -exec cat {} +", "find -L ./config/.env.production -exec cat {} +", "find src .ENV -exec cat {} +"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_hook(command).returncode, 2)
+
+    def test_hookをstdinのJSONで呼んで普通のfindは通す(self):
+        for command in ["find src -type f -exec cat {} +", "find .env.example -exec cat {} +"]:
+            with self.subTest(command=command):
+                result = self.run_hook(command)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
+class ProgramCaseTest(unittest.TestCase):
+    """APFS などはコマンド名の大文字小文字を区別しない。大文字で書いても止める（#616）。"""
+
+    def test_programは小文字にそろえる(self):
+        self.assertEqual(secret_guard.program("SOPS"), "sops")
+        self.assertEqual(secret_guard.program("/usr/local/bin/Kubectl"), "kubectl")
+
+    def test_大文字のコマンド名も止める(self):
+        for command in [
+            "SOPS -d k8s/secret.enc.yaml",
+            "/usr/local/bin/Sops --version",
+            "KUBECTL get secret x -o yaml",
+            "CAT .env",
+            "Head -n 3 .env",
+            "SUDO sops -d x",
+            "Find . -name '.env*' -exec Cat {} \\;",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(secret_guard.check_bash(command))
+
+    def test_秘密に関係しないコマンドは大文字でも通す(self):
+        for command in ["LS -la", "Echo hello", "CAT README.md", "Git status", "echo SOPS KUBECTL", "grep SOPS README.md"]:
+            with self.subTest(command=command):
+                self.assertIsNone(secret_guard.check_bash(command))
+
+
 class ReadTest(unittest.TestCase):
     def test_block(self):
         for path in ["/Users/someone/proj/.env.local", ".env", "/home/pi/.kube/config", "k8s/secret.yaml"]:

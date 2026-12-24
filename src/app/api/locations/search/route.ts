@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
-import { ApiError } from '@/lib/api/types';
+import { ApiError, ApiErrorType } from '@/lib/api/types';
 import { createApiErrorResponse } from '@/lib/apiErrorUtils';
 import { createErrorResponse } from '@/lib/apiResponseHandler';
 import { isLocationSearchConfigured, searchLocations } from '@/lib/locationService';
@@ -7,6 +7,10 @@ import { logger } from '@/lib/logger';
 import { withUserRateLimit } from '@/lib/rateLimit';
 import { withServerTiming } from '@/lib/serverTiming';
 import { isValidQuery, LIMIT_REGEX } from '@/lib/validators';
+
+// Google の上限は、数分で戻るものか1日のものかを見分けられないので、「数分後」と言い切らない
+const SEARCH_LIMIT_MESSAGE =
+  'ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。';
 
 export const GET = withServerTiming('locations-search', (request: NextRequest) =>
   withUserRateLimit('locations-search', () => handleGet(request)),
@@ -72,7 +76,12 @@ async function handleGet(request: NextRequest) {
     );
   } catch (error) {
     if (error instanceof ApiError) {
-      return createApiErrorResponse(error, { endpoint: '/api/locations/search' });
+      return createApiErrorResponse(
+        error,
+        { endpoint: '/api/locations/search' },
+        undefined,
+        error.type === ApiErrorType.RATE_LIMITED ? SEARCH_LIMIT_MESSAGE : undefined,
+      );
     }
     logger.error({ err: error }, 'Location search API error');
     return createErrorResponse('Failed to search locations', 500);

@@ -219,6 +219,7 @@ describe('内部トークンは要求ごとに作る（ADR 0009）', () => {
 });
 
 describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
+  // 中止の合図は init から直接取る。new Request() の signal は、GC が走ると合図を受け取れないことがある
   const stalledBody = (signal: AbortSignal) =>
     new ReadableStream({
       start: (c) => signal.addEventListener('abort', () => c.error(signal.reason)),
@@ -227,8 +228,8 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
   it('ヘッダーが 6 秒で届いても、期限は延びず、開始から 10 秒で 504', async () => {
     vi.useFakeTimers();
     const called = Promise.withResolvers<void>();
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { signal } = new Request(input, init);
+    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
       called.resolve();
       await new Promise((resolve) => setTimeout(resolve, 6_000));
       return new Response(stalledBody(signal));
@@ -248,8 +249,8 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
   it('先の要求の時間切れは、あとの要求を打ち切らない', async () => {
     vi.useFakeTimers();
     let called = Promise.withResolvers<void>();
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { signal } = new Request(input, init);
+    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
       called.resolve();
       return new Response(stalledBody(signal));
     });

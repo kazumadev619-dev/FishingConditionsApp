@@ -1,6 +1,6 @@
 /**
  * 釣りやすさスコア計算API
- * GET /api/scores?lat=35.6762&lon=139.6503&prefectureCode=13&portCode=12345&date=2025-12-24
+ * GET /api/scores?lat=35.6762&lon=139.6503&prefectureCode=13&portCode=2
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -17,6 +17,8 @@ import { withServerTiming } from '@/lib/serverTiming';
 import { getTideData } from '@/lib/tideService';
 import { getJapanDateTimeParts } from '@/lib/utils/dateUtils';
 import {
+  DATE_RANGE_DAYS,
+  isDateWithinRange,
   isValidDateString,
   PORT_CODE_REGEX,
   PREFECTURE_CODE_REGEX,
@@ -44,7 +46,7 @@ const SCORE_SLOT_MINUTES = 30;
  *
  * - 今日（JST）: 現在時刻で計算する。画面（/ と /dashboard）と同じ値になる。
  *   時間帯スコアと潮汐タイミングは時刻で変わるので、キーに 30 分の枠を足す
- * - 今日以外: 時刻の指定が無いので、その日の代表値として JST 9:00
+ * - 今日より後: 時刻の指定が無いので、その日の代表値として JST 9:00
  *   （new Date('YYYY-MM-DD') は UTC 0 時）で計算する。キーは日付だけ
  */
 function resolveScoreTime(dateStr: string, now: Date): { scoreTime: Date; slot?: string } {
@@ -127,6 +129,13 @@ async function handleGet(request: NextRequest) {
     if (!isValidDateString(dateStr)) {
       return NextResponse.json(
         { error: 'Invalid date. Use an existing date in YYYY-MM-DD format' },
+        { status: 400 },
+      );
+    }
+
+    if (!isDateWithinRange(dateStr, now)) {
+      return NextResponse.json(
+        { error: `Invalid date. Must be from today to ${DATE_RANGE_DAYS} days ahead (JST)` },
         { status: 400 },
       );
     }

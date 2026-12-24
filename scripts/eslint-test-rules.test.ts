@@ -53,3 +53,40 @@ describe('テストファイルの ESLint ルール', () => {
     expect(await lint('src/a.test.ts', code)).toContain('vitest/no-disabled-tests');
   });
 });
+
+// API のルートは、本文を上限つきの readBodyWithin で読む（docs/reference/api-error-handling.md）
+describe('API のルートで本文を直接読むのを禁止する ESLint ルール', () => {
+  const handler = 'src/app/api/sample/handlers/sample.ts';
+  const reads = (expression: string) => `export const f = (request: Request) => ${expression};\n`;
+
+  it.each(['json', 'formData', 'text', 'arrayBuffer', 'blob', 'bytes'])(
+    'request.%s() を error で落とす',
+    async (method) => {
+      const messages = await lintMessages(handler, reads(`request.${method}()`));
+      expect(messages.map((m) => [m.ruleId, m.severity])).toEqual([['no-restricted-syntax', 2]]);
+    },
+  );
+
+  it.each([
+    ['src/app/api/sample/route.ts', 'request.json()'],
+    ['src/app/api/sample/services/sample.ts', 'request.json()'],
+    ['src/app/sample/route.ts', 'request.json()'],
+    ['src/app/a/b/route.ts', 'request.json()'],
+    [handler, 'request.clone().json()'],
+  ])('%s の %s も落とす', async (filePath, expression) => {
+    expect(await lint(filePath, reads(expression))).toEqual(['no-restricted-syntax']);
+  });
+
+  it('応答の組み立てと読み取りは落とさない', async () => {
+    const code = `export const f = (response: Response) => [Response.json({}), response.json()];\n`;
+    expect(await lint(handler, code)).toEqual([]);
+  });
+
+  it('API のルートのテストでは、スナップショットの禁止だけが効く', async () => {
+    const file = 'src/app/api/sample/route.test.ts';
+    expect(await lint(file, reads('request.json()'))).toEqual([]);
+    expect(await lint(file, `it('x', () => { expect(1).toMatchSnapshot(); });\n`)).toEqual([
+      'no-restricted-syntax',
+    ]);
+  });
+});

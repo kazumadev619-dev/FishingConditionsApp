@@ -1,6 +1,6 @@
 import { DashboardGrid } from '@/components/organisms/DashboardGrid';
-import { ApiError } from '@/lib/api/types';
-import { logApiError, logDatabaseError } from '@/lib/apiErrorUtils';
+import { ApiError, ApiErrorType } from '@/lib/api/types';
+import { getErrorMessage, logApiError, logDatabaseError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import { getCurrentWeather } from '@/lib/openWeatherService';
 import { calculateFishingScore } from '@/lib/scoring';
@@ -22,7 +22,9 @@ type PageProps = {
 function handleUpstreamFailure(reason: unknown) {
   if (!(reason instanceof ApiError)) throw reason;
   logApiError(reason, { endpoint: '/dashboard' });
-  return <ApiUnavailable />;
+  // 上限は待てば使えるので、そう分かる文言にする
+  const message = reason.type === ApiErrorType.RATE_LIMITED ? getErrorMessage(reason) : undefined;
+  return <ApiUnavailable message={message} />;
 }
 
 export default async function DashboardPage({ searchParams }: PageProps) {

@@ -9,6 +9,7 @@ const geocodeMock = vi.hoisted(() => vi.fn());
 
 vi.mock('./client', () => ({ cache: cacheMock }));
 vi.mock('../api/client', () => apiMock);
+vi.mock('@/auth', () => ({ auth: vi.fn() }));
 vi.mock('../googleMapsClient', () => ({ geocode: geocodeMock }));
 
 import { searchLocations } from '../locationService';

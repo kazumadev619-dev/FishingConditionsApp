@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FormattedWeatherData } from '../openWeatherService';
 import type { FormattedTideData } from '../tideService';
 import { getJapanDateTimeParts } from '../utils/dateUtils';
-import { getTodayDateString } from '../validators/dateValidator';
 import { calculateFishingScore } from './index';
 
 const currentTime = new Date('2026-10-17T00:20:00Z'); // JST 09:20
@@ -94,7 +93,6 @@ describe('スコア計算の日本時間', () => {
         hours: 1,
         minutes: 0,
       });
-      expect(getTodayDateString()).toBe('2026-10-17');
       expect(calculateFishingScore(tideData, weatherData, jstOneAm)).toMatchObject({
         tideName: '小潮',
         // 干潮 03:30 まで 2.5 時間で 9.375、潮位差 1.3m で 12。潮汐が引けないと既定の 20 になる

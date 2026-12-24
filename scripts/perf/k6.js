@@ -2,6 +2,7 @@
 //
 //   TARGET    floor | scores | tide | weather | locations   測る経路（floor は認証とレート制限だけを通る 400）
 //   MODE      cached | uncached     cached は同じ条件を繰り返す。uncached は要求ごとに違うキーにする
+//             TARGET が scores か weather の uncached は、天気の呼び出しの上限（アプリ全体で毎分20回、#628）に届くので、それより前の計測値（docs/perf/2026-11-22-api-baseline.md）とは比べられない
 //   VUS       同時接続数（既定 10）
 //   DURATION  測る時間（既定 30s）。ITERATIONS を指定したら、その要求数で終わる
 //   ITERATIONS 総要求数（任意）
@@ -56,14 +57,16 @@ function path(i) {
   // 座標は小数 2 桁でキーになる。i から重ならない格子点を作る
   const lat = cached ? '35.68' : (25 + (i % 2000) * 0.01).toFixed(2);
   const lon = cached ? '139.65' : (125 + Math.floor(i / 2000) * 0.01).toFixed(2);
-  const port = cached ? '1' : `p${i}`;
+  // 港コードは 1〜9999。使い切ったら都道府県コードを変える。0 はスタブが 503 を返す港（0-24）を含むので使わない
+  const port = cached ? 1 : (i % 9999) + 1;
+  const prefecture = cached ? 13 : 1 + (Math.floor(i / 9999) % 99);
   switch (TARGET) {
     case 'floor':
       return '/api/weather?lat=x&lon=y'; // 入力検証で 400。認証とレート制限の後に返る
     case 'scores':
-      return `/api/scores?lat=${lat}&lon=${lon}&prefectureCode=13&portCode=${port}`;
+      return `/api/scores?lat=${lat}&lon=${lon}&prefectureCode=${prefecture}&portCode=${port}`;
     case 'tide':
-      return `/api/conditions/tide?prefectureCode=13&portCode=${port}&range=week`;
+      return `/api/conditions/tide?prefectureCode=${prefecture}&portCode=${port}&range=week`;
     case 'weather':
       return `/api/weather?lat=${lat}&lon=${lon}`;
     case 'locations':

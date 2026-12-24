@@ -116,3 +116,58 @@ describe('GET /api/favorites の件数の上限', () => {
     );
   });
 });
+
+// 期待値: docs/reference/api-error-handling.md「エラーの分類と扱い」の本文の大きさ（4,096 バイトまで。超えたら 413）
+describe('POST /api/favorites の本文の大きさ', () => {
+  const LIMIT = 4096;
+  const valid = JSON.stringify({ coordinates: { lat: 35.6, lng: 139.7, name: '地点' } });
+  /** JSON の末尾に空白を足し、UTF-8 でちょうど n バイトの本文にする（空白は JSON として有効） */
+  const padToBytes = (n: number) =>
+    valid + ' '.repeat(n - new TextEncoder().encode(valid).byteLength);
+  const send = (body: BodyInit, headers?: Record<string, string>) =>
+    POST(
+      new NextRequest('https://app.test/api/favorites', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body,
+      }),
+    );
+  const givenAccepted = () => {
+    vi.mocked(cache.increment).mockResolvedValue(1);
+    vi.mocked(prisma.user_favorites.count).mockResolvedValue(0);
+    vi.mocked(prisma.locations.findUniqueOrThrow).mockResolvedValue({ id: 'l' } as never);
+  };
+
+  it.each([
+    ['上限を1バイト超える本文', () => send(padToBytes(LIMIT + 1))],
+    [
+      'Content-Length が実際より小さい本文',
+      () => send(padToBytes(LIMIT + 1), { 'content-length': '10' }),
+    ],
+  ])('%sは 413 で、DB に触れない', async (_name, request) => {
+    givenAccepted();
+
+    const response = await request();
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'Payload too large' });
+    expect(prisma.user_favorites.count).not.toHaveBeenCalled();
+    expect(prisma.locations.createMany).not.toHaveBeenCalled();
+    expect(prisma.user_favorites.create).not.toHaveBeenCalled();
+  });
+
+  it('上限ちょうどの本文は通す', async () => {
+    givenAccepted();
+
+    expect((await send(padToBytes(LIMIT))).status).toBe(200);
+  });
+
+  it('日本語で上限（200 文字）まで埋めた地点名も通す', async () => {
+    givenAccepted();
+    const name = 'あ'.repeat(200);
+
+    const response = await send(JSON.stringify({ coordinates: { lat: 35.6, lng: 139.7, name } }));
+
+    expect(response.status).toBe(200);
+  });
+});

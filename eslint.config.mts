@@ -80,6 +80,23 @@ export default [
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  // API のルート: 本文は readBodyWithin で読む
+  {
+    files: ['src/app/api/**/*.ts', 'src/app/**/route.ts'],
+    ignores: ['**/*.test.ts'],
+    name: 'project-api-request-body',
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(json|formData|text|arrayBuffer|blob|bytes)$/]:not([callee.object.name=/res(ponse)?$/i])',
+          message:
+            'API のルートで本文を直接読まない。上限つきの readBodyWithin（src/lib/requestBody.ts）で読む',
+        },
+      ],
+    },
+  },
   // テストファイル: .skip・.only・スナップショットを禁止する
   {
     files: ['**/*.test.{ts,tsx}'],
