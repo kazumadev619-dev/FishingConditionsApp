@@ -112,7 +112,8 @@ echo "APP_PID=$!" >> "$STATE"
 
 # /healthz が返っても、返したのが自分のアプリとは限らない（別の worktree のアプリがそのポートにいると、
 # 自分のアプリは EADDRINUSE で死んでいても、curl はそちらに届く）。次の2つで確かめる。
-#   1. 自分が起動したアプリの PID が生きている（EADDRINUSE なら、APP_PID の next-server は終わっている）
+#   1. 自分が起動したアプリの PID が生きている（EADDRINUSE なら next-server は
+#      自分で終わるが、この判定の時点ではまだ動いていることがある）
 #   2. lsof でそのポートの待ち受けを引けるなら、作業ディレクトリがこの worktree のものがある。
 #      Linux の lsof は next-server を引けないので（理由は down.sh）、1 だけで判断する
 owns_port() {
