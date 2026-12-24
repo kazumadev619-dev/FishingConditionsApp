@@ -2,7 +2,7 @@
 //
 //   TARGET    floor | scores | tide | weather | locations   測る経路（floor は認証とレート制限だけを通る 400）
 //   MODE      cached | uncached     cached は同じ条件を繰り返す。uncached は要求ごとに違うキーにする
-//             uncached は天気の呼び出しの上限（アプリ全体で毎分20回、#628）に届くので、それより前の計測値（docs/perf/2026-11-22-api-baseline.md）とは比べられない
+//             TARGET が scores か weather の uncached は、天気の呼び出しの上限（アプリ全体で毎分20回、#628）に届くので、それより前の計測値（docs/perf/2026-11-22-api-baseline.md）とは比べられない
 //   VUS       同時接続数（既定 10）
 //   DURATION  測る時間（既定 30s）。ITERATIONS を指定したら、その要求数で終わる
 //   ITERATIONS 総要求数（任意）
