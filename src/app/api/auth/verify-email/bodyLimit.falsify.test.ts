@@ -17,7 +17,7 @@ vi.mock('@/lib/cache/client', () => ({ cache: { increment: vi.fn() } }));
 vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({
   default: {
-    users: { findUnique: vi.fn(), update: vi.fn() },
+    users: { findUnique: vi.fn(), updateMany: vi.fn() },
     verification_tokens: { findUnique: vi.fn(), delete: vi.fn() },
   },
 }));

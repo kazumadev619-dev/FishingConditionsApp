@@ -118,8 +118,8 @@ sequenceDiagram
             User->>User: メール確認
             User->>User: 検証リンククリック
             User->>UI: /auth/verify-email?token=xxx
-            User->>UI: 確認ボタンを押す
-            UI->>DB: POST /api/auth/verify-email<br/>トークン検証・email_verified_at更新
+            User->>UI: 登録したときのパスワードを入れて<br/>確認ボタンを押す
+            UI->>DB: POST /api/auth/verify-email<br/>トークンとパスワードを検証・email_verified_at更新
             DB-->>UI: 成功
             UI->>UI: /auth/verification-successへ
             UI-->>User: 検証完了メッセージ

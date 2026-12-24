@@ -11,4 +11,25 @@ describe('メール確認ページ', () => {
     expect(html).toContain('action="/api/auth/verify-email"');
     expect(html).toMatch(/name="token"[^>]*value="token-1"/);
   });
+
+  const open = async (params: { token?: string; error?: string }) =>
+    renderToStaticMarkup(await VerifyEmailPage({ searchParams: Promise.resolve(params) }));
+
+  // 期待値: docs/reference/authentication.md「1. ユーザー登録」
+  it('登録したときのパスワードの欄を出し、はじめは誤りの案内を出さない', async () => {
+    const html = await open({ token: 'token-1' });
+    const input = html.match(/<input[^>]*name="password"[^>]*>/)?.[0];
+
+    expect(input).toContain('type="password"');
+    expect(input).toMatch(/autocomplete="current-password"/i);
+    expect(html).toContain('登録したときのパスワード');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it('パスワードが違ったときは、入れ直せるフォームと案内を出す', async () => {
+    const html = await open({ token: 'token-1', error: 'password' });
+
+    expect(html).toMatch(/role="alert"[^>]*><p>登録したときのパスワードと違います/);
+    expect(html).toMatch(/name="token"[^>]*value="token-1"/);
+  });
 });

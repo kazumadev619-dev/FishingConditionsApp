@@ -127,7 +127,7 @@ npm run e2e:down      # 環境を片付ける
 | `E2E-FAV-01` | P1 | 実装済み | お気に入りに追加・削除し、再読み込み後も状態が保たれる | #439、#78 | `e2e/favorites.spec.ts` |
 | `E2E-FAV-02` | P1 | 実装済み | お気に入り一覧から場所を選ぶとその場所のダッシュボードに切り替わる | #439、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/favorites.spec.ts` |
 | `E2E-LOC-02` | P2 | 実装済み | 自由検索で場所を選ぶとその場所のダッシュボードに切り替わる | #439、`scripts/perf/stub.mjs`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
-| `E2E-AUTH-03` | P2 | 実装済み | 新規登録 → 確認メール → 確認確定 → ログイン（未確認のままのログイン拒否と、リンクを開くだけでは確定しないことも含む） | [authentication.md](../reference/authentication.md)（1・2節） | `e2e/auth.spec.ts` |
+| `E2E-AUTH-03` | P2 | 実装済み | 新規登録 → 確認メール → パスワードを入れて確認確定 → ログイン（未確認のままのログイン拒否、リンクを開くだけでは確定しないこと、パスワードが違えば同じ画面に戻ることも含む） | [authentication.md](../reference/authentication.md)（1・2節） | `e2e/auth.spec.ts` |
 | `E2E-ERR-01` | P2 | 実装済み | 上流 API が失敗したときエラー画面（「一時的に利用できません」と「再試行」）が表示され、上流の応答本文は漏れない | [api-error-handling.md](../reference/api-error-handling.md) | `e2e/error.spec.ts` |
 | `E2E-AUTH-04` | P1 | 実装済み | サイドバーからログアウトすると `/login` に移り `/dashboard` に戻れない | [authentication.md](../reference/authentication.md)（3・5節） | `e2e/auth.spec.ts` |
 | `E2E-AUTH-05` | P2 | 実装済み | ログイン済みで `/login` と `/register` を開くと `/dashboard` にリダイレクトされる | [authentication.md](../reference/authentication.md)（3節） | `e2e/auth.spec.ts` |

@@ -115,7 +115,7 @@ test.describe('認証とアクセス制御（docs/reference/authentication.md）
         await expect(page).toHaveURL((url) => url.pathname === '/login');
       });
 
-      await test.step('確認メールのリンクを開いただけでは確定せず、確認ボタンを押すと完了する', async () => {
+      await test.step('確認メールのリンクを開いただけでは確定せず、登録したときのパスワードを入れて確認ボタンを押すと完了する', async () => {
         const verifyUrl = await fetchVerificationUrl(email);
         await page.goto(verifyUrl);
 
@@ -124,6 +124,13 @@ test.describe('認証とアクセス制御（docs/reference/authentication.md）
         await expect(confirmButton).toBeVisible();
         expect(await isUserVerifiedInDb(email)).toBe(false);
 
+        await page.getByLabel('パスワード').fill('Wrong-Password-1!');
+        await confirmButton.click();
+        await expect(page.getByText('登録したときのパスワードと違います。')).toBeVisible();
+        expect(page.url()).toBe(`${verifyUrl}&error=password`);
+        expect(await isUserVerifiedInDb(email)).toBe(false);
+
+        await page.getByLabel('パスワード').fill(password);
         await confirmButton.click();
 
         await expect(page).toHaveURL((url) => url.pathname === '/auth/verification-success');
