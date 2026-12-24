@@ -33,7 +33,7 @@ class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    params?: Record<string, string>,
+    { params, beforeSend }: RequestOptions = {},
     attempt: number = 0,
   ): Promise<T> {
     if (!this.isConfigured) {
@@ -55,6 +55,8 @@ class ApiClient {
     if (this.apiKey) {
       url.searchParams.append(this.keyName, this.apiKey);
     }
+
+    await beforeSend?.();
 
     // HTTP 1回ごとに、上流ごとの所要時間と ApiErrorType を記録する（#283）。リトライの待ちは含めない
     const startedAt = performance.now();
@@ -83,7 +85,7 @@ class ApiClient {
         log.message,
       );
       await new Promise((resolve) => setTimeout(resolve, delay));
-      return this.request<T>(endpoint, params, attempt + 1);
+      return this.request<T>(endpoint, { params, beforeSend }, attempt + 1);
     };
 
     try {
@@ -159,7 +161,7 @@ class ApiClient {
   }
 
   public get<T>(endpoint: string, options?: RequestOptions): Promise<T> {
-    return this.request<T>(endpoint, options?.params);
+    return this.request<T>(endpoint, options);
   }
 }
 

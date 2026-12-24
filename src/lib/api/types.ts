@@ -20,6 +20,8 @@ export class ApiError extends Error {
 
 export interface RequestOptions {
   params?: Record<string, string>;
+  /** HTTP 1回ごと（自動リトライを含む）に、送る直前に呼ぶ。投げると送らず、リトライもしない */
+  beforeSend?: () => Promise<void>;
 }
 
 // 429 は入れない。絞られている上流を叩き直すと呼び出しが増えるだけ

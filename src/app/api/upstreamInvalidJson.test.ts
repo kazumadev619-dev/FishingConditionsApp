@@ -16,6 +16,7 @@ vi.mock('@/lib/cache/client', () => ({
   cache: { get: vi.fn(async () => ({ hit: false })), set: vi.fn(async () => {}) },
 }));
 vi.mock('@/lib/rateLimit', () => ({
+  isRateLimited: async () => false,
   withUserRateLimit: (_name: string, handler: (userId: string) => unknown) => handler('user-1'),
 }));
 

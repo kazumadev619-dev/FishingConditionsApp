@@ -10,6 +10,8 @@ function createGeocodingApiError(
   const message = `Geocoding API error: ${status}${errorMessage ? ` - ${errorMessage}` : ''}`;
 
   switch (status) {
+    // 1日の上限と短い時間の上限は、status では見分けられない（docs/reference/api-error-handling.md）
+    case 'OVER_DAILY_LIMIT':
     case 'OVER_QUERY_LIMIT':
       return new ApiError(message, ApiErrorType.RATE_LIMITED, undefined, false);
     case 'REQUEST_DENIED':

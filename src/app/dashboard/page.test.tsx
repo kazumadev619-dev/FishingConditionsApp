@@ -272,6 +272,21 @@ describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handlin
     });
   });
 
+  // 仕様: RATE_LIMITED は、待てば使えることが分かる getErrorMessage の文言にする
+  it('天気が上限に届いたら、点数を出さず、数分後に使えると分かる画面になる', async () => {
+    getCurrentWeatherStub.mockRejectedValue(
+      new ApiError('call limit', ApiErrorType.RATE_LIMITED, 429, false),
+    );
+
+    const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain('一時的に利用できません');
+    expect(html).toContain('API の使用制限に達しました。数分後にお試しください。');
+    expect(html).not.toContain('データの取得に失敗しました');
+    expect(html).toContain('>再試行</button>');
+    expect(loggerMock.error.mock.calls[0]?.[0]).toMatchObject({ errorType: 'RATE_LIMITED' });
+  });
+
   // #479: UnknownPortError は想定外。error.tsx に任せる
   it('ApiError でない失敗は、API_ERROR を残さずにそのまま投げる', async () => {
     const unknownPort = new UnknownPortError();
