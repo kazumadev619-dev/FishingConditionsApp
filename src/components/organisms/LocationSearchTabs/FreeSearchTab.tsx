@@ -17,7 +17,7 @@ interface FreeSearchTabProps {
 export function FreeSearchTab({ onLocationSelect }: FreeSearchTabProps) {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const { results, isLoading, error } = useLocationSearch(query);
+  const { results, isLoading, error, isEmpty } = useLocationSearch(query);
 
   const handleSelectLocation = useCallback(
     (result: SearchResult) => {
@@ -93,7 +93,7 @@ export function FreeSearchTab({ onLocationSelect }: FreeSearchTabProps) {
         </ScrollArea>
       )}
 
-      {!isLoading && query.length >= 2 && results.length === 0 && !error && (
+      {isEmpty && (
         <div className="text-center py-4 text-xs text-muted-foreground">
           検索結果が見つかりませんでした
         </div>
