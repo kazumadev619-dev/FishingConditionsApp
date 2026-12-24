@@ -69,7 +69,9 @@ describe('API のルートで本文を直接読むのを禁止する ESLint ル�
 
   it.each([
     ['src/app/api/sample/route.ts', 'request.json()'],
+    ['src/app/api/sample/services/sample.ts', 'request.json()'],
     ['src/app/sample/route.ts', 'request.json()'],
+    ['src/app/a/b/route.ts', 'request.json()'],
     [handler, 'request.clone().json()'],
   ])('%s の %s も落とす', async (filePath, expression) => {
     expect(await lint(filePath, reads(expression))).toEqual(['no-restricted-syntax']);
