@@ -10,7 +10,7 @@
 
 - **URL**: https://openweathermap.org/api
 - **用途**: 気象データ（風・天気・気温・湿度・気圧）
-- **プラン**: 無料枠 1,000 calls/day
+- **プラン**: 無料枠は毎分60回、月1,000,000回（Current Weather と 3-hour Forecast。出典: https://openweathermap.org/price）
 - **エンドポイント**: `https://api.openweathermap.org/data/2.5` の `/weather`（現在の天気）と `/forecast`（予報）
 - **主要パラメータ**:
   - `lat`, `lon`: 緯度・経度（必須）
