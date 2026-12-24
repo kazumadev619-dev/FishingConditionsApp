@@ -1,8 +1,8 @@
 # 認証機能
 
 > - **状態**: 仕様（正）
-> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/app/api/auth/[...nextauth]/route.ts`、`src/lib/actions.ts`、`src/lib/rateLimit.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
-> - **最終確認**: 2026-12-19（#554 で、Google ログインで毎回アカウントの選択画面を出すようにした）。2026-12-19（#549 で、期限ちょうどのメール確認トークンを無効にそろえた）。2026-12-13（認証の入口の回数制限で、ログインの手順、確認メールの再送、メール確認の POST を実装と突き合わせた）。2026-12-06（#553 で、ログアウトの節を直し、セッションの期限を「ログインから7日、延びない」に変えた）。2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
+> - **対応する実装**: `src/auth/`、`src/proxy.ts`、`src/app/api/auth/[...nextauth]/route.ts`、`src/lib/actions.ts`、`src/lib/rateLimit.ts`、`src/lib/apiErrorUtils.ts`、`src/lib/token.ts`、`src/lib/email.ts`、`src/app/api/auth/verify-email/route.ts`、`src/lib/requestBody.ts`、`src/app/auth/verification-error/page.tsx`、`src/components/organisms/AppSidebar.tsx`
+> - **最終確認**: 2026-12-22（メール確認の POST と、Auth.js の POST の本文の大きさの上限を足した）。2026-12-19（#554 で、Google ログインで毎回アカウントの選択画面を出すようにした）。2026-12-19（#549 で、期限ちょうどのメール確認トークンを無効にそろえた）。2026-12-13（認証の入口の回数制限で、ログインの手順、確認メールの再送、メール確認の POST を実装と突き合わせた）。2026-12-06（#553 で、ログアウトの節を直し、セッションの期限を「ログインから7日、延びない」に変えた）。2026-12-05（#452 で、ログアウトの節を足し、実装と突き合わせた）。2026-12-05（#482 の3で、メール確認の失敗の種類を足し、DB 障害の扱いを直した。#482 の3で、ユーザー登録とログインの DB 障害の表示とログを直した。Google ログインと旧トークンの扱いも反映した）。2026-11-20（2026-11-07 に `/auth/*` の許可を #368 で直した。ログイン・環境変数まわりは #388 で実装と突き合わせて直した）
 
 このプロジェクトでは、`next-auth` (Auth.js) v5 を使用して認証システムを構築しています。
 
@@ -39,7 +39,7 @@
 
 ### その他
 
-- `src/app/api/auth/[...nextauth]/route.ts`: `next-auth` が使用するAPIルートです。
+- `src/app/api/auth/[...nextauth]/route.ts`: `next-auth` が使用するAPIルートです。POST の本文は 4,096 バイトまで受け取り、超えると `next-auth` に渡さずに 413 を返します（[api-error-handling.md](./api-error-handling.md#エラーの分類と扱い)）。値の理由は `src/lib/requestBody.ts` のコメントにあります。
 - `src/lib/actions.ts`: ユーザー登録 (`signup`) やログイン (`authenticate`) のためのサーバーアクションを定義しています。
 - `src/types/next-auth.d.ts`: Next-Authの型拡張（セッション/JWTトークンにユーザーIDを追加）。
 
@@ -72,6 +72,8 @@
 `signup` はハッシュ化の前に回数を制限します（接続元ごとに1時間10回、`+` 以降を除いたアドレスごとに1時間3回）。接続元は Cloudflare が付ける `CF-Connecting-IP` で数えます。ヘッダが無い要求はひとつにまとめて数えます。Cloudflare を通らない要求ではこのヘッダを信頼できないので、接続元の制限は効きません（到達できるのは同一 LAN の中だけです。`k8s/README.md` を参照）。Redis が使えないときは制限しません。
 
 `POST /api/auth/verify-email` は、トークンの照会の前に、接続元ごとに1時間10回まで数えます（数え方は登録と同じ）。上限を超えると、`warn` を残して `rate_limited` で失敗ページへ送ります（フォームの送信先なので、429 の空の応答にはしません）。Redis が使えないときは制限しません。
+
+本文は 4,096 バイトまで受け取ります。超えると、トークンを照会せずに 413 を返します（[api-error-handling.md](./api-error-handling.md#エラーの分類と扱い)）。確認ページのフォームが送る本文は 70 バイトなので、ボタンからの送信では起こりません。
 
 作成から7日を超えたパスワード登録の未確認の行と、期限切れ（期限ちょうどを含む）のトークンは、`signup` の中で消します。別に定期処理は無いので、`signup` が呼ばれるまでは残ります。確認の必須化が本番に入る前の行は、未確認でもログインできたので自動では消しません。
 

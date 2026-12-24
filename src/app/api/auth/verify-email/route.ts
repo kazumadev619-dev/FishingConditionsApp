@@ -3,6 +3,7 @@ import { logDatabaseError } from '@/lib/apiErrorUtils';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import { isVerifyEmailRateLimited } from '@/lib/rateLimit';
+import { readBodyWithin, SMALL_BODY_LIMIT_BYTES } from '@/lib/requestBody';
 import { deleteVerificationToken, verifyToken } from '@/lib/token';
 
 /**
@@ -23,9 +24,15 @@ export async function POST(request: NextRequest) {
       return redirectTo('/auth/verification-error?error=rate_limited');
     }
 
-    const token = (await request.formData()).get('token');
+    const body = await readBodyWithin(request, SMALL_BODY_LIMIT_BYTES);
+    if (body === null) {
+      return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+    }
 
-    if (typeof token !== 'string' || !token) {
+    // 送信元のフォームは enctype を指定していないので、届くのは application/x-www-form-urlencoded
+    const token = new URLSearchParams(body).get('token');
+
+    if (!token) {
       return redirectTo('/auth/verification-error?error=missing_token');
     }
 

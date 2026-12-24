@@ -65,6 +65,12 @@ const nextConfig = {
   },
   // pinoのビルドエラー回避: ネイティブモジュールをバンドルから除外
   serverExternalPackages: ['pino', 'pino-pretty'],
+  experimental: {
+    // proxy を通る本文の上限（バイト）。超えた分は、塊（最大 64KB）ごと落ちてルートに渡る。
+    // 残りでもルートが 413 を返せるよう、ルートの最大の上限（client-errors の 21,724）+ 64KB より大きくする。
+    // Server Action の本文（登録・ログイン。通常 2KB 未満）もここを通る
+    proxyClientMaxBodySize: 128 * 1024,
+  },
   async headers() {
     return [
       {
