@@ -48,11 +48,7 @@ const SESSION: Session = {
  * 原因が違うので区別する。matcher の設定ミスは前者を意図せず増やす形で現れる。
  */
 type Outcome =
-  | 'bypasses-proxy'
-  | 'allowed'
-  | 'unauthorized-401'
-  | 'login-redirect'
-  | 'dashboard-redirect';
+  'bypasses-proxy' | 'allowed' | 'unauthorized-401' | 'login-redirect' | 'dashboard-redirect';
 
 /** matcher → authorized() の順に通して、実際の行き先を求める */
 function visit(pathname: string, session: Session | null): Outcome {
