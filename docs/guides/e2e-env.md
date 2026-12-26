@@ -121,7 +121,7 @@ npm run e2e:down      # 環境を片付ける
 
 | ID | 優先度 | 状態 | 流れ | 期待値の出どころ | ファイル |
 |---|---|---|---|---|---|
-| `E2E-AUTH-01` | P0 | 実装済み | 未ログインで `/dashboard` を開くと `/login` に移り、確認済みユーザーでログインすると `/dashboard` と各カードが表示される | [authentication.md](../reference/authentication.md)（2・3節）、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/auth.spec.ts` |
+| `E2E-AUTH-01` | P0 | 実装済み | 未ログインで `/dashboard` を開くと `/login` に移り、確認済みユーザーでログインすると `/dashboard` と各カードが表示される。読み込み直さなくても、左下にメールアドレスが表示される | [authentication.md](../reference/authentication.md)（2・3・5節）、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/auth.spec.ts` |
 | `E2E-AUTH-02` | P0 | 実装済み | 間違ったパスワードでログインするとエラーが表示され、`/dashboard` へも入れない | [authentication.md](../reference/authentication.md)（2・3節） | `e2e/auth.spec.ts` |
 | `E2E-LOC-01` | P0 | 実装済み | （Cookie でログイン）「港から選ぶ」で都道府県・港を選ぶと `portId=` 付き URL と選択港の見出しに切り替わる | #439、`code.csv`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
 | `E2E-FAV-01` | P1 | 実装済み | お気に入りに追加・削除し、再読み込み後も状態が保たれる | #439、#78 | `e2e/favorites.spec.ts` |

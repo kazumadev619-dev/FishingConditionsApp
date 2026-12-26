@@ -56,6 +56,10 @@ test.describe('認証とアクセス制御（docs/reference/authentication.md）
       await expect(page.getByRole('heading', { name: '東京湾（芝浦） の釣り条件' })).toBeVisible();
       await expectDashboard(page);
     });
+
+    await test.step('読み込み直さなくても、サイドバーの左下にメールアドレスが表示される（5. ログアウト）', async () => {
+      await expect(page.getByRole('button', { name: E2E_USERS.verified.email })).toBeVisible();
+    });
   });
 
   test('E2E-AUTH-02 間違ったパスワードでログインするとエラーが表示され、/dashboard へも入れない（docs/reference/authentication.md 2. ログイン・3. アクセス制御）', async ({

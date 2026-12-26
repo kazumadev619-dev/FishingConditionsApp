@@ -308,7 +308,7 @@ curl -s https://fishing.kazuma-lab.com/api/auth/providers | jq '.google.callback
 
 ## フロントエンドでの利用
 
-- **`AuthProvider`**: `src/components/providers/auth-provider.tsx` で `SessionProvider` をラップし、アプリケーション全体でセッション情報を提供します。
+- **`AuthProvider`**: `src/components/providers/auth-provider.tsx` で `SessionProvider` をラップし、ダッシュボード（`src/app/dashboard/layout.tsx`）の中でセッション情報を提供します。
 - **`useSession`**: クライアントコンポーネントでセッション情報を取得するために使用します。
 - **`auth()`**: サーバーコンポーネントやサーバーアクションでセッション情報を取得するために使用します。
 - **`signIn` / `signOut`**: ログイン・ログアウト処理を実行するために使用します。
