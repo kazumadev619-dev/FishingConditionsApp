@@ -24,7 +24,7 @@ async function handleGet(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const query = searchParams.get('q');
+    const query = searchParams.get('q')?.trim();
     const limitParam = searchParams.get('limit') || '10';
 
     if (!query) {
