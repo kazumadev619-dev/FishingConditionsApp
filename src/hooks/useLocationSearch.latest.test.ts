@@ -252,7 +252,7 @@ describe('「見つかりませんでした」を出すのは、打ってある�
   });
 
   // 画面は打ったままの文字を送るので、空白だけの違いでも、別の検索として答えを待つ
-  it.each(['東京 ', ' 東京'])(
+  it.each(['東京 ', '東京　', ' 東京'])(
     '前後の空白が違う「%s」は、その答えが届くまで出さない',
     async (query) => {
       const { view, search } = createSearcher();
@@ -267,6 +267,48 @@ describe('「見つかりませんでした」を出すのは、打ってある�
       pending[1](ok());
       await second;
       expect(view(query).isEmpty).toBe(true);
+    },
+  );
+});
+
+// 期待値の出どころ: issue #635（1文字と空白や、空白だけのときは、1文字だけのときと同じく何も出さない）
+describe('前後の空白は、文字数に数えない (#635)', () => {
+  it.each([
+    ['半角の空白だけ', '  '],
+    ['全角の空白だけ', '　　'],
+    ['1文字と半角の空白', '津 '],
+    ['1文字と全角の空白', '津　'],
+  ])('%sのときは、検索せず、何も出さない', async (_label, query) => {
+    const { view, search } = createSearcher();
+    const pending = deferredFetch();
+
+    const first = search('東京');
+    pending[0](ok('東京'));
+    await first;
+    // 打った直後（検索を切り替える前）
+    expect(view(query)).toEqual(nothing);
+
+    const second = search(query);
+    // 仕様（問い合わせない）: 東京の1回だけ
+    expect(pending).toHaveLength(1);
+    await second;
+    expect(view(query)).toEqual(nothing);
+    // 2文字以上に戻しても、前の答えは出てこない
+    expect(view('東京')).toEqual(nothing);
+  });
+
+  it.each(['東京 ', '東京　'])(
+    '2文字以上の言葉は、後ろに空白があっても検索する「%s」',
+    async (query) => {
+      const { view, search } = createSearcher();
+      const pending = deferredFetch();
+
+      const first = search(query);
+      expect(view(query)).toEqual({ ...nothing, isLoading: true });
+      pending[0](ok('東京'));
+      await first;
+
+      expect(view(query)).toEqual({ ...nothing, names: ['東京'] });
     },
   );
 });
