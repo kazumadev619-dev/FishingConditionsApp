@@ -11,9 +11,9 @@ import { ApiError, ApiErrorType, FishingApiConfigError } from './types';
 
 const TIMEOUT_MS = 10_000;
 
-// OpenAPI に書いたステータスから、内部トークンの誤り（401）を除いたもの（ADR 0009）
-const PASS_THROUGH_STATUSES = new Set([200, 400, 500, 502, 503, 504]);
-const PASS_THROUGH_HEADERS = ['content-type', 'cache-control'];
+// OpenAPI に書いたステータス（内部トークンの誤りの 401 は除く。ADR 0009）と、利用者が直せる 4xx（ADR-014）
+const PASS_THROUGH_STATUSES = new Set([200, 400, 404, 405, 409, 413, 422, 429, 500, 502, 503, 504]);
+const PASS_THROUGH_HEADERS = ['content-type', 'cache-control', 'retry-after', 'allow'];
 
 interface RelayOptions {
   /** `auth()` で確かめた user.id */
@@ -109,7 +109,11 @@ export async function relayToFishingApi(
     );
     return fail(error, { goStatus: status });
   }
-  if (status >= 500) {
+  // Go が自分で返す 404・405 は problem+json（ADR-014）。違う形なら、パスの設定の誤りを疑う
+  const mediaType = received.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  const unexpectedNotFound =
+    (status === 404 || status === 405) && mediaType !== 'application/problem+json';
+  if (status >= 500 || unexpectedNotFound) {
     logger.error(
       { type: 'API_ERROR', endpoint, goStatus: status },
       'Fishing-api returned an error',
