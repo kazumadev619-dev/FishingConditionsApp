@@ -340,6 +340,11 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
     expect(errorsOf(body)).toHaveLength(1);
   });
 
+  it('深い見出しで書いた次の欄の中身は、前の欄に数えない', () => {
+    const body = bodyWith('テスト項目', '').replace('## テストで保証', '### テストで保証');
+    expect(errorsOf(body)).toHaveLength(1);
+  });
+
   it('下の見出しに分けて書いた中身は数える', () => {
     expect(errorsOf(bodyWith('テスト項目', '### 手動\n- 起動した'))).toEqual([]);
   });
