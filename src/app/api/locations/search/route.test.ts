@@ -141,3 +141,27 @@ describe('GET /api/locations/search の Geocoding ステータス処理 (#471)',
     },
   );
 });
+
+// 根拠: issue #635（空白を除いて2文字に満たない言葉は 400。後ろに空白が付いた2文字以上の言葉は、今までどおり検索できる）
+describe('GET /api/locations/search は、前後の空白を文字数に数えない (#635)', () => {
+  it.each([
+    ['半角の空白だけ', '  '],
+    ['全角の空白だけ', '　　'],
+    ['1文字と半角の空白', '津 '],
+    ['1文字と全角の空白', '津　'],
+  ])('%sのときは 400 を返し、エラーログを出さない', async (_label, query) => {
+    const response = await GET(createRequest(query));
+
+    expect(response.status).toBe(400);
+    expect(loggerMock.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['東京 ', '東京　'])('「%s」は、「東京」として検索する', async (query) => {
+    apiMock.googleMapsClient.get.mockResolvedValue({ status: 'ZERO_RESULTS', results: [] });
+
+    const response = await GET(createRequest(query));
+
+    expect(response.status).toBe(200);
+    expect(apiMock.googleMapsClient.get.mock.calls[0][1].params.address).toBe('東京, Japan');
+  });
+});
