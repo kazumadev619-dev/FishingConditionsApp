@@ -50,3 +50,12 @@ export const LongMessageNarrow: Story = {
     </div>
   ),
 };
+
+export const LongMessagePage: Story = {
+  args: { variant: 'page', message: LONG, reference: 'a1b2c3d4-'.repeat(6), onRetry: retry },
+  render: (args) => (
+    <div className="max-w-xl">
+      <ErrorNotice {...args} />
+    </div>
+  ),
+};

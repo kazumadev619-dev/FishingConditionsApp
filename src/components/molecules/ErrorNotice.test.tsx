@@ -1,53 +1,59 @@
-import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Button } from '@/components/ui/button';
 import { ErrorNotice } from './ErrorNotice';
 
-// #583 の 39-1〜39-3: 文・番号・再試行を渡された分だけ出す。node 環境で DOM が無いので、
-// 見た目は静的 HTML、押す操作は返す要素の onClick を呼んで確かめる
-const variants = ['action', 'section', 'page'] as const;
+// 押す操作を確かめるため、Button が受け取った props を控える（描画は本物の Button のまま）
+const pressed = vi.hoisted(() => ({ props: null as null | ComponentProps<'button'> }));
+vi.mock('@/components/ui/button', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/components/ui/button')>('@/components/ui/button');
+  return {
+    ...actual,
+    Button: (props: ComponentProps<typeof actual.Button>) => {
+      pressed.props = props;
+      return actual.Button(props);
+    },
+  };
+});
 
-function findButton(node: ReactNode): ReactElement<{ onClick: () => void }> | null {
-  if (!isValidElement<{ children?: ReactNode }>(node)) return null;
-  if (node.type === Button) return node as ReactElement<{ onClick: () => void }>;
-  for (const child of Children.toArray(node.props.children)) {
-    const found = findButton(child);
-    if (found) return found;
-  }
-  return null;
+// #583 の 39-1〜39-3: 文・番号・再試行を渡された分だけ出す。node 環境で DOM が無いので、
+// 見た目は静的 HTML で確かめる
+const variants = ['action', 'section', 'page'] as const;
+const render = (
+  p: Partial<ComponentProps<typeof ErrorNotice>> & { variant: (typeof variants)[number] },
+) => renderToStaticMarkup(<ErrorNotice message="通信できませんでした。" {...p} />);
+
+// role="alert" の要素の中身（絵と、aria-hidden の要素を除いた、読み上げられる部分）
+function alertText(html: string): string {
+  const inner = html.match(/<p[^>]*role="alert"[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '';
+  return inner
+    .replace(/<(\w+)[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/\1>/g, '')
+    .replace(/<[^>]+>/g, '');
 }
 
 describe('ErrorNotice', () => {
   it.each(variants)('%s: 文だけなら、番号と再試行は出ない', (variant) => {
-    const html = renderToStaticMarkup(
-      <ErrorNotice variant={variant} message="見つかりませんでした。" />,
-    );
+    const html = render({ variant, message: '見つかりませんでした。' });
 
     expect(html).toContain('見つかりませんでした。');
     expect(html).not.toContain('お問い合わせ番号');
     expect(html).not.toContain('再試行');
   });
 
-  it.each(variants)('%s: 番号を渡すと「お問い合わせ番号: …」が出る', (variant) => {
-    const html = renderToStaticMarkup(
-      <ErrorNotice
-        variant={variant}
-        message="サーバーで問題が発生しました。"
-        reference="abc-123"
-      />,
-    );
+  it.each(variants.flatMap((v) => ['abc-123', 'ZX9'].map((r) => [v, r] as const)))(
+    '%s: 番号 %s を渡すと「お問い合わせ番号: …」が出る',
+    (variant, reference) => {
+      const html = render({ variant, reference });
 
-    expect(html).toContain('お問い合わせ番号: <code');
-    expect(html).toContain('abc-123');
-    expect(html).not.toContain('再試行');
-  });
+      expect(html).toContain(`お問い合わせ番号: <code class="font-mono">${reference}</code>`);
+      expect(html).not.toContain('再試行');
+    },
+  );
 
   it.each(variants)('%s: 再試行の処理があるときだけ、「再試行」のボタンが出る', (variant) => {
-    const html = renderToStaticMarkup(
-      <ErrorNotice variant={variant} message="通信できませんでした。" onRetry={() => {}} />,
-    );
+    const html = render({ variant, onRetry: () => {} });
 
     expect(html).toMatch(/<button[^>]*type="button"[^>]*>再試行<\/button>/);
     expect(html).not.toContain('お問い合わせ番号');
@@ -55,21 +61,36 @@ describe('ErrorNotice', () => {
 
   it('再試行を押すと、渡した処理が呼ばれる', () => {
     const onRetry = vi.fn();
-    const button = findButton(ErrorNotice({ variant: 'section', message: 'x', onRetry }));
+    render({ variant: 'section', onRetry });
 
     expect(onRetry).not.toHaveBeenCalled();
-    button?.props.onClick();
+    pressed.props?.onClick?.({} as never);
 
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it.each(variants)(
-    '%s: 読み上げで失敗が伝わる（role="alert"）。印の絵は読み上げない',
-    (variant) => {
-      const html = renderToStaticMarkup(<ErrorNotice variant={variant} message="失敗" />);
+  // 読み上げで割り込むのは文だけ。長い番号やボタンまで読み上げさせない
+  it.each(variants)('%s: role="alert" は文だけに付き、番号とボタンを含まない', (variant) => {
+    const html = render({
+      variant,
+      message: '失敗しました。',
+      reference: 'abc-123',
+      onRetry: () => {},
+    });
 
-      expect(html).toMatch(/^<div role="alert"/);
-      expect(html).toContain('aria-hidden="true"');
-    },
-  );
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(alertText(html)).toBe('失敗しました。');
+  });
+
+  it.each(variants)('%s: 文は読み上げから隠れていない', (variant) => {
+    expect(alertText(render({ variant, message: '失敗しました。' }))).toContain('失敗しました。');
+  });
+
+  it.each(variants)('%s: 「再試行」は、文の id を aria-describedby で指す', (variant) => {
+    const html = render({ variant, onRetry: () => {} });
+
+    const id = html.match(/<p id="([^"]+)"[^>]*role="alert"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`aria-describedby="${id}"`);
+  });
 });
