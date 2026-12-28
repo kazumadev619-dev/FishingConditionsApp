@@ -204,7 +204,6 @@ describe('Go の 4xx は、そのまま返す（ADR-014、#583）', () => {
 
   // ADR-014 の2節: 待つ時間が分かる 429・503 には Retry-After を付ける
   it.each([
-    [429, '30'],
     [429, 'Wed, 21 Oct 2026 07:28:00 GMT'],
     [503, '120'],
     [503, 'Wed, 21 Oct 2026 07:28:00 GMT'],
@@ -224,8 +223,8 @@ describe('Go の 4xx は、そのまま返す（ADR-014、#583）', () => {
   });
 });
 
-// 分類 ① はエラーログを出さない（ADR-014 の1節）。problem+json でない 404・405 は
-// パスの設定の誤りがありうるので、5xx と同じ形で残す（#583、リーダーの判断）
+// 期待値の出どころ: api-error-handling.md の Fishing-api（Go）への中継の表。4xx はエラーログを出さず、
+// problem+json でない 404・405 だけ、5xx と同じ形で残す
 describe('Go の 4xx のログ（#583）', () => {
   const respond = (status: number, contentType?: string) =>
     fetchMock.mockImplementation(

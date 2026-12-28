@@ -133,20 +133,29 @@ describe('実際の HTTP サーバーを相手にした中継', () => {
     expect(await response.text()).toBe(body);
   });
 
-  it('本文の途中で接続が切れたら、欠けた本文を返さず 502 NETWORK_ERROR', async () => {
-    const go = await listen((_req, res) => {
-      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' });
-      res.write('{"partial-marker":', () => res.destroy());
-    });
-    vi.stubEnv('FISHING_API_BASE_URL', go);
+  // 4xx のヘッダーが先に届いていても、本文が欠けたら Go の応答として返さない
+  it.each([200, 429])(
+    '%i の本文の途中で接続が切れたら、欠けた本文を返さず 502 NETWORK_ERROR',
+    async (status) => {
+      const go = await listen((_req, res) => {
+        res.writeHead(status, {
+          'content-type': 'application/problem+json',
+          'content-length': '100',
+          'retry-after': '30',
+        });
+        res.write('{"partial-marker":', () => res.destroy());
+      });
+      vi.stubEnv('FISHING_API_BASE_URL', go);
 
-    const response = await relay();
+      const response = await relay();
 
-    expect(response.status).toBe(502);
-    const body = await response.text();
-    expect(JSON.parse(body)).toMatchObject({ code: 'NETWORK_ERROR' });
-    expect(body).not.toContain('partial-marker');
-  });
+      expect(response.status).toBe(502);
+      expect(response.headers.has('retry-after')).toBe(false);
+      const body = await response.text();
+      expect(JSON.parse(body)).toMatchObject({ code: 'NETWORK_ERROR' });
+      expect(body).not.toContain('partial-marker');
+    },
+  );
 
   it('閉じたポートは 502 NETWORK_ERROR で、原因のコードを残す', async () => {
     const go = await listen(() => {});
@@ -277,7 +286,7 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
 
 describe('画面へ返すもの', () => {
   // ADR-014: 200・400・500・502・503・504 と 404・405・409・413・422・429 のほかは通さない
-  it.each([204, 206, 304, 402, 418, 499, 505, 599])(
+  it.each([204, 206, 304, 401, 402, 403, 418, 499, 505, 599])(
     'ほかのステータス %i は、本文もヘッダーも引き継がず 502',
     async (status) => {
       const nullBody = status === 204 || status === 304;
@@ -286,22 +295,35 @@ describe('画面へ返すもの', () => {
         async () =>
           new Response(nullBody ? null : 'go-body-marker', {
             status,
-            headers: { 'cache-control': 'public, max-age=999', 'set-cookie': 'a=b' },
+            headers: {
+              'cache-control': 'public, max-age=999',
+              'set-cookie': 'a=b',
+              'retry-after': '30',
+              allow: 'GET',
+              'www-authenticate': 'Bearer realm="internal"',
+            },
           }),
       );
 
       const response = await relay();
 
       expect(response.status).toBe(502);
-      expect(response.headers.has('cache-control')).toBe(false);
-      expect(response.headers.has('set-cookie')).toBe(false);
+      for (const name of [
+        'cache-control',
+        'set-cookie',
+        'retry-after',
+        'allow',
+        'www-authenticate',
+      ]) {
+        expect(response.headers.has(name), name).toBe(false);
+      }
       const body = await response.text();
       expect(JSON.parse(body)).toMatchObject({ code: 'SERVER_ERROR' });
       expect(body).not.toContain('go-body-marker');
     },
   );
 
-  it.each([200, 503])(
+  it.each([200, 422, 503])(
     '%i のまま返すときも、決めていないヘッダーは通さず、本文に項目を足さない',
     async (status) => {
       let token = '';
@@ -325,6 +347,21 @@ describe('画面へ返すもの', () => {
       expect(await response.text()).toBe('{"a":1}');
     },
   );
+
+  // ADR-014 で Go の 5xx も problem+json になる。404・405 と違い、形によらずエラーログを残す
+  it.each([500, 502, 503, 504])('%i は、problem+json でもエラーログを残す', async (status) => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response('{}', { status, headers: { 'content-type': 'application/problem+json' } }),
+    );
+
+    expect((await relay()).status).toBe(status);
+
+    expect(vi.mocked(logger.error).mock.calls).toEqual([
+      [{ type: 'API_ERROR', endpoint: '/api/weather', goStatus: status }, expect.any(String)],
+    ]);
+  });
 
   // weather の応答の形（success: false）は、どの失敗でも保つ
   it.each([
