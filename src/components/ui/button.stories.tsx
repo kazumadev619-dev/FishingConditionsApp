@@ -5,6 +5,7 @@ import { Button } from './button';
 const meta = {
   title: 'ui/Button',
   component: Button,
+  parameters: { layout: 'centered' },
   args: { children: '釣果を見る' },
 } satisfies Meta<typeof Button>;
 

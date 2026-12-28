@@ -5,7 +5,7 @@
 ### 必要な環境
 
 - **Node.js**: 26.x (CI/Docker)
-- **TypeScript**: 6.0.3 (type-check: 7.0.2)
+- **TypeScript**: 6.0.3 (type-check: 7.1.2)
 
 ### 技術スタック詳細バージョン
 
@@ -13,14 +13,14 @@
 
 | 技術 | 指定範囲 | 固定版 |
 | --- | --- | --- |
-| Next.js | `^16.4.6` | 16.5.0 |
+| Next.js | `^16.4.6` | 16.5.3 |
 | React | `^19.3.1` | 19.3.1 |
 | TypeScript | `^6.0.3` | 6.0.3 |
-| TypeScript 7 (type-check) | `npm:typescript@^7.0.2` | 7.0.2 |
+| TypeScript 7 (type-check) | `npm:typescript@^7.1.2` | 7.1.2 |
 | Tailwind CSS | `^4.1.17` | 4.3.5 |
 | Auth.js | `^5.0.0-beta.30` | 5.0.0-beta.32 |
 | Prisma | `^7.10.1` | 7.10.1 |
-| ioredis | `^6.0.0` | 6.1.1 |
+| ioredis | `^6.0.0` | 6.2.0 |
 | Storybook | `^11.1.0` | 11.1.0 |
 
 UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。React Queryは導入していない。ローカルPostgreSQLは `docker/docker-compose.yml` の `postgres:17-alpine` を使う。
@@ -28,7 +28,11 @@ UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。Reac
 ### Storybook（見た目の確認用）
 
 - `npm run storybook` で起動する（http://localhost:6006）。静的ビルドは `npm run build-storybook`（出力は `dist/storybook/`、git には入れない。eslint が `dist/` を見ないので、この場所にしている）。
-- stories は部品の隣に `*.stories.tsx` で置く。例: `src/components/ui/button.stories.tsx`。設定は `.storybook/`。
+- stories は `src/components/{ui,atoms,molecules,organisms}/` 配下で部品の隣に `*.stories.tsx` として置く（`providers/` には置かない）。設定は `.storybook/`。
+- `title` は `<layer>/<PascalCase>` にそろえる（例: `ui/Button`、`molecules/ErrorNotice`）。フォルダ形式の `organisms` は代表部品を `organisms/<FolderName>`（`index.stories.tsx` または `<FolderName>.stories.tsx`）、フォルダ内サブ部品を `organisms/<FolderName>/<ComponentName>` にする（`scripts/storybook-conventions.test.ts` で自動検査）。
+- ツールバーの「Theme」で `Light` / `Dark` / `Light & Dark`（並列表示）を切り替えられる（`.storybook/preview.tsx`）。
+- ストーリーの型: `Default`（単体で props を触る）＋ `Variants` 等（状態やバリアントの一覧比較）を基本とする。小さい部品は `parameters: { layout: 'centered' }`、狭幅での折り返し確認は幅指定のラッパー（例: `w-60`）を使う。
+- `*.stories.tsx` を追加・変更した PR では、本文に Storybook のスクリーンショットを貼る（`scripts/check-pr.mjs` が確認。不要な場合は `スクリーンショット: 対象外（理由）`）。
 - 使うのは見た目の確認だけ。テストには使わない（テストの方針は #602）。アドオンも入れていない。
 - 外部へ何も送らない。telemetry は `.storybook/main.ts` と `--disable-telemetry` で、更新の確認は `--no-version-updates` で止めている。更新の確認は設定ファイルでは止められないので、`npx storybook dev` ではなく npm script で起動する。
 - `next/font` の読み込みは通らないので、Storybook ではフォントが代替になる。
