@@ -29,7 +29,7 @@ interface SearcherSetters {
   setAnsweredQuery: (query: string | null) => void;
 }
 
-const isTooShort = (query: string) => query.length < 2;
+const isTooShort = (query: string) => query.trim().length < 2;
 
 interface SearchState {
   results: SearchResult[];
