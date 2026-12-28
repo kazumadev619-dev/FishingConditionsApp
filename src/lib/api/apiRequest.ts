@@ -1,6 +1,7 @@
 // 画面（ブラウザ）から自分たちの API を呼び、応答を読む共通関数。issue #583「39-4」、ADR-014 の3節による。
 // 例外を投げず、成功・失敗・取り消しを kind で見分けられる値を返す。
 // 応答の文・例外の文・detail・title は画面に出さない決まりなので、返さない。
+import { logger } from '@/lib/logger';
 import { getFailureMessage } from '@/lib/utils/failureMessage';
 
 export type ApiFailure = {
@@ -66,7 +67,7 @@ function legacyType(status: number): string | undefined {
   return undefined;
 }
 
-async function readFailure(response: Response): Promise<ApiResult<never>> {
+function readFailure(response: Response, text: string): ApiResult<never> {
   const retryAfter = response.headers.get('retry-after');
   const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (mediaType !== 'application/problem+json' && mediaType !== 'application/json') {
@@ -74,11 +75,10 @@ async function readFailure(response: Response): Promise<ApiResult<never>> {
   }
   let body: unknown;
   try {
-    body = JSON.parse(await response.text());
-  } catch (error) {
-    // 本文が JSON として読めないのは、ステータスで選ぶ。読んでいる途中の切断・取り消しは呼び出し元で扱う
-    if (error instanceof SyntaxError) body = undefined;
-    else throw error;
+    body = JSON.parse(text);
+  } catch {
+    // 本文が JSON として読めないのは、ステータスで選ぶ
+    body = undefined;
   }
   const record = isRecord(body) ? body : {};
   let type = typeof record.type === 'string' ? record.type : undefined;
@@ -91,23 +91,61 @@ async function readFailure(response: Response): Promise<ApiResult<never>> {
   });
 }
 
+// URL の問い合わせの部分（座標や検索の言葉）・本文・ヘッダーはログに残さない
+const withoutQuery = (url: string) => url.split(/[?#]/)[0];
+
+// 例外の message に URL（問い合わせつき）が入ることがあるので、「?」以降を伏せる。スタックは出さない
+function safeError(err: unknown) {
+  const e = err instanceof Error ? err : new Error(String(err));
+  const cause = e.cause instanceof Error ? e.cause : undefined;
+  const hide = (text: string) => text.replace(/\?[^\s"']*/g, '?…');
+  return {
+    name: e.name,
+    message: hide(e.message),
+    ...(cause && { cause: { name: cause.name, message: hide(cause.message) } }),
+  };
+}
+
+/**
+ * 画面から自分たちの API を呼ぶ。例外は投げない。
+ * 取り消しは `init.signal` で見分ける。時間切れは `AbortSignal.timeout` を使う
+ * （`controller.abort()` で作ると「取り消し」になり、失敗として出ない）。
+ * 取り消し以外の例外（通信の切断も、使い方の誤りも TypeError で来る）は通信の失敗として返し、ログに残す。
+ */
 export async function requestApi<T = unknown>(
   url: string,
   init?: RequestInit,
 ): Promise<ApiResult<T>> {
+  let response: Response;
+  let text: string;
+  // try で囲むのは fetch と本文の読み取りだけ。以降の自分たちのコードの誤りを通信の失敗にしない
   try {
-    const response = await fetch(url, init);
-    if (!response.ok) return await readFailure(response);
-    const text = await response.text();
-    if (text === '') return { kind: 'success', data: undefined as T };
-    try {
-      return { kind: 'success', data: JSON.parse(text) as T };
-    } catch {
-      // 成功のステータスなのに JSON として読めない: 想定外として 500 と同じ扱い
-      return failure(500);
-    }
-  } catch {
-    // fetch の失敗と、本文を読んでいる途中の切断・取り消し。例外の文は画面に出さない
-    return isCallerAbort(init?.signal) ? { kind: 'aborted' } : failure(null);
+    response = await fetch(url, init);
+    text = await response.text();
+  } catch (err) {
+    if (isCallerAbort(init?.signal)) return { kind: 'aborted' };
+    logger.error(
+      { err: safeError(err), url: withoutQuery(url), method: init?.method ?? 'GET' },
+      'API request failed before a response was read',
+    );
+    return failure(null);
+  }
+  if (!response.ok) return readFailure(response, text);
+  if (text === '') return { kind: 'success', data: undefined as T };
+  try {
+    return { kind: 'success', data: JSON.parse(text) as T };
+  } catch (err) {
+    // 成功のステータスなのに JSON として読めない: 想定外として 500 と同じ扱い。本文そのものは残さない
+    logger.error(
+      {
+        err: { name: err instanceof Error ? err.name : 'Error' },
+        url: withoutQuery(url),
+        status: response.status,
+        contentType: response.headers.get('content-type'),
+        bodyLength: text.length,
+      },
+      'API success response was not JSON',
+    );
+    return failure(500);
   }
 }

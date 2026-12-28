@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '@/lib/logger';
 import { requestApi } from './apiRequest';
+
+vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 
 // 期待値は issue #583「39-4〜39-6」「39-1b〜39-3」(2026-12-28) と ADR-014 の3節から決める。
 // 守る状態: 例外を投げない／成功・失敗・取り消しを型で見分けられる／
@@ -12,7 +15,10 @@ const TEMPORARY = '一時的に利用できません。時間をおいて、も�
 const SERVER = 'サーバーで問題が発生しました。';
 const NETWORK = '通信できませんでした。接続を確かめて、もう一度お試しください。';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(logger.error).mockClear();
+});
 
 function stubFetch(impl: (url: string, init?: RequestInit) => Promise<Response>) {
   const fn = vi.fn(impl);
@@ -180,14 +186,20 @@ describe('requestApi: problem+json の失敗', () => {
 
 describe('requestApi: 今の Next の形（Go に置き換えたら消す）', () => {
   it.each([
-    ['{error, code, status} の 400', 400, { error: 'x', code: 'BAD', status: 400 }],
-    ['{error} の 401', 401, { error: 'Invalid session' }],
-    ['{error} の 404', 404, { error: 'Not found' }],
-  ])('%s はステータスで文を選ぶ', async (_name, status, body) => {
-    const failure = await failureOf(legacy(status, body));
-    expect(failure.type).toBeUndefined();
-    expect(failure.message).not.toBe(SERVER);
-    expect(failure.reference).toBeUndefined();
+    [
+      '{error, code, status} の 400',
+      400,
+      { error: 'x', code: 'BAD', status: 400 },
+      '送信した内容を読み取れませんでした。ページを読み込み直してください。',
+    ],
+    ['{error} の 401', 401, { error: 'Invalid session' }, 'ログインが必要です。'],
+    ['{error} の 404', 404, { error: 'Not found' }, '見つかりませんでした。'],
+  ])('%s はステータスで文を選ぶ', async (_name, status, body, message) => {
+    expect(await failureOf(legacy(status, body))).toEqual({
+      message,
+      canRetry: false,
+      errors: [],
+    });
   });
 
   it('{error, code, retryable} の 500 は番号なしの 500 の文にする', async () => {
@@ -262,20 +274,21 @@ describe('requestApi: 読めない本文・想定外の型', () => {
   });
 
   it.each([
-    ['null', null],
-    ['配列', []],
-    ['文字列', 'x'],
-    ['数', 1],
-    ['type が数', { type: 1, errors: 'x', instance: ['/errors/a'] }],
-    ['type が constructor', { type: 'constructor' }],
-    ['type が __proto__', { type: '__proto__' }],
-    ['type が配列', { type: ['/problems/favorites-limit'] }],
-  ])('本文が %s でも壊れず、ステータスで選ぶ', async (_name, body) => {
-    const failure = await failureOf(problem(500, body));
-    expect(failure).toMatchObject({ message: SERVER, canRetry: false });
-    expect(failure.reference).toBeUndefined();
-    expect(failure.errors).toEqual([]);
-    expect(['string', 'undefined']).toContain(typeof failure.type);
+    ['null', null, undefined],
+    ['配列', [], undefined],
+    ['文字列', 'x', undefined],
+    ['数', 1, undefined],
+    ['type が数', { type: 1, errors: 'x', instance: ['/errors/a'] }, undefined],
+    ['type が constructor', { type: 'constructor' }, 'constructor'],
+    ['type が __proto__', { type: '__proto__' }, '__proto__'],
+    ['type が配列', { type: ['/problems/favorites-limit'] }, undefined],
+  ])('本文が %s でも壊れず、ステータスで選ぶ', async (_name, body, type) => {
+    expect(await failureOf(problem(500, body))).toEqual({
+      message: SERVER,
+      canRetry: false,
+      errors: [],
+      ...(type !== undefined && { type }),
+    });
   });
 
   it('JSON と名乗らない応答の本文は、JSON の形でも読まない', async () => {
@@ -286,6 +299,112 @@ describe('requestApi: 読めない本文・想定外の型', () => {
       }),
     );
     expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
+  });
+});
+
+describe('requestApi: content-type・Retry-After・番号の境界', () => {
+  it.each([
+    ['problem+json に charset', 'application/problem+json; charset=utf-8'],
+    ['大文字', 'Application/Problem+JSON'],
+  ])('content-type が %s でも problem+json として読む', async (_name, contentType) => {
+    const failure = await failureOf(
+      new Response(
+        JSON.stringify({ type: '/problems/favorites-limit', errors: [{ parameter: 'a' }] }),
+        {
+          status: 422,
+          headers: { 'content-type': contentType },
+        },
+      ),
+    );
+    expect(failure).toEqual({
+      message: LIMIT,
+      canRetry: false,
+      type: '/problems/favorites-limit',
+      errors: [{ parameter: 'a' }],
+    });
+  });
+
+  it.each([['application/json; charset=utf-8'], ['APPLICATION/JSON']])(
+    'content-type が %s の古い形の 409 も読み替える',
+    async (contentType) => {
+      const failure = await failureOf(
+        new Response('{"error":"x"}', { status: 409, headers: { 'content-type': contentType } }),
+      );
+      expect(failure.message).toBe(ALREADY);
+    },
+  );
+
+  it('JSON でない 429 でも Retry-After の秒数を文に入れる', async () => {
+    const failure = await failureOf(
+      new Response('<html>Too Many</html>', {
+        status: 429,
+        headers: { 'content-type': 'text/html', 'retry-after': '45' },
+      }),
+    );
+    expect(failure.message).toBe('回数が多すぎます。45秒後にもう一度お試しください。');
+  });
+
+  it('JSON でない 503 は Retry-After があっても、一時的に利用できない文と再試行を返す', async () => {
+    const failure = await failureOf(
+      new Response('x', {
+        status: 503,
+        headers: { 'content-type': 'text/html', 'retry-after': '5' },
+      }),
+    );
+    expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
+  });
+
+  it('trace_id は 128 文字まで番号にし、129 文字は番号なしにする', async () => {
+    const ok = 'a'.repeat(128);
+    expect((await failureOf(problem(500, { instance: `/errors/${ok}` }))).reference).toBe(ok);
+    expect(
+      (await failureOf(problem(500, { instance: `/errors/${ok}a` }))).reference,
+    ).toBeUndefined();
+  });
+});
+
+describe('requestApi: ログ', () => {
+  it('通信の失敗は、ログを1件だけ残す。問い合わせ・本文・ヘッダーの値は残さない', async () => {
+    stubFetch(async () => {
+      throw new TypeError('Failed to parse URL from /api/scores?lat=35.1&q=SECRETWORD');
+    });
+    await requestApi('/api/scores?lat=35.1&q=SECRETWORD', {
+      method: 'POST',
+      body: 'BODYVALUE',
+      headers: { authorization: 'HEADERVALUE' },
+    });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(vi.mocked(logger.error).mock.calls[0]);
+    expect(logged).toContain('Failed to parse URL');
+    expect(logged).toContain('/api/scores');
+    expect(logged).not.toMatch(/lat=|SECRETWORD|BODYVALUE|HEADERVALUE/);
+  });
+
+  it('取り消しではログを残さない', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    stubFetch(async (_url, init) => {
+      throw init?.signal?.reason;
+    });
+    await requestApi('/api/x', { signal: controller.signal });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('成功のステータスで JSON として読めないときは、原因をログに残す。本文そのものは残さない', async () => {
+    respond(new Response('<html>BODYSECRET</html>', { status: 200 }));
+    await requestApi('/api/x?q=SECRETWORD');
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(vi.mocked(logger.error).mock.calls[0]);
+    expect(logged).toContain('SyntaxError');
+    expect(logged).not.toMatch(/BODYSECRET|SECRETWORD/);
+  });
+
+  it('正常な応答と失敗のステータスでは、ログを残さない', async () => {
+    respond(Response.json({}));
+    await requestApi('/api/x');
+    respond(problem(500, { type: 'about:blank' }));
+    await requestApi('/api/x');
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
 
