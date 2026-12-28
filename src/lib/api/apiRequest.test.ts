@@ -7,7 +7,7 @@ vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 // 期待値は issue #583「39-4〜39-6」「39-1b〜39-3」(2026-12-28) と ADR-014 の3節から決める。
 // 守る状態: 例外を投げない／成功・失敗・取り消しを型で見分けられる／
 // 応答の文・例外の文・detail・title を返さない／番号は出すと決まった失敗の /errors/{trace_id} だけ。
-// 偽物にするのは fetch だけ。
+// 偽物にするのは fetch と logger だけ（logger はログの内容を見るため）。
 const OTHER_4XX = '受け付けられませんでした。内容を確かめて、もう一度お試しください。';
 const LIMIT = 'お気に入りに登録できる件数の上限に達しています。';
 const ALREADY = '既にお気に入りに追加されています。';
@@ -162,10 +162,15 @@ describe('requestApi: problem+json の失敗', () => {
     const failure = await failureOf(
       problem(422, {
         type: '/problems/validation',
-        errors: [null, 'lat', 3, [], {}, { parameter: 5 }, { parameter: 'ok' }],
+        errors: [null, 'lat', 3, [], {}, { parameter: 5 }, { parameter: '' }, { parameter: 'ok' }],
       }),
     );
     expect(failure.errors).toEqual([{ parameter: 'ok' }]);
+  });
+
+  it('type が空文字のときは、type が無いのと同じにする', async () => {
+    const failure = await failureOf(problem(500, { type: '' }));
+    expect(failure).toEqual({ message: SERVER, canRetry: false, errors: [] });
   });
 
   it('about:blank の 422・409 は読み替えず、ステータスで選ぶ', async () => {
@@ -380,6 +385,16 @@ describe('requestApi: content-type・Retry-After・番号の境界', () => {
     });
   });
 
+  it('content-type の ; の前に空白があっても読む', async () => {
+    const failure = await failureOf(
+      new Response(JSON.stringify({ type: '/problems/favorites-limit' }), {
+        status: 422,
+        headers: { 'content-type': 'application/problem+json ; charset=utf-8' },
+      }),
+    );
+    expect(failure.message).toBe(LIMIT);
+  });
+
   it.each([['application/json; charset=utf-8'], ['APPLICATION/JSON']])(
     'content-type が %s の古い形の 409 も読み替える',
     async (contentType) => {
@@ -419,7 +434,103 @@ describe('requestApi: content-type・Retry-After・番号の境界', () => {
   });
 });
 
+describe('requestApi: 古い形で type が空文字', () => {
+  it.each([
+    [422, LIMIT, '/problems/favorites-limit'],
+    [409, ALREADY, '/problems/already-favorited'],
+  ])('application/json の %i は、type が空文字でも読み替える', async (status, message, type) => {
+    expect(await failureOf(legacy(status, { type: '', error: 'x' }))).toEqual({
+      message,
+      canRetry: false,
+      type,
+      errors: [],
+    });
+  });
+});
+
 describe('requestApi: ログ', () => {
+  const loggedCall = () => vi.mocked(logger.error).mock.calls[0]?.[0];
+  const throwing = (error: unknown) =>
+    stubFetch(async () => {
+      throw error;
+    });
+
+  it('Error 以外が投げられても、例外を投げず通信の失敗として返し、? 以降を伏せて残す', async () => {
+    throwing('boom at /api/x?q=SECRET');
+    const result = await requestApi('/api/x');
+    expect(result).toMatchObject({ kind: 'failure', failure: { message: NETWORK } });
+    expect(loggedCall()).toEqual({
+      thrown: { name: 'Error', message: 'boom at /api/x?…' },
+      url: '/api/x',
+      method: 'GET',
+    });
+  });
+
+  it('cause は名前と message を残し、cause の message の ? 以降も伏せる', async () => {
+    throwing(
+      new TypeError('fetch failed', {
+        cause: new Error('connect /api/x?lat=35&q=SECRET'),
+      }),
+    );
+    await requestApi('/api/x');
+    expect(loggedCall()).toEqual({
+      thrown: {
+        name: 'TypeError',
+        message: 'fetch failed',
+        cause: { name: 'Error', message: 'connect /api/x?…' },
+      },
+      url: '/api/x',
+      method: 'GET',
+    });
+  });
+
+  it('cause が Error でないときは、cause を入れない', async () => {
+    throwing(new TypeError('fetch failed', { cause: 'plain?q=SECRET' }));
+    await requestApi('/api/x');
+    expect(loggedCall()).toEqual({
+      thrown: { name: 'TypeError', message: 'fetch failed' },
+      url: '/api/x',
+      method: 'GET',
+    });
+  });
+
+  it('1つの message に ? が2か所あっても、どちらも伏せる', async () => {
+    throwing(new TypeError('from /api/x?q=SECRET1 to /api/y?q=SECRET2'));
+    await requestApi('/api/x');
+    expect(loggedCall()).toMatchObject({
+      thrown: { message: 'from /api/x?… to /api/y?…' },
+    });
+  });
+
+  it('url の # 以降はログに残さない', async () => {
+    throwing(new TypeError('x'));
+    await requestApi('/api/x#SECRET');
+    expect(loggedCall()).toMatchObject({ url: '/api/x' });
+  });
+
+  it('method は、指定が無ければ GET、あれば指定の値を残す', async () => {
+    throwing(new TypeError('x'));
+    await requestApi('/api/x', { method: 'DELETE' });
+    expect(loggedCall()).toMatchObject({ method: 'DELETE' });
+  });
+
+  it('成功のステータスで JSON でないときは、status・contentType・bodyLength を残す', async () => {
+    respond(
+      new Response('<html>BODYSECRET</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }),
+    );
+    await requestApi('/api/x?q=SECRETWORD');
+    expect(loggedCall()).toEqual({
+      parseError: { name: 'SyntaxError' },
+      url: '/api/x',
+      status: 200,
+      contentType: 'text/html',
+      bodyLength: '<html>BODYSECRET</html>'.length,
+    });
+  });
+
   it('通信の失敗は、ログを1件だけ残す。問い合わせ・本文・ヘッダーの値は残さない', async () => {
     stubFetch(async () => {
       throw new TypeError('Failed to parse URL from /api/scores?lat=35.1&q=SECRETWORD');

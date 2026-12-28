@@ -33,6 +33,25 @@ function isCallerAbort(signal: AbortSignal | null | undefined): boolean {
   return !(reason instanceof DOMException && reason.name === 'TimeoutError');
 }
 
+// 空文字は「無い」と同じ扱いにする
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
+
+// 項目の名前（parameter）だけを取り出す。文は返さない
+function extractErrors(raw: unknown): { parameter: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((e) => {
+    const parameter = isRecord(e) ? nonEmptyString(e.parameter) : undefined;
+    return parameter !== undefined ? [{ parameter }] : [];
+  });
+}
+
+// 番号を出すと決まった失敗で、instance が /errors/{trace_id} の形のときだけ
+function extractReference(instance: unknown, showReference: boolean): string | undefined {
+  if (!showReference || typeof instance !== 'string') return undefined;
+  return TRACE_INSTANCE.exec(instance)?.[1];
+}
+
 function failure(
   status: number | null,
   parts: {
@@ -40,7 +59,7 @@ function failure(
     retryAfter?: string | null;
     instance?: unknown;
     errors?: unknown;
-    locationId?: unknown;
+    locationId?: string;
   } = {},
 ): ApiResult<never> {
   const { message, showReference, canRetry } = getFailureMessage({
@@ -48,12 +67,7 @@ function failure(
     status,
     retryAfter: parts.retryAfter,
   });
-  const match = typeof parts.instance === 'string' ? TRACE_INSTANCE.exec(parts.instance) : null;
-  const errors = Array.isArray(parts.errors)
-    ? parts.errors.flatMap((e) =>
-        isRecord(e) && typeof e.parameter === 'string' ? [{ parameter: e.parameter }] : [],
-      )
-    : [];
+  const reference = extractReference(parts.instance, showReference);
   return {
     kind: 'failure',
     failure: {
@@ -61,10 +75,9 @@ function failure(
       canRetry,
       ...(parts.type !== undefined && { type: parts.type }),
       ...(parts.type === ALREADY_FAVORITED &&
-        typeof parts.locationId === 'string' &&
-        parts.locationId !== '' && { locationId: parts.locationId }),
-      ...(showReference && match && { reference: match[1] }),
-      errors,
+        parts.locationId !== undefined && { locationId: parts.locationId }),
+      ...(reference !== undefined && { reference }),
+      errors: extractErrors(parts.errors),
     },
   };
 }
@@ -77,43 +90,48 @@ function legacyType(status: number): string | undefined {
   return undefined;
 }
 
+function parseJsonOrUndefined(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 function readFailure(response: Response, text: string): ApiResult<never> {
   const retryAfter = response.headers.get('retry-after');
   const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (mediaType !== 'application/problem+json' && mediaType !== 'application/json') {
     return failure(response.status, { retryAfter });
   }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // 本文が JSON として読めないのは、ステータスで選ぶ
-    body = undefined;
-  }
+  // 本文が JSON として読めないときは、ステータスで選ぶ
+  const body = parseJsonOrUndefined(text);
   const record = isRecord(body) ? body : {};
-  let type = typeof record.type === 'string' ? record.type : undefined;
+  let type = nonEmptyString(record.type);
   if (type === undefined && mediaType === 'application/json') type = legacyType(response.status);
   return failure(response.status, {
     type,
     retryAfter,
     instance: record.instance,
     errors: record.errors,
-    locationId: record.locationId,
+    locationId: nonEmptyString(record.locationId),
   });
 }
 
 // URL の問い合わせの部分（座標や検索の言葉）・本文・ヘッダーはログに残さない
 const withoutQuery = (url: string) => url.split(/[?#]/)[0];
 
-// 例外の message に URL（問い合わせつき）が入ることがあるので、「?」以降を伏せる。スタックは出さない
+// 例外の message に URL（問い合わせつき）が入ることがあるので、「?」から次の空白や引用符までを伏せる
+const hideQuery = (text: string) => text.replace(/\?[^\s"']*/g, '?…');
+
+// スタックは出さない。logger の serializers.err を通さないよう、呼び出し側は err・error 以外のキーで渡す
 function safeError(err: unknown) {
   const e = err instanceof Error ? err : new Error(String(err));
   const cause = e.cause instanceof Error ? e.cause : undefined;
-  const hide = (text: string) => text.replace(/\?[^\s"']*/g, '?…');
   return {
     name: e.name,
-    message: hide(e.message),
-    ...(cause && { cause: { name: cause.name, message: hide(cause.message) } }),
+    message: hideQuery(e.message),
+    ...(cause && { cause: { name: cause.name, message: hideQuery(cause.message) } }),
   };
 }
 
@@ -136,7 +154,7 @@ export async function requestApi<T = unknown>(
   } catch (err) {
     if (isCallerAbort(init?.signal)) return { kind: 'aborted' };
     logger.error(
-      { err: safeError(err), url: withoutQuery(url), method: init?.method ?? 'GET' },
+      { thrown: safeError(err), url: withoutQuery(url), method: init?.method ?? 'GET' },
       'API request failed before a response was read',
     );
     return failure(null);
@@ -149,7 +167,7 @@ export async function requestApi<T = unknown>(
     // 成功のステータスなのに JSON として読めない: 想定外として 500 と同じ扱い。本文そのものは残さない
     logger.error(
       {
-        err: { name: err instanceof Error ? err.name : 'Error' },
+        parseError: { name: err instanceof Error ? err.name : 'Error' },
         url: withoutQuery(url),
         status: response.status,
         contentType: response.headers.get('content-type'),
