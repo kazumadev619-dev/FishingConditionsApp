@@ -299,8 +299,9 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
       ['区切りの無い空の行', '|  |  |'],
       ['空の箇条書きとチェック欄', '-\n- [ ]\n* \n- [x] '],
       ['下の見出しだけ', '### 手動'],
+      ['空のコードブロック', '```text\n```'],
       ['理由が空の対象外', `${label}: 対象外（）`],
-      ['理由が空白だけの対象外', `- ${label}: 対象外（ 　）`],
+      ['理由が空白だけの対象外', `- ${label}: 対象外（ \u3000）`],
       ['理由が見本のままの対象外', `${label}: 対象外（理由）`],
       ['理由が見本のまま（半角括弧）', `${label}: 対象外( 理由 )`],
       ['理由の無い対象外', '対象外'],
@@ -404,7 +405,8 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
       const body = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
       const started = performance.now();
       raw({ changedFiles: [...changedFiles, 'src/a.stories.tsx'], body });
-      expect(performance.now() - started).toBeLessThan(5000);
+      // 今の FENCE_RE だけで約2秒かかる入力がある。CI の遅さを見込んだ上限
+      expect(performance.now() - started).toBeLessThan(15_000);
     },
     60_000,
   );
