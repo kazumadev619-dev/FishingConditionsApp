@@ -4,7 +4,7 @@
 
 export type FailureInput = {
   /** problem+json の `type`。応答が読めないときは省く */
-  type?: string;
+  type?: unknown;
   /** HTTP ステータス。通信が切れて応答そのものが無いときは null */
   status: number | null;
   /** `Retry-After` ヘッダーの値。無ければ省く */
@@ -39,7 +39,7 @@ const TEMPORARY = '一時的に利用できません。時間をおいて、も�
 const SERVER = 'サーバーで問題が発生しました。';
 const NETWORK = '通信できませんでした。接続を確かめて、もう一度お試しください。';
 
-const user = (message: string): FailureMessage => ({
+const messageOnly = (message: string): FailureMessage => ({
   message,
   showReference: false,
   canRetry: false,
@@ -56,18 +56,17 @@ export function getFailureMessage({ type, status, retryAfter }: FailureInput): F
   if (status === null) return { message: NETWORK, showReference: false, canRetry: true };
 
   // 応答の JSON は信用できない。文字列で、BY_TYPE 自身のキーだけを type として扱う（constructor・配列などを除く）
-  if (typeof type === 'string' && Object.hasOwn(BY_TYPE, type)) return user(BY_TYPE[type]);
+  if (typeof type === 'string' && Object.hasOwn(BY_TYPE, type)) return messageOnly(BY_TYPE[type]);
 
   if (status === 429) {
     const seconds = retryAfterSeconds(retryAfter);
-    return user(
+    return messageOnly(
       seconds === null
         ? '回数が多すぎます。しばらく時間をおいて、もう一度お試しください。'
         : `回数が多すぎます。${seconds}秒後にもう一度お試しください。`,
     );
   }
-  if (BY_STATUS[status] !== undefined) return user(BY_STATUS[status]);
-  if (status >= 400 && status < 500) return user(OTHER_4XX);
+  if (status >= 400 && status < 500) return messageOnly(BY_STATUS[status] ?? OTHER_4XX);
   if (status === 502 || status === 503 || status === 504) {
     return { message: TEMPORARY, showReference: true, canRetry: true };
   }

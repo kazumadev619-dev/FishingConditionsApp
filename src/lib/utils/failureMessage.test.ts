@@ -97,9 +97,7 @@ describe('getFailureMessage: type が信用できない値のとき', () => {
   it.each([123, null, {}, ['/problems/favorites-limit'], true])(
     '文字列でない type（%j）は知らない type',
     (type) => {
-      expect(getFailureMessage({ type: type as unknown as string, status: 404 }).message).toBe(
-        '見つかりませんでした。',
-      );
+      expect(getFailureMessage({ type: type, status: 404 }).message).toBe('見つかりませんでした。');
     },
   );
 });
