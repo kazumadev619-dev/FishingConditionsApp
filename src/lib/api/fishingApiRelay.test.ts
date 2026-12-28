@@ -130,7 +130,7 @@ describe('OpenAPI の 200・400・500・502・503・504 はそのまま返す（
 
 describe('それ以外のステータスは 502 にしてログに残す（#536）', () => {
   // 401 は OpenAPI にあるが、内部トークンの誤りなので画面に返さない
-  it.each([201, 401, 403, 404, 429, 501])('%i', async (status) => {
+  it.each([201, 401, 403, 501])('%i', async (status) => {
     goResponds(status, '{"error":"invalid or missing internal token"}');
 
     const response = await relayWeather();
@@ -146,6 +146,142 @@ describe('それ以外のステータスは 502 にしてログに残す（#536�
       expect.any(String),
     );
   });
+});
+
+// 期待値の出どころ: ADR-014 の 2・4節と「結果」、api-error-handling.md の中継の表
+describe('Go の 4xx は、そのまま返す（ADR-014、#583）', () => {
+  const statuses = [404, 405, 409, 413, 422, 429];
+  const problemJson = { 'content-type': 'application/problem+json' };
+
+  it.each(statuses)('%i の problem+json は、バイト列もステータスも変えない', async (status) => {
+    // 読み直して作り直すと変わるバイト列（BOM、癖のある空白、UTF-8 でないバイト）
+    const bytes = Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from(`{ "status": ${status},  "type": "about:blank" }\r\n`),
+      Buffer.from([0xff]),
+    ]);
+    fetchMock.mockResolvedValue(new Response(bytes, { status, headers: problemJson }));
+
+    const response = await relayWeather();
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-type')).toBe('application/problem+json');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it.each(statuses)('%i は、決めたヘッダーだけを通す', async (status) => {
+    goResponds(status, '{}', {
+      ...problemJson,
+      'cache-control': 'no-store',
+      'retry-after': '30',
+      allow: 'GET, HEAD',
+      'www-authenticate': 'Bearer realm="internal"',
+      location: 'http://elsewhere.test/',
+      'set-cookie': 'session=go',
+      'content-encoding': 'gzip',
+      'content-length': '2',
+      'server-timing': 'db;dur=1',
+      'access-control-allow-origin': '*',
+      'x-go-internal': 'x',
+    });
+
+    const response = await relayWeather();
+
+    expect(Object.fromEntries(response.headers)).toEqual({
+      'content-type': 'application/problem+json',
+      'cache-control': 'no-store',
+      'retry-after': '30',
+      allow: 'GET, HEAD',
+    });
+  });
+
+  // ADR-014 の4節: 405 には Allow が要る（HTTP の標準）
+  it('405 の Allow は、そのままの文字列で通す', async () => {
+    goResponds(405, '{}', { ...problemJson, allow: 'GET, POST' });
+
+    expect((await relayWeather()).headers.get('allow')).toBe('GET, POST');
+  });
+
+  // ADR-014 の2節: 待つ時間が分かる 429・503 には Retry-After を付ける
+  it.each([
+    [429, 'Wed, 21 Oct 2026 07:28:00 GMT'],
+    [503, '120'],
+    [503, 'Wed, 21 Oct 2026 07:28:00 GMT'],
+  ])('%i の Retry-After（%s）は、そのままの文字列で通す', async (status, value) => {
+    goResponds(status, '{}', { ...problemJson, 'retry-after': value });
+
+    expect((await relayWeather()).headers.get('retry-after')).toBe(value);
+  });
+
+  it('Go が Retry-After と Allow を付けなければ、足さない', async () => {
+    goResponds(429, '{}', problemJson);
+
+    const { headers } = await relayWeather();
+
+    expect(headers.has('retry-after')).toBe(false);
+    expect(headers.has('allow')).toBe(false);
+  });
+});
+
+// 期待値の出どころ: api-error-handling.md の Fishing-api（Go）への中継の表。4xx はエラーログを出さず、
+// problem+json でない 404・405 だけ、5xx と同じ形で残す
+describe('Go の 4xx のログ（#583）', () => {
+  const respond = (status: number, contentType?: string) =>
+    fetchMock.mockImplementation(
+      async () =>
+        // 本文をバイト列にすると、Response は Content-Type を勝手に足さない
+        new Response(Buffer.from('go-body-marker'), {
+          status,
+          headers: contentType === undefined ? {} : { 'content-type': contentType },
+        }),
+    );
+
+  describe.each([404, 405])('%i', (status) => {
+    it.each([
+      undefined,
+      '',
+      'text/plain; charset=utf-8',
+      'application/json',
+      'application/problem+jsonx',
+      'application/json; profile=application/problem+json',
+    ])('Content-Type が %j なら、通してエラーログを残す', async (contentType) => {
+      respond(status, contentType);
+
+      const response = await relayWeather();
+
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe('go-body-marker');
+      // 項目はこの3つだけ。本文、URL の問い合わせ、トークンは入れない
+      expect(vi.mocked(logger.error).mock.calls).toEqual([
+        [{ type: 'API_ERROR', endpoint: '/api/weather', goStatus: status }, expect.any(String)],
+      ]);
+      expect(loggedText()).not.toMatch(/go-body-marker|lat=|lon=/);
+      expect(loggedText()).not.toContain(sentRequest().headers.get('x-internal-token'));
+    });
+
+    it.each([
+      'application/problem+json',
+      'application/problem+json; charset=utf-8',
+      'application/problem+json ;charset=UTF-8',
+      'Application/Problem+JSON',
+    ])('Content-Type が %j なら、エラーログを出さない', async (contentType) => {
+      respond(status, contentType);
+
+      expect((await relayWeather()).status).toBe(status);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([400, 409, 413, 422, 429])(
+    '%i は、problem+json でなくてもエラーログを出さない',
+    async (status) => {
+      respond(status, 'text/plain');
+
+      await relayWeather();
+
+      expect(logger.error).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('Go に繋がらないとき（ADR 0009）', () => {
@@ -371,7 +507,7 @@ describe('応答とログに秘密を出さない', () => {
   });
 
   it('呼び出し元の追加の項目は、Next が作る応答に入る', async () => {
-    goResponds(404, '{}');
+    goResponds(403, '{}');
 
     const response = await relayToFishingApi(
       { userId: USER_ID, endpoint: '/api/weather', errorFields: { success: false } },
