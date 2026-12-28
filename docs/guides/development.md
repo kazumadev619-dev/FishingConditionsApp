@@ -30,9 +30,9 @@ UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。Reac
 - `npm run storybook` で起動する（http://localhost:6006）。静的ビルドは `npm run build-storybook`（出力は `dist/storybook/`、git には入れない。eslint が `dist/` を見ないので、この場所にしている）。
 - stories は `src/components/{ui,atoms,molecules,organisms}/` 配下で部品の隣に `*.stories.tsx` として置く（`providers/` には置かない）。設定は `.storybook/`。
 - `title` は `<layer>/<PascalCase>` にそろえる（例: `ui/Button`、`molecules/ErrorNotice`）。フォルダ形式の `organisms` は代表部品を `organisms/<FolderName>`（`index.stories.tsx` または `<FolderName>.stories.tsx`）、フォルダ内サブ部品を `organisms/<FolderName>/<ComponentName>` にする（`scripts/storybook-conventions.test.ts` で自動検査）。
-- ツールバーの「Theme」で `Light` / `Dark` / `Light & Dark`（並列表示）を切り替えられる（`.storybook/preview.tsx`）。
+- ツールバーの「Theme」で `Light` / `Dark` / `Light & Dark`（並列表示）を切り替えられる（`.storybook/preview.tsx`）。`body` の直下に出る部品（ダイアログ、選択欄、メニュー）は並列表示で比べられないため、`Light` と `Dark` を1つずつ切り替えて確認する。
 - ストーリーの型: `Default`（単体で props を触る）＋ `Variants` 等（状態やバリアントの一覧比較）を基本とする。小さい部品は `parameters: { layout: 'centered' }`、狭幅での折り返し確認は幅指定のラッパー（例: `w-60`）を使う。
-- `*.stories.tsx` を追加・変更した PR では、本文に Storybook のスクリーンショットを貼る（`scripts/check-pr.mjs` が確認。不要な場合は `スクリーンショット: 対象外（理由）`）。
+- `*.stories.tsx` を追加・変更・削除した PR では、本文に Storybook のスクリーンショットを貼る（`scripts/check-pr.mjs` が確認。不要な場合は `スクリーンショット: 対象外（理由）`）。
 - 使うのは見た目の確認だけ。テストには使わない（テストの方針は #602）。アドオンも入れていない。
 - 外部へ何も送らない。telemetry は `.storybook/main.ts` と `--disable-telemetry` で、更新の確認は `--no-version-updates` で止めている。更新の確認は設定ファイルでは止められないので、`npx storybook dev` ではなく npm script で起動する。
 - `next/font` の読み込みは通らないので、Storybook ではフォントが代替になる。

@@ -212,18 +212,28 @@ describe('追加要件の掲載', () => {
       run({ changedFiles, body: '![Default](https://example.com/button.png)' }).errors,
     ).toEqual([]);
     expect(
+      run({ changedFiles, body: '![Default](https://example.com/button.png "Light")' }).errors,
+    ).toEqual([]);
+    expect(
       run({ changedFiles, body: '<img src="https://example.com/button.png" />' }).errors,
     ).toEqual([]);
     expect(
       run({ changedFiles, body: 'スクリーンショット: 対象外（title の整理のみ）' }).errors,
     ).toEqual([]);
     expect(run({ changedFiles, body: 'スクリーンショット: 対象外（）' }).errors).toHaveLength(1);
+    expect(run({ changedFiles, body: '![Default](   )' }).errors).toHaveLength(1);
   });
 
-  it('コードブロックやコメントの中の画像はスクリーンショットの掲載とみなさない', () => {
+  it('コードブロック・行内コード・コメントの中の画像はスクリーンショットの掲載とみなさない', () => {
     const changedFiles = ['src/components/ui/button.stories.tsx'];
     expect(
       run({ changedFiles, body: '```\n![Default](https://example.com/a.png)\n```' }).errors,
+    ).toHaveLength(1);
+    expect(
+      run({ changedFiles, body: '`![Default](https://example.com/a.png)` を貼る' }).errors,
+    ).toHaveLength(1);
+    expect(
+      run({ changedFiles, body: '`<img src="https://example.com/a.png" />` に対応' }).errors,
     ).toHaveLength(1);
     expect(
       run({ changedFiles, body: '<!-- ![Default](https://example.com/a.png) -->' }).errors,

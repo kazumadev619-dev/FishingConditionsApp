@@ -137,7 +137,7 @@ Postgres・Redis を service container で用意し、`npm run e2e:up` で E2E �
 
 #### Repository Rules
 
-Python の単体テスト（hook・mutate.py・deps.py）、Markdown のリンク切れ、triage ラベルの実在を確かめる。PR では加えて、コミットメッセージとタイトルの commitlint（同じリポジトリの `develop` から `main` への昇格 PR を除く）と、`scripts/check-pr.mjs`（main 向けは同じリポジトリの `develop` からだけ、issue の閉じ方、テストや高リスク箇所を変えたときの本文の掲載）を流す。PR 本文だけを直しても走り直さないので、空のコミットを push するか PR を開き直す。
+Python の単体テスト（hook・mutate.py・deps.py）、Markdown のリンク切れ、triage ラベルの実在を確かめる。PR では加えて、コミットメッセージとタイトルの commitlint（同じリポジトリの `develop` から `main` への昇格 PR を除く）と、`scripts/check-pr.mjs`（main 向けは同じリポジトリの `develop` からだけ、issue の閉じ方、テストや高リスク箇所を変えたときの本文の掲載、`*.stories.tsx` を変えたときのスクリーンショット掲載）を流す。PR 本文だけを直しても走り直さないので、空のコミットを push するか PR を開き直す。
 
 Build Verification は `src/generated` が生成し直されていることを、Kubernetes Manifests はベースとのレンダリング差分をジョブサマリに出すことも行う。
 

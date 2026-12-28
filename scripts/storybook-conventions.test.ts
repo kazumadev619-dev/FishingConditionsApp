@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 const root = resolve(import.meta.dirname, '..');
 const ALLOWED_LAYERS = new Set(['ui', 'atoms', 'molecules', 'organisms']);
-const TITLE_RE = /\btitle\s*:\s*['"]([^'"]+)['"]/;
+// Biome 整形（2スペース字下げ）前提で、meta ブロック直下の title だけを見る
+const META_BLOCK_RE = /^const meta\b[\s\S]*?^\}[ \t]*(?:satisfies\b[^;\n]*)?;/m;
+const META_TITLE_RE = /^ {2}title:\s*['"]([^'"]+)['"]/m;
 
 function toPascalCase(name: string): string {
   return name
@@ -18,7 +20,7 @@ function toPascalCase(name: string): string {
  * docs/guides/development.md の Storybook 規約に基づき、ファイルパスから期待される title を返す。
  * 配置が規約外なら null を返す。
  */
-export function expectedStoryTitle(relPath: string): string | null {
+function expectedStoryTitle(relPath: string): string | null {
   const normalized = relPath.replace(/\\/g, '/');
   const match = normalized.match(/^src\/components\/([^/]+)\/(.+)\.stories\.tsx$/);
   if (!match) return null;
@@ -34,17 +36,18 @@ export function expectedStoryTitle(relPath: string): string | null {
   // フォルダ形式は organisms/<FolderName>/ 配下のみ許可
   if (layer === 'organisms' && segments.length === 2) {
     const [folder, file] = segments;
+    const folderTitle = toPascalCase(folder);
     const component = toPascalCase(file);
-    if (file === 'index' || component.toLowerCase() === folder.toLowerCase()) {
-      return `organisms/${folder}`;
+    if (file === 'index' || component.toLowerCase() === folderTitle.toLowerCase()) {
+      return `organisms/${folderTitle}`;
     }
-    return `organisms/${folder}/${component}`;
+    return `organisms/${folderTitle}/${component}`;
   }
 
   return null;
 }
 
-export function validateStoryFile(relPath: string, content: string): string[] {
+function validateStoryFile(relPath: string, content: string): string[] {
   const errors: string[] = [];
   const expected = expectedStoryTitle(relPath);
   if (!expected) {
@@ -54,7 +57,8 @@ export function validateStoryFile(relPath: string, content: string): string[] {
     return errors;
   }
 
-  const titleMatch = content.match(TITLE_RE);
+  const metaBlock = content.match(META_BLOCK_RE)?.[0];
+  const titleMatch = metaBlock?.match(META_TITLE_RE);
   if (!titleMatch) {
     errors.push(`${relPath}: meta に title: '${expected}' を明示する`);
     return errors;
@@ -80,6 +84,8 @@ function findStoryFiles(dir: string): string[] {
   return results;
 }
 
+const makeMeta = (title: string) => `const meta = {\n  title: '${title}',\n};\n`;
+
 describe('Storybook の配置と title 規約（docs/guides/development.md）', () => {
   it('リポジトリ内のすべての stories が配置と title の規約を満たす', () => {
     const files = findStoryFiles(resolve(root, 'src'));
@@ -102,13 +108,14 @@ describe('Storybook の配置と title 規約（docs/guides/development.md）', 
       'src/components/organisms/FavoritesModal/FavoritesModal.stories.tsx',
       'organisms/FavoritesModal',
     ],
+    ['src/components/organisms/favorites-modal/index.stories.tsx', 'organisms/FavoritesModal'],
     [
       'src/components/organisms/LocationSearchTabs/FavoriteTab.stories.tsx',
       'organisms/LocationSearchTabs/FavoriteTab',
     ],
   ])('%s の期待 title は %s', (relPath, expected) => {
     expect(expectedStoryTitle(relPath)).toBe(expected);
-    expect(validateStoryFile(relPath, `const meta = { title: '${expected}' };`)).toEqual([]);
+    expect(validateStoryFile(relPath, makeMeta(expected))).toEqual([]);
   });
 
   it.each([
@@ -119,18 +126,42 @@ describe('Storybook の配置と title 規約（docs/guides/development.md）', 
     'src/components/organisms/A/B/C.stories.tsx',
   ])('規約外の配置 %s は落とす', (relPath) => {
     expect(expectedStoryTitle(relPath)).toBeNull();
-    expect(validateStoryFile(relPath, `const meta = { title: 'ui/Button' };`)).toHaveLength(1);
+    expect(validateStoryFile(relPath, makeMeta('ui/Button'))).toHaveLength(1);
   });
 
   it('title が無い、または規約とずれている場合は落とす', () => {
     expect(
-      validateStoryFile('src/components/ui/button.stories.tsx', 'const meta = {};'),
+      validateStoryFile('src/components/ui/button.stories.tsx', 'const meta = {\n};\n'),
     ).toHaveLength(1);
     expect(
-      validateStoryFile(
-        'src/components/ui/button.stories.tsx',
-        "const meta = { title: 'UI/Button' };",
-      ),
+      validateStoryFile('src/components/ui/button.stories.tsx', makeMeta('UI/Button')),
     ).toHaveLength(1);
+  });
+
+  it('meta より前のコメント・見本データや args.title に惑わされない', () => {
+    const commentBeforeWrongMeta = [
+      "// 例: title: 'ui/Button'",
+      'const meta = {',
+      "  title: 'UI/Button',",
+      '};',
+    ].join('\n');
+    expect(
+      validateStoryFile('src/components/ui/button.stories.tsx', commentBeforeWrongMeta),
+    ).toHaveLength(1);
+
+    const sampleAndArgsBeforeTitle = [
+      'const sample = {',
+      "  title: 'サンプル見出し',",
+      '};',
+      'const meta = {',
+      '  args: {',
+      "    title: 'ボタンのツールチップ',",
+      '  },',
+      "  title: 'ui/Button',",
+      '} satisfies Meta<typeof Button>;',
+    ].join('\n');
+    expect(
+      validateStoryFile('src/components/ui/button.stories.tsx', sampleAndArgsBeforeTitle),
+    ).toEqual([]);
   });
 });

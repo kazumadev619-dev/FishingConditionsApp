@@ -39,6 +39,6 @@ Refs #<TaskNo>
 ## スクリーンショット（UIの変更がある場合）
 
 <!--
-`*.stories.tsx` を追加・変更した PR では、Storybook のスクリーンショット（Light / Dark など）をここに貼る（CI が確認する）。
+`*.stories.tsx` を追加・変更・削除した PR では、Storybook のスクリーンショット（Light / Dark など）をここに貼る（CI が確認する）。
 不要な場合は `スクリーンショット: 対象外（理由）` の行を書く。
 -->
