@@ -93,4 +93,30 @@ describe('ErrorNotice', () => {
     expect(id).toBeTruthy();
     expect(html).toContain(`aria-describedby="${id}"`);
   });
+
+  // 画面へ組み込むときの余白や最大幅を、外から渡せる
+  it.each(variants)('%s: className は外枠に付く', (variant) => {
+    const html = render({ variant, className: 'max-w-sm' });
+
+    expect(html).toMatch(/^<div class="[^"]*\bmax-w-sm\b/);
+  });
+
+  // 既定の余白（action・section は p-3）は、渡したクラスで置き換わり、元のクラスは残らない
+  it.each(['action', 'section'] as const)(
+    '%s: className の p-6 は、既定の p-3 を置き換える',
+    (variant) => {
+      const root = render({ variant, className: 'p-6' })
+        .match(/^<div class="([^"]*)"/)?.[1]
+        .split(' ');
+
+      expect(root).toContain('p-6');
+      expect(root).not.toContain('p-3');
+    },
+  );
+
+  it.each(variants)('%s: 「再試行」は外枠の直下にあり、包む要素が無い', (variant) => {
+    const html = render({ variant, onRetry: () => {} });
+
+    expect(html).toMatch(/<\/p><button /);
+  });
 });
