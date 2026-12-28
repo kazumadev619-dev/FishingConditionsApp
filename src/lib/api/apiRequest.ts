@@ -11,6 +11,8 @@ export type ApiFailure = {
   type?: string;
   /** お問い合わせ番号。出すと決まった失敗で、instance が /errors/{trace_id} の形のときだけ入る */
   reference?: string;
+  /** 登録済みの場所の ID。type が /problems/already-favorited で、本文の locationId が空でない文字列のときだけ入る */
+  locationId?: string;
   /** 項目の名前だけ。文は入れない */
   errors: { parameter: string }[];
 };
@@ -20,6 +22,7 @@ export type ApiResult<T> =
   | { kind: 'failure'; failure: ApiFailure }
   | { kind: 'aborted' };
 
+const ALREADY_FAVORITED = '/problems/already-favorited';
 const TRACE_INSTANCE = /^\/errors\/([A-Za-z0-9_-]{1,128})$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -34,7 +37,13 @@ function isCallerAbort(signal: AbortSignal | null | undefined): boolean {
 
 function failure(
   status: number | null,
-  parts: { type?: string; retryAfter?: string | null; instance?: unknown; errors?: unknown } = {},
+  parts: {
+    type?: string;
+    retryAfter?: string | null;
+    instance?: unknown;
+    errors?: unknown;
+    locationId?: unknown;
+  } = {},
 ): ApiResult<never> {
   const { message, showReference, canRetry } = getFailureMessage({
     type: parts.type,
@@ -53,6 +62,9 @@ function failure(
       message,
       canRetry,
       ...(parts.type !== undefined && { type: parts.type }),
+      ...(parts.type === ALREADY_FAVORITED &&
+        typeof parts.locationId === 'string' &&
+        parts.locationId !== '' && { locationId: parts.locationId }),
       ...(showReference && match && { reference: match[1] }),
       errors,
     },
@@ -63,7 +75,7 @@ function failure(
 // （src/app/api/favorites/handlers/addFavorite.ts）。Next の API を Go に置き換えたら、この読み替えは消す。
 function legacyType(status: number): string | undefined {
   if (status === 422) return '/problems/favorites-limit';
-  if (status === 409) return '/problems/already-favorited';
+  if (status === 409) return ALREADY_FAVORITED;
   return undefined;
 }
 
@@ -88,6 +100,7 @@ function readFailure(response: Response, text: string): ApiResult<never> {
     retryAfter,
     instance: record.instance,
     errors: record.errors,
+    locationId: record.locationId,
   });
 }
 

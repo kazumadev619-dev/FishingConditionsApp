@@ -224,6 +224,7 @@ describe('requestApi: 今の Next の形（Go に置き換えたら消す）', (
       message: ALREADY,
       canRetry: false,
       type: '/problems/already-favorited',
+      locationId: 'loc-1',
       errors: [],
     });
   });
@@ -299,6 +300,61 @@ describe('requestApi: 読めない本文・想定外の型', () => {
       }),
     );
     expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
+  });
+});
+
+describe('requestApi: 登録済みの locationId', () => {
+  const ALREADY_TYPE = '/problems/already-favorited';
+
+  it('problem+json の 409 は、本文の locationId を返す', async () => {
+    expect(await failureOf(problem(409, { type: ALREADY_TYPE, locationId: 'loc-2' }))).toEqual({
+      message: ALREADY,
+      canRetry: false,
+      type: ALREADY_TYPE,
+      locationId: 'loc-2',
+      errors: [],
+    });
+  });
+
+  it.each([
+    ['文字列でない', { locationId: 5 }],
+    ['null', { locationId: null }],
+    ['配列', { locationId: ['loc'] }],
+    ['空文字', { locationId: '' }],
+    ['無い', {}],
+  ])('locationId が %s ときは、項目を入れない', async (_name, extra) => {
+    const a = await failureOf(problem(409, { type: ALREADY_TYPE, ...extra }));
+    const b = await failureOf(legacy(409, { error: 'x', ...extra }));
+    for (const failure of [a, b]) {
+      expect(failure).toEqual({
+        message: ALREADY,
+        canRetry: false,
+        type: ALREADY_TYPE,
+        errors: [],
+      });
+      expect('locationId' in failure).toBe(false);
+    }
+  });
+
+  it('type で決める。ステータスが 409 でなくても、この type なら返す', async () => {
+    expect(
+      (await failureOf(problem(400, { type: ALREADY_TYPE, locationId: 'loc-3' }))).locationId,
+    ).toBe('loc-3');
+  });
+
+  it.each([
+    ['favorites-limit', 422, { type: '/problems/favorites-limit' }],
+    ['validation', 422, { type: '/problems/validation' }],
+    ['about:blank の 409', 409, { type: 'about:blank' }],
+    ['type が無い problem+json の 409', 409, {}],
+    ['古い形の 422', 422, {}],
+  ])('%s に locationId があっても返さない', async (_name, status, extra) => {
+    const failure = await failureOf(
+      status === 422 && Object.keys(extra).length === 0
+        ? legacy(status, { error: 'x', locationId: 'loc-4' })
+        : problem(status, { ...extra, locationId: 'loc-4' }),
+    );
+    expect('locationId' in failure).toBe(false);
   });
 });
 
