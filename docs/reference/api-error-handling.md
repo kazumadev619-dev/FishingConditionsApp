@@ -10,6 +10,8 @@
 
 **この文書は2つの時点を書く。** API を Go（Fishing-api）に置き換えたあとの決まりは [ADR-014](../adr/014-error-response-contract.md) で、ほかの節の多くは今の Next の実装（`src/`）の説明である。両方が出る所では、「Go に置き換えたあとの決まり」と「今の実装」を見出しか行頭で分けて書く。今の実装が決まりと違う所は、「エラーの分類と扱い」の「決まりと今の実装の違い」にまとめた。
 
+Go に置き換えるか、中継を直すまで、今の Next のテストの期待値は「今の実装」から取る。
+
 `src/lib/api/` に実装したエラーハンドリング機構の使用方法を説明します。クライアントは `@/lib/api/client`、`ApiError` と `ApiErrorType` は `@/lib/api/types` から import します。
 
 **この HTTP クライアントはサーバー専用です。** `openWeatherMapClient` と `googleMapsClient` のキーはサーバー専用で、`NEXT_PUBLIC_` を付けられません（#143）。`'use client'` のコンポーネントから呼ばず、Route Handler・Server Action・サーバーコンポーネントから使います。ブラウザには `/api/*` の応答だけを返します。
@@ -92,7 +94,7 @@ try {
 
 ### タイムアウトとリトライの設定
 
-以降の「リトライ」の節は、今の Next の `ApiClient` の実装の説明である。Go に置き換えたあとのやり直しは、全体 10 秒・1 回 3 秒・最大 3 回・0.2 秒と 0.5 秒にばらつきを足す間隔で、500 はやり直さない（ADR-014 の5節。[決まりと今の実装の違い](#決まりと今の実装の違い)）。
+以降の「リトライ」の節は、今の Next の `ApiClient` の実装の説明である。Go に置き換えたあとのやり直しは、ADR-014 の5節に従う。どの失敗をやり直すかは、ADR-014 の4節の表の「自動でやり直す」列を見る（[決まりと今の実装の違い](#決まりと今の実装の違い)）。
 
 今の実装は、タイムアウトは 10 秒、リトライは最大 3 回（最初の呼び出しと合わせて 4 回）で固定です。呼び出しごとには変えられません（#379 で、使っている呼び出しが無かった `timeout`・`retries` を削った）。遅延は 100ms・200ms・400ms です（`src/lib/api/retryStrategy.ts`）。
 
@@ -355,7 +357,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 - 利用者が取り消した要求は、分類の前に外し、INFO で1行だけ残す（499 と書く）。要求の context と、返ってきたエラーの両方が `context.Canceled` のときだけ外す
 - 失敗の種類ごとの分類・ステータス・`type`・自動のやり直しは、ADR-014 の「4. 失敗の種類の一覧」にある。ここには写さない
 - 応答の本文は RFC 9457（`application/problem+json`）。画面は `type` を見て、知らない値ならステータスで文を選ぶ。待つ時間が分かる 429・503 には `Retry-After` を付ける（ADR-014 の2・3節）
-- 自動のやり直しは、要求の全体で 10 秒まで（回数より優先）、1 回 3 秒、最大 3 回。間隔は 0.2 秒・0.5 秒にばらつきを足す。Next が Go を待つ時間は 10 秒より長くする（ADR-014 の5節）
+- 自動のやり直しの回数・時間・間隔は ADR-014 の5節。どの失敗をやり直すかは、ADR-014 の4節の表の「自動でやり直す」列にある
 
 ### 今の実装
 
@@ -369,30 +371,6 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | ログ | 出さない。回数制限と、不正な値の繰り返しだけ `warn` | 最終的に失敗したとき `error`。リトライ中は `warn`。同じ障害が続くときは間引く（Redis の例） | `error`（スタック付き） |
 | リトライ | しない。429 は `Retry-After` のあとに利用者が再試行する | 自動リトライは HTTP の層の失敗のうち対象のものだけ（指数バックオフ、最大3回。[自動リトライの範囲](#自動リトライの範囲)）。上流の 429 と、本文の検証で弾いたもの（#317）、本文が壊れた JSON だったもの（#551）はしない | しない |
 | 通知 | しない | 1件ごとにはしない。率で検知する（ADR-005 の 5xx 率・外部 API エラー率） | 1件でも人が気づけるようにする（`error` ログ。通知の経路は #283・#284 で入れる） |
-
-### 決まりと今の実装の違い
-
-「Go に置き換えたあとの決まり」に今の実装がまだ合っていない所。Go に置き換えるまで、各行は今の実装のままである。「今の実装」は、2026-12-28 の develop（d49a4ba）のコードで確かめた。
-
-| 項目 | 決まり（ADR-014） | 今の実装 |
-|---|---|---|
-| 応答の本文 | `application/problem+json`。`type`、`instance`（`/errors/{trace_id}`） | `{ "error": ..., "code": ... }` の JSON。`type`・`instance` は無い（`src/app/api/`、`src/lib/apiErrorUtils.ts`）。Go の仕様（`openapi/fishing-api.yaml`）も `application/json` の `ErrorResponse` で、`problem+json` ではない |
-| 値が決まりに合わない | 422 `/problems/validation`。項目ごとの誤りの一覧（`errors`）を付ける | 400 `{"error":"Invalid request"}` など。項目ごとの一覧は無い（`src/app/api/favorites/handlers/addFavorite.ts`、`src/app/api/client-errors/route.ts`） |
-| お気に入りに登録済み | 409 `/problems/already-favorited`。登録済みの場所の `locationId` を付ける | 409 `{"error":"Already added to favorites","locationId":...}`。`locationId` は今も付いている（`addFavorite.ts`）。`type` は無い |
-| お気に入りの件数の上限 | 422 で `type` は `/problems/favorites-limit`。画面は `type` で見分ける | 422 `{"error":"Favorites limit reached"}`。画面は「422 なら件数の上限」と判定する（`src/hooks/useFavoritesOptimistic.ts`） |
-| `Retry-After`・`Allow` | 429・503 のうち待つ時間が分かるものに `Retry-After`、405 に `Allow` を付ける | `Retry-After` を付けるのは、このアプリの回数制限の 429 だけ（`src/lib/rateLimit.ts`）。503 には付けない。405 を返すコードは `src/app/api/` に無い（Next.js の既定の応答は、この文書では確かめていない） |
-| 外部サービスに API キーや送り方を断られた | 500（③） | 上流の 4xx は 502（`CLIENT_ERROR`）。`createApiErrorResponse` が 4xx も 502 にする |
-| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。下の「上流の応答が不正なとき」 |
-| 外部サービスの回数の上限 | 503（②） | 上流の 429 と、Geocoding の `OVER_QUERY_LIMIT`・`OVER_DAILY_LIMIT` は `RATE_LIMITED` で、利用者には 502。アプリ側の天気の呼び出し回数の上限も 502 |
-| 自動のやり直し | Go から外部サービスへの要求は、全体 10 秒、1 回 3 秒、初回を含めて最大 3 回、0.2 秒・0.5 秒＋ばらつき。500 はやり直さない | Next から上流への要求は、1 回 10 秒で全体の上限は無い。最初の呼び出しのあとに最大 3 回（合わせて 4 回）。100・200・400ms でばらつきは無い。408・500・502・503・504 が対象（`src/lib/api/client.ts`、`retryStrategy.ts`、`types.ts`） |
-| 利用者が取り消した要求 | 分類の前に外し、INFO で 1 行（499） | 特別扱いは無い（`client.ts` が `AbortError` を `TIMEOUT` にするのは、自分の期限切れのとき） |
-| 画面の文の選び方 | `type`、なければステータス。4xx の既定の文と、通信が切れたときの既定の文を置く | 画面ごとにステータスか `code` で選ぶ。`type` は読まない。例: 場所の検索は 401 と、`code` が `RATE_LIMITED` で `error` が空でない文字列のものだけを見分け、ほかは「検索に失敗しました」（`src/hooks/useLocationSearch.ts`） |
-| 通知 | ADR-005 の 5xx の割合の通知を、この決まりの分け方に置き換える。通知を作るときに ADR-005 と [observability.md](./observability.md) も直す。新しい通知ができるまで、今の通知は残す | ADR-005 の 5xx 率・外部 API エラー率のまま。通知の経路はまだ無い（#283・#284） |
-| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 502 |
-| Go が決まりに無いステータス（403・3xx など）を返した | 画面には 500（③）。Go のステータスはログに残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す（下の「Fishing-api（Go）への中継」） |
-| Go の 401（内部トークンの食い違い） | 画面には 500（③）。Go の `instance` を残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す。Go の本文は入れない |
-
-DB に届かない失敗の 503（`DB_UNAVAILABLE`）、外部サービスの時間切れの 504、本文が JSON として読めない上流の 502（自動でやり直さない）は、決まりと同じ。
 
 お気に入りの件数が1人あたりの上限に達したときの `POST /api/favorites` は 422 `{"error":"Favorites limit reached"}`。入力の検証（400）のあと、`locations` を作る前に判定する。登録済みの地点の再登録でも、上限に達していれば 409 でなく 422 を返す。
 
@@ -436,6 +414,32 @@ DB に届かない失敗の 503（`DB_UNAVAILABLE`）、外部サービスの時
 - `digest` があるものは、サーバーの描画で起きた例外で、Next.js がサーバーのログにも出している。`digest` をキーにすると、両方のログを突き合わせられる
 - 送った値（`message`、`stack`）は利用者が自由に作れる。ログを読む側と通知の条件に使う側は、信頼できる値として扱わない
 
+### 決まりと今の実装の違い
+
+「Go に置き換えたあとの決まり」に今の実装がまだ合っていない所。Go に置き換えるまで、各行は今の実装のままである。「今の実装」は、2026-12-28 の develop（d49a4ba）のコードで確かめた。
+
+| 項目 | 決まり（ADR-014） | 今の実装 |
+|---|---|---|
+| 応答の本文 | `application/problem+json`。`type`、`instance`（`/errors/{trace_id}`） | `{ "error": ... }` の JSON で、`code` と `status` が付くものと付かないものがある。`code` が付くのは、上流の失敗（`createApiErrorResponse`）、DB の失敗（`createDatabaseErrorResponse`）、`API_NOT_CONFIGURED` の 503 など。入力の誤りの 400 の多くと、お気に入り・`/api/client-errors`・`/api/ports` の 500 には付かない。`type`・`instance` は無い（`src/app/api/`、`src/lib/apiErrorUtils.ts`）。Go の仕様（`openapi/fishing-api.yaml`）も `application/json` の `ErrorResponse` で、`problem+json` ではない |
+| 値が決まりに合わない | 422 `/problems/validation`。項目ごとの誤りの一覧（`errors`）を付ける | 400 `{"error":"Invalid request"}` など。項目ごとの一覧は無い（`src/app/api/favorites/handlers/addFavorite.ts`、`src/app/api/client-errors/route.ts`） |
+| お気に入りに登録済み | 409 `/problems/already-favorited`。登録済みの場所の `locationId` を付ける | 409 `{"error":"Already added to favorites","locationId":...}`。`locationId` は今も付いている（`addFavorite.ts`）。`type` は無い |
+| お気に入りの件数の上限 | 422 で `type` は `/problems/favorites-limit`。画面は `type` で見分ける | 422 `{"error":"Favorites limit reached"}`。画面は「422 なら件数の上限」と判定する（`src/hooks/useFavoritesOptimistic.ts`） |
+| `Retry-After`・`Allow` | 429・503 のうち待つ時間が分かるものに `Retry-After`、405 に `Allow` を付ける | `Retry-After` を付けるのは、このアプリの回数制限の 429 だけ（`src/lib/rateLimit.ts`）。503 には付けない。405 を返すコードは `src/app/api/` に無い（Next.js の既定の応答は、この文書では確かめていない） |
+| 外部サービスに API キーや送り方を断られた | 500（③） | 上流の 4xx は 502（`CLIENT_ERROR`）。`createApiErrorResponse` が 4xx も 502 にする |
+| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。下の「上流の応答が不正なとき」 |
+| 外部サービスの回数の上限 | 503（②） | 上流の 429 と、Geocoding の `OVER_QUERY_LIMIT`・`OVER_DAILY_LIMIT` は `RATE_LIMITED` で、利用者には 502。アプリ側の天気の呼び出し回数の上限も 502 |
+| ① のログ | INFO | 出さない。回数制限と、不正な値の繰り返しだけ `warn` |
+| 外部サービスの回数の上限の通知 | 1 件目ですぐ通知する | 率で検知する（ADR-005 の 5xx 率・外部 API エラー率）。1 件目では通知しない |
+| 自動のやり直し | Go から外部サービスへの要求は、全体 10 秒、1 回 3 秒、初回を含めて最大 3 回、0.2 秒・0.5 秒＋ばらつき（ADR-014 の5節）。やり直すかどうかは、ADR-014 の4節の表の「自動でやり直す」列 | Next から上流への要求は、1 回 10 秒で全体の上限は無い。最初の呼び出しのあとに最大 3 回（合わせて 4 回）。100・200・400ms でばらつきは無い。408・500・502・503・504 が対象（`src/lib/api/client.ts`、`retryStrategy.ts`、`types.ts`） |
+| 利用者が取り消した要求 | 分類の前に外し、INFO で 1 行（499） | 特別扱いは無い（`client.ts` が `AbortError` を `TIMEOUT` にするのは、自分の期限切れのとき） |
+| 画面の文の選び方 | `type`、なければステータス。4xx の既定の文と、通信が切れたときの既定の文を置く | 画面ごとにステータスか `code` で選ぶ。`type` は読まない。例: 場所の検索は 401 と、`code` が `RATE_LIMITED` で `error` が空でない文字列のものだけを見分け、ほかは「検索に失敗しました」（`src/hooks/useLocationSearch.ts`） |
+| 通知 | ADR-005 の 5xx の割合の通知を、この決まりの分け方に置き換える。通知を作るときに ADR-005 と [observability.md](./observability.md) も直す。新しい通知ができるまで、今の通知は残す | ADR-005 の 5xx 率・外部 API エラー率のまま。通知の経路はまだ無い（#283・#284） |
+| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 502 |
+| Go が決まりに無いステータス（403・3xx など）を返した | 画面には 500（③）。Go のステータスはログに残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す（下の「Fishing-api（Go）への中継」） |
+| Go の 401（内部トークンの食い違い） | 画面には 500（③）。Go の `instance` を残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す。Go の本文は入れない |
+
+DB に届かない失敗の 503（`DB_UNAVAILABLE`）、外部サービスの時間切れの 504、本文が JSON として読めない上流の 502（自動でやり直さない）は、決まりと同じ。
+
 ## Fishing-api（Go）への中継
 
 Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）。決めた理由は Fishing-api の [ADR 0009](https://github.com/kazumadev619-dev/Fishing-api/blob/main/docs/adr/0009-phase4-deployment-and-internal-token.md) にある。エラーの応答の決まりは [ADR-014](../adr/014-error-response-contract.md)。今は共通部分（`src/lib/api/internalToken.ts`、`src/lib/api/fishingApiRelay.ts`）だけがあり、呼び出す Route Handler は無い（weather と tide の切り替えは #537）。
@@ -470,6 +474,8 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 
 401 は OpenAPI にあるが、内部トークンの誤りなので、画面には返さない。今は 502 にして、Go の本文は入れない。Next が作る応答の文言は、`getErrorMessage` の固定文言（`src/lib/apiErrorUtils.ts`）。自動で Next の実装には戻さない。
 
+呼び出し側のコードの誤り（Go を呼ばない、呼び出しの前後で例外、`userId` が空）は、502 にせず例外を投げる（想定外のエラーとして 500）。
+
 ### 応答（Go に置き換えたあとの決まり）
 
 上の表の、今の実装と違う所（ADR-014 の「結果」と4節）。
@@ -479,9 +485,14 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 | 404・405・409・413・422・429 | 今は通していない（それ以外の 502 になる）。ステータス、本文（`application/problem+json`）、`Content-Type`、`Cache-Control` に加え、`Retry-After` と `Allow` も、そのまま返す。今は `Content-Type` と `Cache-Control` だけを通す |
 | 401（内部トークンの食い違い） | 500（③）に変える。Go の `instance` をそのまま残し、画面の番号から Go のログを引けるようにする。Go のステータスはログに残す |
 | 決まりに無いステータス（403・3xx など） | 画面には 500（③）。Go のステータスはログに残す。今は 502 |
-| 待つ時間 | Go が全体 10 秒で打ち切るので、Next が Go を待つ時間は 10 秒より長くする。今は 10 秒で、Go の上限と同じ |
+| 待つ時間 | Next が Go を待つ時間は、Go の全体の上限（ADR-014 の5節）より長くする。今は 10 秒で、その上限と同じ |
 
-Go の仕様（`openapi/fishing-api.yaml`）は、今は `application/json` で、応答のステータスは 400・401・500・502・503・504（`/api/ports` は 401・500・503）。エラーの形を problem+json に直し、Next の写しと型（`src/lib/api/fishing-api.gen.ts`）も取り直す（ADR-014 の「結果」）。
+まだ決まっていないこと（どちらも、中継を直す PR で決める）:
+
+- Next が作る 500（決まりに無いステータスを変えたとき、Go につながらないときなど、Go の `instance` が無いもの）の、お問い合わせ番号をどうするか
+- 中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）が無いか誤っているときの扱い。ADR-014 の「起動しない」は Go だけの話で、今の Next は呼ぶたびに 502 を返す
+
+Go の仕様（`openapi/fishing-api.yaml`）は、今は `application/json` で、応答のステータスは 400・401・500・502・503・504。例外は、`/api/locations/search`（400・401・500・502・504で、503 は無い）と、`/api/ports`（401・500・503）。エラーの形を problem+json に直し、Next の写しと型（`src/lib/api/fishing-api.gen.ts`）も取り直す（ADR-014 の「結果」）。
 
 画面は、応答が `application/problem+json` として読めないとき（手前のプロキシが返した HTML の 502 など）も、ステータスで文を選ぶ（ADR-014 の3節）。
 
