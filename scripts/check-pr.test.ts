@@ -322,6 +322,75 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
     });
   });
 
+  it.each([
+    ['テスト項目', '対象外（文言だけ）'],
+    ['テスト項目', 'テスト項目: 対象外（foo() の改名だけ）'],
+    ['テストで保証していること', '- 対象外(理由は設定だけのため)'],
+    ['変異テストの結果', '変異テストの結果: 対象外（設定だけ）'],
+  ])('%s の欄の中に理由つきで書いた「%s」は通る', (title, content) => {
+    expect(errorsOf(bodyWith(title, content))).toEqual([]);
+  });
+
+  it.each([
+    ['テスト項目', '変異テスト: 対象外（x）'],
+    ['テストで保証していること', 'テスト項目: 対象外（x）'],
+    ['変異テストの結果', 'テストで保証していること: 対象外（x）'],
+  ])('%s の欄に書いた別の欄の対象外の行（%s）は、中身に数えない', (title, content) => {
+    const errors = errorsOf(bodyWith(title, content));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`## ${title}`);
+  });
+
+  it.each([
+    ['src/lib/foo.test.ts', '変異テスト: 対象外'],
+    ['src/lib/rateLimit.ts', '高リスク追加要件: 対象外'],
+  ])('欄の中の「対象外（理由）」だけでは、%s の KILLED の検査を外せない', (file, hint) => {
+    const body = `${bodyWith('変異テストの結果', '対象外（設定だけ）')}\n反証テスト: y`;
+    const errors = errorsOf(body, [file]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(hint);
+  });
+
+  it('文の終わりが「対象外」でも、中身に数える', () => {
+    expect(errorsOf(bodyWith('テスト項目', '- 地図の画面は対象外'))).toEqual([]);
+  });
+
+  it('記入した箇条書きの下に空の - が残っても通る', () => {
+    expect(errorsOf(bodyWith('テスト項目', '- 起動した\n-'))).toEqual([]);
+  });
+
+  it('| を含む箇条書きの下に空の - が残っても通る', () => {
+    expect(errorsOf(bodyWith('テスト項目', '- `a | b` を確かめた\n-'))).toEqual([]);
+  });
+
+  it('区切りの行の上にある | の無い文は、中身に数える', () => {
+    expect(errorsOf(bodyWith('テスト項目', '起動した\n|---|'))).toEqual([]);
+  });
+
+  it('1行で閉じた ``` は、コードブロックの始まりとみなさない', () => {
+    const body = [
+      '## テスト項目',
+      '```npm test```',
+      '## テストで保証していること',
+      '- x',
+      '## 変異テストの結果',
+      '```',
+      'KILLED a',
+      '```',
+    ].join('\n');
+    expect(errorsOf(body)).toEqual([]);
+  });
+
+  it.each([
+    ['````', '````'],
+    ['~~~', '~~~'],
+    ['~~~ `x`', '~~~'],
+    ['```ts', '```'],
+  ])('%s で開いたコードブロックの中の見出しは、欄とみなさない', (open, close) => {
+    const body = `${bodyWith('テスト項目', null)}\n\n${open}\n## テスト項目\n- 例\n${close}`;
+    expect(errorsOf(body)).toHaveLength(1);
+  });
+
   it('コードブロックに貼った結果は、欄の中身とみなす', () => {
     const body = bodyWith('変異テストの結果', '```\n# 出力\nKILLED a\n```');
     expect(errorsOf(body)).toEqual([]);
@@ -352,6 +421,8 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
   it('改行が CRLF でも同じ判定になる', () => {
     expect(errorsOf(FILLED.replaceAll('\n', '\r\n'))).toEqual([]);
     expect(errorsOf(template.replaceAll('\n', '\r\n'))).toHaveLength(3);
+    const noReason = bodyWith('テスト項目', '対象外（）');
+    expect(errorsOf(noReason.replaceAll('\n', '\r\n'))).toHaveLength(1);
   });
 
   it.each([
@@ -403,15 +474,34 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
     expect(errors.join('\n')).not.toMatch(/injected|stop-commands/);
   });
 
+  it('見出しの行に空白が長く続いても、すぐ終わる', () => {
+    const body = `# ${' '.repeat(65000)}\u2028`;
+    const started = performance.now();
+    raw({ changedFiles, body });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   // GitHub の本文の上限は 65536 文字
-  it.each(['\n', ' \n', '<!--', '```x\n', '![', '<img ', '# ', '|', '- '])(
-    '%j を上限まで並べた本文でも、すぐ終わる',
-    (unit) => {
-      const body = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
+  it.each([
+    ['', '\n'],
+    ['対象外', '\n'],
+    ['', ' \n'],
+    ['', '<!--'],
+    ['', '```x\n'],
+    ['', '!['],
+    ['', '<img '],
+    ['', '# '],
+    ['', '|'],
+    ['', '- '],
+  ])(
+    '%j のあとに %j を上限まで並べた本文でも、すぐ終わる',
+    (head, unit) => {
+      // 末尾の U+2028 は、. が越えられない文字
+      const body = `${head}${unit.repeat(65536)}`.slice(0, 65535) + '\u2028';
       const started = performance.now();
       raw({ changedFiles: [...changedFiles, 'src/a.stories.tsx'], body });
       // 今の FENCE_RE だけで約2秒かかる入力がある。CI の遅さを見込んだ上限
-      expect(performance.now() - started).toBeLessThan(15_000);
+      expect(performance.now() - started).toBeLessThan(10_000);
     },
     60_000,
   );

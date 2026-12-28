@@ -13,7 +13,8 @@ const CLOSE_RE = new RegExp(CLOSE, 'i');
 const SHARED_KEYWORD_RE = new RegExp(String.raw`${CLOSE}(?:\s*,\s*|\s+)#\d+`, 'i');
 
 // Markdown のコードブロック（字下げと ~~~ を含む）
-const FENCE_RE = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm;
+// ``` の開始行には、それより後ろに ` を書けない（1行で閉じた ```x``` は始まりではない）
+const FENCE_RE = /^[ \t]*(```(?!`*[^`\n]+`)|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm;
 // テストか CI のガード。hook の本体はどちらでもない（issue-delivery の「回帰テストや CI ガードを書いたら」）
 const GUARD_RE =
   /(?:^|\/)test_[^/]*\.py$|^\.github\/workflows\/|^scripts\/check-[^/]*\.(?:mjs|sh)$/;
@@ -27,9 +28,12 @@ const SECTIONS = [
   ['変異テストの結果', '変異テスト', '壊した内容・落ちたテスト・結果の表'],
 ];
 const DOC_RE = /\.md$|^docs\//;
-// 「対象外」の行は欄の中身に数えない。理由は optedOut で見る
-const OPT_OUT_LINE_RE =
-  /^[^\S\n]*(?:[-*]\s+)?(?:\[[ xX]\]\s*)?(?:(?:テスト項目|テストで保証していること|変異テスト(?:の結果)?)\s*[:：]\s*)?対象外\s*(?:[（(].*)?$/;
+// 理由の無い「対象外」の行（理由が空、見本の「理由」のままを含む）は、欄の中身に数えない
+const NO_REASON_LINE_RE =
+  /^[^\S\n]*(?:[-*]\s+)?(?:\[[ xX]\]\s*)?(?:(?:テスト項目|テストで保証していること|変異テスト(?:の結果)?)\s*[:：]\s*)?対象外\s*(?:[（(]\s*(?:理由\s*)?(?:[）)].*)?)?$/;
+// 行頭の「欄の名前: 対象外」。別の欄の名前なら、この欄の中身に数えない
+const LABELED_OPT_OUT_RE =
+  /^[^\S\n]*(?:[-*]\s+)?(?:\[[ xX]\]\s*)?(テスト項目|テストで保証していること|変異テスト)(?:の結果)?\s*[:：]\s*対象外/;
 // 空の表の行・箇条書き・チェック欄と、コードブロックの開始と終了の行
 const BLANK_RE = /^[\s|:*+-]*(?:\[[ xX]?\][\s|]*)?$|^\s*(?:```|~~~)[\w-]*\s*$/;
 
@@ -37,11 +41,13 @@ const BLANK_RE = /^[\s|:*+-]*(?:\[[ xX]?\][\s|]*)?$|^\s*(?:```|~~~)[\w-]*\s*$/;
  * 見出しの下に何か書いてあるか。欄は、同じか浅い見出し、またはほかの欄の見出しで終わる。
  * @param {string[]} lines コメントを除き、コードブロックの中の # を潰した本文の行
  * @param {string} title
+ * @param {string} label この欄の対象外の行のラベル
  */
-function hasSection(lines, title) {
+function hasSection(lines, title, label) {
   let depth = 0;
   return lines.some((line, i) => {
-    const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.*)$/);
+    // .* は U+2028 を越えられず、空白の長い行で処理が2乗になるので [\s\S]* にする
+    const heading = line.match(/^ {0,3}(#{1,6})[ \t]+([\s\S]*)$/);
     if (heading) {
       const name = heading[2].trim();
       if (name === title) depth = heading[1].length;
@@ -50,8 +56,16 @@ function hasSection(lines, title) {
     }
     // 表の見出し行（次が区切りの行）は中身に数えない
     const next = lines[i + 1] ?? '';
-    const isTableHeader = line.includes('|') && next.includes('-') && /^[\s|:-]*$/.test(next);
-    return depth > 0 && !BLANK_RE.test(line) && !isTableHeader && !OPT_OUT_LINE_RE.test(line);
+    const isTableHeader =
+      line.includes('|') && next.includes('|') && next.includes('-') && /^[\s|:-]*$/.test(next);
+    const otherLabel = (line.match(LABELED_OPT_OUT_RE)?.[1] ?? label) !== label;
+    return (
+      depth > 0 &&
+      !BLANK_RE.test(line) &&
+      !isTableHeader &&
+      !NO_REASON_LINE_RE.test(line) &&
+      !otherLabel
+    );
   });
 }
 
@@ -129,10 +143,11 @@ export function checkPr({
   // 結果の貼り付けはコードブロックでもよい。書き手の宣言（対象外・出典）はコードブロックの外だけ見る
   const written = withoutTemplate(visible);
   const stated = withoutTemplate(unfenced);
-  // 理由が空、見本の「理由」のままは認めない
+  // 理由が空、見本の「理由」のままは認めない。行頭を \s にすると改行をまたぎ、空行の多い本文で
+  // 処理が行数の2乗になる
   const optedOut = (label) =>
     new RegExp(
-      String.raw`^\s*(?:[-*]\s+)?${label}\s*[:：]\s*対象外\s*[（(]\s*(?!理由\s*[）)])[^\s（()）][^（()）\n]*[）)]`,
+      String.raw`^[^\S\n]*(?:[-*]\s+)?${label}\s*[:：]\s*対象外\s*[（(]\s*(?!理由\s*[）)])[^\s（()）][^（()）\n]*[）)]`,
       'm',
     ).test(stated);
 
@@ -175,7 +190,7 @@ export function checkPr({
     for (const [title, label, what] of SECTIONS) {
       // 変異テストの結果が無いことを上で落としたときは、重ねて落とさない
       if (label === '変異テスト' && (missingRisky || missingGuard)) continue;
-      if (!optedOut(label) && !hasSection(lines, title)) {
+      if (!optedOut(label) && !hasSection(lines, title, label)) {
         errors.push(
           `本文の「## ${title}」の欄が無いか空。見出しの下に${what}を書く。対象外なら「${label}: 対象外（理由）」`,
         );
