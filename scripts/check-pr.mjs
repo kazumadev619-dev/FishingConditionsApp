@@ -17,6 +17,8 @@ const FENCE_RE = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm;
 // テストか CI のガード。hook の本体はどちらでもない（issue-delivery の「回帰テストや CI ガードを書いたら」）
 const GUARD_RE =
   /(?:^|\/)test_[^/]*\.py$|^\.github\/workflows\/|^scripts\/check-[^/]*\.(?:mjs|sh)$/;
+const STORY_RE = /\.stories\.tsx?$/;
+const IMAGE_RE = /!\[[^\]]*\]\(\s*[^\s)\n][^)\n]*\)|<img\b[^>]*\ssrc\s*=/i;
 
 /**
  * testing-policy.md の 7節の表から、高リスク箇所のパスを役割ごとに取り出す。
@@ -113,6 +115,13 @@ export function checkPr({
   }
   if (touches(seed) && !highRiskOptOut && !/verify-seed-rerun/.test(written)) {
     errors.push('`bash scripts/verify-seed-rerun.sh` の結果を本文に載せる（testing-policy 7節）');
+  }
+  const touchesStories = changedFiles.some((file) => STORY_RE.test(file));
+  const proseStated = stated.replace(/`[^`\n]*`/g, '');
+  if (touchesStories && !optedOut('スクリーンショット') && !IMAGE_RE.test(proseStated)) {
+    errors.push(
+      '*.stories.tsx を変えたので、Storybook のスクリーンショットを本文に貼る。不要なら「スクリーンショット: 対象外（理由）」',
+    );
   }
   return { errors, warnings };
 }
