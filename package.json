@@ -55,8 +55,8 @@
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/exporter-trace-otlp-proto": "^0.302.0",
-    "@opentelemetry/sdk-node": "^0.302.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.303.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "@opentelemetry/sdk-trace": "^3.1.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -117,7 +117,7 @@
     "storybook": "^11.1.0",
     "tailwindcss": "^4.1.17",
     "typescript": "^6.0.3",
-    "typescript-7": "npm:typescript@^7.0.2",
+    "typescript-7": "npm:typescript@^7.1.2",
     "typescript-eslint": "^8.73.0",
     "vitest": "^5.0.0"
   },
