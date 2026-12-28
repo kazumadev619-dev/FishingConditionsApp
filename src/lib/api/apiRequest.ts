@@ -18,9 +18,7 @@ export type ApiFailure = {
 };
 
 export type ApiResult<T> =
-  | { kind: 'success'; data: T }
-  | { kind: 'failure'; failure: ApiFailure }
-  | { kind: 'aborted' };
+  { kind: 'success'; data: T } | { kind: 'failure'; failure: ApiFailure } | { kind: 'aborted' };
 
 const ALREADY_FAVORITED = '/problems/already-favorited';
 const TRACE_INSTANCE = /^\/errors\/([A-Za-z0-9_-]{1,128})$/;
