@@ -9,7 +9,7 @@
 
 ### 技術スタック詳細バージョン
 
-2026-12-12時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
+2026-12-28時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
 
 | 技術 | 指定範囲 | 固定版 |
 | --- | --- | --- |
@@ -21,8 +21,18 @@
 | Auth.js | `^5.0.0-beta.30` | 5.0.0-beta.32 |
 | Prisma | `^7.10.1` | 7.10.1 |
 | ioredis | `^6.0.0` | 6.1.1 |
+| Storybook | `^11.1.0` | 11.1.0 |
 
 UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。React Queryは導入していない。ローカルPostgreSQLは `docker/docker-compose.yml` の `postgres:17-alpine` を使う。
+
+### Storybook（見た目の確認用）
+
+- `npm run storybook` で起動する（http://localhost:6006）。静的ビルドは `npm run build-storybook`（出力は `dist/storybook/`、git には入れない。eslint が `dist/` を見ないので、この場所にしている）。
+- stories は部品の隣に `*.stories.tsx` で置く。例: `src/components/ui/button.stories.tsx`。設定は `.storybook/`。
+- 使うのは見た目の確認だけ。テストには使わない（テストの方針は #602）。アドオンも入れていない。
+- 外部へ何も送らない。telemetry は `.storybook/main.ts` と `--disable-telemetry` で、更新の確認は `--no-version-updates` で止めている。更新の確認は設定ファイルでは止められないので、`npx storybook dev` ではなく npm script で起動する。
+- `next/font` の読み込みは通らないので、Storybook ではフォントが代替になる。
+- devDependencies だけに入れてあり、最終の Docker イメージには入らない。
 
 ---
 

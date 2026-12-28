@@ -254,3 +254,7 @@ docs/superpowers/
 
 # Python のキャッシュ
 __pycache__/
+
+### Storybook ###
+/dist/storybook
+debug-storybook.log
