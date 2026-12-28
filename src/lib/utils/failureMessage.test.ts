@@ -80,6 +80,30 @@ describe('getFailureMessage: type を先に見る', () => {
   });
 });
 
+describe('getFailureMessage: type が信用できない値のとき', () => {
+  // 応答の JSON は信用できない。知らない type として、ステータスで選ぶ
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'Object.prototype の名前 %s は知らない type',
+    (type) => {
+      expect(getFailureMessage({ type, status: 500 })).toEqual({
+        message: SERVER,
+        showReference: true,
+        canRetry: false,
+      });
+      expect(getFailureMessage({ type, status: 404 }).message).toBe('見つかりませんでした。');
+    },
+  );
+
+  it.each([123, null, {}, ['/problems/favorites-limit'], true])(
+    '文字列でない type（%j）は知らない type',
+    (type) => {
+      expect(getFailureMessage({ type: type as unknown as string, status: 404 }).message).toBe(
+        '見つかりませんでした。',
+      );
+    },
+  );
+});
+
 describe('getFailureMessage: 一覧に無いステータス（500 と同じ扱い）', () => {
   it.each([501, 505, 599, 200, 302, 0])('%s', (status) => {
     expect(getFailureMessage({ status })).toEqual({

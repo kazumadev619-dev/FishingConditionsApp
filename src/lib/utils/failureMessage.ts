@@ -55,8 +55,8 @@ function retryAfterSeconds(value: string | null | undefined): number | null {
 export function getFailureMessage({ type, status, retryAfter }: FailureInput): FailureMessage {
   if (status === null) return { message: NETWORK, showReference: false, canRetry: true };
 
-  const byType = type === undefined ? undefined : BY_TYPE[type];
-  if (byType !== undefined) return user(byType);
+  // 応答の JSON は信用できない。文字列で、BY_TYPE 自身のキーだけを type として扱う（constructor・配列などを除く）
+  if (typeof type === 'string' && Object.hasOwn(BY_TYPE, type)) return user(BY_TYPE[type]);
 
   if (status === 429) {
     const seconds = retryAfterSeconds(retryAfter);
