@@ -4,10 +4,10 @@ import type { StorybookConfig } from '@storybook/nextjs-vite';
 const config: StorybookConfig = {
   stories: ['../src/**/*.stories.@(ts|tsx)'],
   framework: '@storybook/nextjs-vite',
-  // 外部へ何も送らない。npm script の --disable-telemetry / --no-version-updates と二重にしている
+  // 外部へ何も送らない。設定ファイルそのものが読めない失敗では、この設定は効かず、
+  // npm script の --disable-telemetry だけが止める（更新の確認は --no-version-updates だけが止める）
   core: {
     disableTelemetry: true,
-    enableCrashReports: false,
     disableWhatsNewNotifications: true,
   },
   // postcss.config.js は名前付き export（export const plugins）だけで、Vite は default export しか

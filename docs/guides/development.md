@@ -9,7 +9,7 @@
 
 ### 技術スタック詳細バージョン
 
-2026-12-12時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
+2026-12-28時点の `package.json` の指定範囲と `package-lock.json` の固定版。`npm ci` は固定版を導入する。依存更新時はこの表も照合する。
 
 | 技術 | 指定範囲 | 固定版 |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ UIコンポーネントはshadcn/ui由来のソースとRadix UIを使う。Reac
 - 使うのは見た目の確認だけ。テストには使わない（テストの方針は #602）。アドオンも入れていない。
 - 外部へ何も送らない。telemetry は `.storybook/main.ts` と `--disable-telemetry` で、更新の確認は `--no-version-updates` で止めている。更新の確認は設定ファイルでは止められないので、`npx storybook dev` ではなく npm script で起動する。
 - `next/font` の読み込みは通らないので、Storybook ではフォントが代替になる。
-- devDependencies だけに入れてあり、本番のビルドと Docker イメージには入らない。
+- devDependencies だけに入れてあり、最終の Docker イメージには入らない。
 
 ---
 
