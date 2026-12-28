@@ -1,0 +1,387 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { requestApi } from './apiRequest';
+
+// 期待値は issue #583「39-4〜39-6」「39-1b〜39-3」(2026-12-28) と ADR-014 の3節から決める。
+// 守る状態: 例外を投げない／成功・失敗・取り消しを型で見分けられる／
+// 応答の文・例外の文・detail・title を返さない／番号は出すと決まった失敗の /errors/{trace_id} だけ。
+// 偽物にするのは fetch だけ。
+const OTHER_4XX = '受け付けられませんでした。内容を確かめて、もう一度お試しください。';
+const LIMIT = 'お気に入りに登録できる件数の上限に達しています。';
+const ALREADY = '既にお気に入りに追加されています。';
+const TEMPORARY = '一時的に利用できません。時間をおいて、もう一度お試しください。';
+const SERVER = 'サーバーで問題が発生しました。';
+const NETWORK = '通信できませんでした。接続を確かめて、もう一度お試しください。';
+
+afterEach(() => vi.unstubAllGlobals());
+
+function stubFetch(impl: (url: string, init?: RequestInit) => Promise<Response>) {
+  const fn = vi.fn(impl);
+  vi.stubGlobal('fetch', fn);
+  return fn;
+}
+const respond = (response: Response) => stubFetch(async () => response);
+
+const problem = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/problem+json', ...headers },
+  });
+const legacy = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers });
+
+async function failureOf(response: Response) {
+  respond(response);
+  const result = await requestApi('/api/x');
+  if (result.kind !== 'failure') throw new Error(`failure ではない: ${result.kind}`);
+  return result.failure;
+}
+
+describe('requestApi: 成功', () => {
+  it('本文の中身を返す', async () => {
+    respond(Response.json({ score: 80 }));
+    expect(await requestApi('/api/scores')).toEqual({ kind: 'success', data: { score: 80 } });
+  });
+
+  it.each([
+    ['204', () => new Response(null, { status: 204 })],
+    ['本文が空の 200', () => new Response('', { status: 200 })],
+  ])('本文の無い成功（%s）は成功として返す', async (_name, make) => {
+    respond(make());
+    expect(await requestApi('/api/x')).toEqual({ kind: 'success', data: undefined });
+  });
+
+  it('呼び出し側が渡した url と init をそのまま fetch に渡す', async () => {
+    const fetchFn = respond(Response.json({}));
+    const init = {
+      method: 'POST',
+      body: '{"a":1}',
+      headers: { 'content-type': 'application/json' },
+    };
+    await requestApi('/api/favorites', init);
+    expect(fetchFn).toHaveBeenCalledWith('/api/favorites', init);
+  });
+
+  it.each([
+    ['JSON として読めない本文', new Response('<html>ok</html>', { status: 200 })],
+    ['途中で切れた JSON', new Response('{"a":', { status: 200 })],
+  ])('成功のステータスで %s のときは、500 と同じ扱いの失敗にする', async (_name, response) => {
+    expect(await failureOf(response)).toEqual({
+      message: SERVER,
+      canRetry: false,
+      errors: [],
+    });
+  });
+});
+
+describe('requestApi: problem+json の失敗', () => {
+  it('type・文・再試行を返す。4xx に番号は出さない', async () => {
+    const failure = await failureOf(
+      problem(422, {
+        type: '/problems/favorites-limit',
+        status: 422,
+        instance: '/errors/abc123',
+      }),
+    );
+    expect(failure).toEqual({
+      message: LIMIT,
+      canRetry: false,
+      type: '/problems/favorites-limit',
+      errors: [],
+    });
+  });
+
+  it('502・503・504 は番号と再試行を返す', async () => {
+    const failure = await failureOf(
+      problem(503, { type: 'about:blank', instance: '/errors/0af7651916cd43dd8448eb211c80319c' }),
+    );
+    expect(failure).toEqual({
+      message: TEMPORARY,
+      canRetry: true,
+      type: 'about:blank',
+      reference: '0af7651916cd43dd8448eb211c80319c',
+      errors: [],
+    });
+  });
+
+  it('500 は番号を返し、再試行は出さない', async () => {
+    const failure = await failureOf(problem(500, { type: 'about:blank', instance: '/errors/t-1' }));
+    expect(failure).toMatchObject({ message: SERVER, canRetry: false, reference: 't-1' });
+  });
+
+  it.each([
+    ['instance が無い', {}],
+    ['instance が文字列でない', { instance: 12 }],
+    ['/errors/ で始まらない', { instance: '/other/abc' }],
+    ['trace_id が空', { instance: '/errors/' }],
+    ['URL の形', { instance: 'https://example.com/errors/abc' }],
+    ['trace_id の後ろに続きがある', { instance: '/errors/abc/def' }],
+    ['空白や記号が混ざる', { instance: '/errors/<b>x</b>' }],
+  ])('instance が %s ときは、番号なし', async (_name, extra) => {
+    const failure = await failureOf(problem(500, { type: 'about:blank', ...extra }));
+    expect(failure.reference).toBeUndefined();
+    expect(failure.message).toBe(SERVER);
+  });
+
+  it('errors は項目の名前（parameter）だけを返し、detail・title・応答の文は返さない', async () => {
+    const failure = await failureOf(
+      problem(422, {
+        type: '/problems/validation',
+        title: 'TITLE-SECRET',
+        detail: 'DETAIL-SECRET',
+        errors: [
+          { parameter: 'lat', detail: 'ERR-DETAIL-1', title: 'ERR-TITLE-1' },
+          { parameter: 'lng', detail: 'ERR-DETAIL-2' },
+        ],
+      }),
+    );
+    expect(failure).toEqual({
+      message: OTHER_4XX,
+      canRetry: false,
+      type: '/problems/validation',
+      errors: [{ parameter: 'lat' }, { parameter: 'lng' }],
+    });
+    expect(JSON.stringify(failure)).not.toMatch(/SECRET|ERR-/);
+  });
+
+  it.each([
+    ['配列でない', 'lat'],
+    ['null', null],
+    ['オブジェクト', { parameter: 'lat' }],
+  ])('errors が %s ときは空にする', async (_name, errors) => {
+    const failure = await failureOf(problem(422, { type: '/problems/validation', errors }));
+    expect(failure.errors).toEqual([]);
+  });
+
+  it('errors の中の想定外の要素は捨てる', async () => {
+    const failure = await failureOf(
+      problem(422, {
+        type: '/problems/validation',
+        errors: [null, 'lat', 3, [], {}, { parameter: 5 }, { parameter: 'ok' }],
+      }),
+    );
+    expect(failure.errors).toEqual([{ parameter: 'ok' }]);
+  });
+
+  it('about:blank の 422・409 は読み替えず、ステータスで選ぶ', async () => {
+    expect(await failureOf(problem(422, { type: 'about:blank' }))).toMatchObject({
+      message: OTHER_4XX,
+    });
+    expect(await failureOf(problem(409, { type: 'about:blank' }))).toMatchObject({
+      message: OTHER_4XX,
+    });
+    expect(await failureOf(problem(409, {}))).toMatchObject({ message: OTHER_4XX });
+  });
+
+  it('429 は Retry-After の秒数を文に入れる', async () => {
+    const failure = await failureOf(problem(429, { type: 'about:blank' }, { 'retry-after': '30' }));
+    expect(failure.message).toBe('回数が多すぎます。30秒後にもう一度お試しください。');
+  });
+});
+
+describe('requestApi: 今の Next の形（Go に置き換えたら消す）', () => {
+  it.each([
+    ['{error, code, status} の 400', 400, { error: 'x', code: 'BAD', status: 400 }],
+    ['{error} の 401', 401, { error: 'Invalid session' }],
+    ['{error} の 404', 404, { error: 'Not found' }],
+  ])('%s はステータスで文を選ぶ', async (_name, status, body) => {
+    const failure = await failureOf(legacy(status, body));
+    expect(failure.type).toBeUndefined();
+    expect(failure.message).not.toBe(SERVER);
+    expect(failure.reference).toBeUndefined();
+  });
+
+  it('{error, code, retryable} の 500 は番号なしの 500 の文にする', async () => {
+    expect(
+      await failureOf(legacy(500, { error: 'x', code: 'INTERNAL_ERROR', retryable: true })),
+    ).toEqual({ message: SERVER, canRetry: false, errors: [] });
+  });
+
+  it('{error} の 422 は、お気に入りの件数の上限として読む', async () => {
+    expect(await failureOf(legacy(422, { error: 'Favorites limit reached' }))).toEqual({
+      message: LIMIT,
+      canRetry: false,
+      type: '/problems/favorites-limit',
+      errors: [],
+    });
+  });
+
+  it('{error, locationId} の 409 は、登録済みとして読む', async () => {
+    expect(
+      await failureOf(legacy(409, { error: 'Already added to favorites', locationId: 'loc-1' })),
+    ).toEqual({
+      message: ALREADY,
+      canRetry: false,
+      type: '/problems/already-favorited',
+      errors: [],
+    });
+  });
+
+  it('type が文字列として付いている application/json は読み替えない', async () => {
+    expect(await failureOf(legacy(422, { type: 'about:blank' }))).toMatchObject({
+      message: OTHER_4XX,
+    });
+  });
+
+  it('本文が読めない application/json の 422 も、件数の上限として読む', async () => {
+    const failure = await failureOf(
+      new Response('not json', { status: 422, headers: { 'content-type': 'application/json' } }),
+    );
+    expect(failure.message).toBe(LIMIT);
+  });
+
+  it('読み替えは 422・409 だけ。405 は変えない', async () => {
+    expect(await failureOf(legacy(405, { error: 'x' }))).toMatchObject({ message: OTHER_4XX });
+  });
+});
+
+describe('requestApi: 読めない本文・想定外の型', () => {
+  it('HTML の 502 は、ステータスで文を選ぶ（番号なし）', async () => {
+    const failure = await failureOf(
+      new Response('<html>Bad Gateway</html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      }),
+    );
+    expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
+  });
+
+  it('content-type が無い 404 も、ステータスで選ぶ', async () => {
+    expect(await failureOf(new Response('nope', { status: 404 }))).toMatchObject({
+      message: '見つかりませんでした。',
+    });
+  });
+
+  it('problem+json と名乗って壊れた本文は、ステータスで選ぶ', async () => {
+    const failure = await failureOf(
+      new Response('{"type":', {
+        status: 503,
+        headers: { 'content-type': 'application/problem+json' },
+      }),
+    );
+    expect(failure).toMatchObject({ message: TEMPORARY, canRetry: true });
+  });
+
+  it.each([
+    ['null', null],
+    ['配列', []],
+    ['文字列', 'x'],
+    ['数', 1],
+    ['type が数', { type: 1, errors: 'x', instance: ['/errors/a'] }],
+    ['type が constructor', { type: 'constructor' }],
+    ['type が __proto__', { type: '__proto__' }],
+    ['type が配列', { type: ['/problems/favorites-limit'] }],
+  ])('本文が %s でも壊れず、ステータスで選ぶ', async (_name, body) => {
+    const failure = await failureOf(problem(500, body));
+    expect(failure).toMatchObject({ message: SERVER, canRetry: false });
+    expect(failure.reference).toBeUndefined();
+    expect(failure.errors).toEqual([]);
+    expect(['string', 'undefined']).toContain(typeof failure.type);
+  });
+
+  it('JSON と名乗らない応答の本文は、JSON の形でも読まない', async () => {
+    const failure = await failureOf(
+      new Response('{"type":"/problems/favorites-limit","instance":"/errors/abc"}', {
+        status: 502,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+    expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
+  });
+});
+
+describe('requestApi: 通信が切れた', () => {
+  it('fetch が失敗したら、応答が無い失敗にする。例外の文は返さない', async () => {
+    stubFetch(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const result = await requestApi('/api/x');
+    expect(result).toEqual({
+      kind: 'failure',
+      failure: { message: NETWORK, canRetry: true, errors: [] },
+    });
+    expect(JSON.stringify(result)).not.toContain('Failed to fetch');
+  });
+
+  function brokenBody(status: number) {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"a":'));
+        controller.error(new TypeError('terminated'));
+      },
+    });
+    return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+  }
+
+  it.each([200, 502])('応答の途中で切れたとき（%i）も、同じ失敗にする', async (status) => {
+    respond(brokenBody(status));
+    expect(await requestApi('/api/x')).toEqual({
+      kind: 'failure',
+      failure: { message: NETWORK, canRetry: true, errors: [] },
+    });
+  });
+
+  it('時間切れ（TimeoutError）は取り消しではなく、通信の失敗にする', async () => {
+    const controller = new AbortController();
+    controller.abort(new DOMException('timed out', 'TimeoutError'));
+    stubFetch(async (_url, init) => {
+      throw init?.signal?.reason;
+    });
+    const result = await requestApi('/api/x', { signal: controller.signal });
+    expect(result).toMatchObject({
+      kind: 'failure',
+      failure: { message: NETWORK, canRetry: true },
+    });
+  });
+
+  it('signal が取り消されていない AbortError は、通信の失敗にする', async () => {
+    stubFetch(async () => {
+      throw new DOMException('aborted', 'AbortError');
+    });
+    const result = await requestApi('/api/x', { signal: new AbortController().signal });
+    expect(result.kind).toBe('failure');
+  });
+});
+
+describe('requestApi: 取り消し', () => {
+  const abortable = (signal: AbortSignal | null | undefined) =>
+    new Promise<never>((_resolve, reject) => {
+      const fail = () => reject(signal?.reason);
+      if (signal?.aborted) fail();
+      else signal?.addEventListener('abort', fail);
+    });
+
+  it('要求の前に取り消されていたら、取り消しを返す', async () => {
+    stubFetch(async (_url, init) => abortable(init?.signal));
+    const controller = new AbortController();
+    controller.abort();
+    expect(await requestApi('/api/x', { signal: controller.signal })).toEqual({ kind: 'aborted' });
+  });
+
+  it('応答を待っている間に取り消されたら、取り消しを返す', async () => {
+    stubFetch(async (_url, init) => abortable(init?.signal));
+    const controller = new AbortController();
+    const pending = requestApi('/api/x', { signal: controller.signal });
+    controller.abort(new Error('画面を離れた'));
+    expect(await pending).toEqual({ kind: 'aborted' });
+  });
+
+  it.each([200, 500])(
+    '本文を読んでいる途中で取り消されたら、取り消しを返す（%i）',
+    async (status) => {
+      const controller = new AbortController();
+      stubFetch(async (_url, init) => {
+        const body = new ReadableStream({
+          start(stream) {
+            stream.enqueue(new TextEncoder().encode('{"a":'));
+            init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason));
+          },
+        });
+        return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+      });
+      const pending = requestApi('/api/x', { signal: controller.signal });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      controller.abort();
+      expect(await pending).toEqual({ kind: 'aborted' });
+    },
+  );
+});
