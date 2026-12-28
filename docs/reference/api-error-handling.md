@@ -465,9 +465,9 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 
 | Go の結果 | Next の応答 | ログ |
 |---|---|---|
-| 200・400 | ステータス、本文、`Content-Type`、`Cache-Control` をそのまま返す | 出さない |
+| 200・400・404・405・409・413・422・429 | ステータス、本文、`Content-Type`、`Cache-Control`、`Retry-After`、`Allow` をそのまま返す | 出さない。ただし、`Content-Type` が `application/problem+json` でない（`; charset=…` と大文字小文字の違いは問わない）404・405 は、`error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
 | 500・502・503・504 | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
-| それ以外（401・403・404・3xx など） | 502（`SERVER_ERROR`、`retryable: false`） | `error`（`goStatus` に Go のステータス） |
+| それ以外（401・403・3xx など） | 502（`SERVER_ERROR`、`retryable: false`） | `error`（`goStatus` に Go のステータス） |
 | 繋がらない、本文の途中で切れる | 502（`NETWORK_ERROR`） | `error`（原因のコードがあれば `causeCode`） |
 | 期限切れ | 504（`TIMEOUT`） | `error` |
 | `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
@@ -482,7 +482,7 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 
 | Go の結果 | Next の応答 |
 |---|---|
-| 404・405・409・413・422・429 | 今は通していない（それ以外の 502 になる）。ステータス、本文（`application/problem+json`）、`Content-Type`、`Cache-Control` に加え、`Retry-After` と `Allow` も、そのまま返す。今は `Content-Type` と `Cache-Control` だけを通す |
+| 404・405・409・413・422・429 | ステータス、本文（`application/problem+json`）、`Content-Type`、`Cache-Control`、`Retry-After`、`Allow` を、そのまま返す（今の実装と同じ） |
 | 401（内部トークンの食い違い） | 500（③）に変える。Go の `instance` をそのまま残し、画面の番号から Go のログを引けるようにする。Go のステータスはログに残す |
 | 決まりに無いステータス（403・3xx など） | 画面には 500（③）。Go のステータスはログに残す。今は 502 |
 | 待つ時間 | Next が Go を待つ時間は、Go の全体の上限（ADR-014 の5節）より長くする。今は 10 秒で、その上限と同じ |
