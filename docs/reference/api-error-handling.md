@@ -420,13 +420,13 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 
 | 項目 | 決まり（ADR-014） | 今の実装 |
 |---|---|---|
-| 応答の本文 | `application/problem+json`。`type`、`instance`（`/errors/{trace_id}`） | `{ "error": ... }` の JSON で、`code` と `status` が付くものと付かないものがある。`code` が付くのは、上流の失敗（`createApiErrorResponse`）、DB の失敗（`createDatabaseErrorResponse`）、`API_NOT_CONFIGURED` の 503 など。入力の誤りの 400 の多くと、お気に入り・`/api/client-errors`・`/api/ports` の 500 には付かない。`type`・`instance` は無い（`src/app/api/`、`src/lib/apiErrorUtils.ts`）。Go の仕様（`openapi/fishing-api.yaml`）も `application/json` の `ErrorResponse` で、`problem+json` ではない |
+| 応答の本文 | `application/problem+json`。`type`、`instance`（`/errors/{trace_id}`） | `{ "error": ... }` の JSON で、`code` と `status` が付くものと付かないものがある。`code` が付くのは、上流の失敗（`createApiErrorResponse`）、DB の失敗（`createDatabaseErrorResponse`）、`API_NOT_CONFIGURED` の 503 など。入力の誤りの 400 の多くと、お気に入り・`/api/scores`・`/api/ports` の 500 には付かない。`type`・`instance` は無い（`src/app/api/`、`src/lib/apiErrorUtils.ts`）。Go の仕様（`openapi/fishing-api.yaml`）も `application/json` の `ErrorResponse` で、`problem+json` ではない |
 | 値が決まりに合わない | 422 `/problems/validation`。項目ごとの誤りの一覧（`errors`）を付ける | 400 `{"error":"Invalid request"}` など。項目ごとの一覧は無い（`src/app/api/favorites/handlers/addFavorite.ts`、`src/app/api/client-errors/route.ts`） |
 | お気に入りに登録済み | 409 `/problems/already-favorited`。登録済みの場所の `locationId` を付ける | 409 `{"error":"Already added to favorites","locationId":...}`。`locationId` は今も付いている（`addFavorite.ts`）。`type` は無い |
 | お気に入りの件数の上限 | 422 で `type` は `/problems/favorites-limit`。画面は `type` で見分ける | 422 `{"error":"Favorites limit reached"}`。画面は「422 なら件数の上限」と判定する（`src/hooks/useFavoritesOptimistic.ts`） |
 | `Retry-After`・`Allow` | 429・503 のうち待つ時間が分かるものに `Retry-After`、405 に `Allow` を付ける | `Retry-After` を付けるのは、このアプリの回数制限の 429 だけ（`src/lib/rateLimit.ts`）。503 には付けない。405 を返すコードは `src/app/api/` に無い（Next.js の既定の応答は、この文書では確かめていない） |
 | 外部サービスに API キーや送り方を断られた | 500（③） | 上流の 4xx は 502（`CLIENT_ERROR`）。`createApiErrorResponse` が 4xx も 502 にする |
-| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。下の「上流の応答が不正なとき」 |
+| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。[上流の応答が不正なとき](#上流の応答が不正なとき) |
 | 外部サービスの回数の上限 | 503（②） | 上流の 429 と、Geocoding の `OVER_QUERY_LIMIT`・`OVER_DAILY_LIMIT` は `RATE_LIMITED` で、利用者には 502。アプリ側の天気の呼び出し回数の上限も 502 |
 | ① のログ | INFO | 出さない。回数制限と、不正な値の繰り返しだけ `warn` |
 | 外部サービスの回数の上限の通知 | 1 件目ですぐ通知する | 率で検知する（ADR-005 の 5xx 率・外部 API エラー率）。1 件目では通知しない |
