@@ -97,6 +97,55 @@ export default [
       ],
     },
   },
+  // 画面のコード: fetch を直接呼ばず requestApi を使う
+  {
+    files: [
+      'src/components/**/*.{ts,tsx}',
+      'src/hooks/**/*.{ts,tsx}',
+      'src/app/**/*.{ts,tsx}',
+      'src/instrumentation-client.ts',
+      'src/lib/clientErrors.ts',
+    ],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      // サーバーで動くもの（'use client' はファイル名で見分けられないので、名前で並べる）
+      'src/app/api/**',
+      'src/app/**/route.ts',
+      'src/app/layout.tsx',
+      'src/app/page.tsx',
+      'src/app/dashboard/page.tsx',
+      'src/app/dashboard/loading.tsx',
+      'src/app/dashboard/resolveLocation.ts',
+      'src/app/auth/check-email/page.tsx',
+      'src/app/auth/verification-success/page.tsx',
+      'src/app/auth/verify-email/page.tsx',
+      // 今ある直接の呼び出し（この規則だけの例外。増やさない）
+      'src/hooks/useFavoritesFetch.ts',
+      'src/hooks/useFavoritesOptimistic.ts',
+      'src/hooks/useLocationSearch.ts',
+      'src/hooks/usePortsData.ts',
+    ],
+    name: 'project-no-direct-fetch',
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'fetch',
+          message:
+            'fetch を直接呼ばない。画面から自分たちの API を呼ぶときは requestApi（src/lib/api/apiRequest.ts）を使う',
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        ...['window', 'globalThis', 'self'].map((object) => ({
+          object,
+          property: 'fetch',
+          message:
+            'fetch を直接呼ばない。画面から自分たちの API を呼ぶときは requestApi（src/lib/api/apiRequest.ts）を使う',
+        })),
+      ],
+    },
+  },
   // テストファイル: .skip・.only・スナップショットを禁止する
   {
     files: ['**/*.test.{ts,tsx}'],

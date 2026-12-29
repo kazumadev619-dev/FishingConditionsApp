@@ -90,3 +90,60 @@ describe('API のルートで本文を直接読むのを禁止する ESLint ル�
     ]);
   });
 });
+
+// 画面のコードは fetch を直接呼ばず、requestApi（src/lib/api/apiRequest.ts）を使う
+describe('画面のコードで fetch の直接呼び出しを禁止する ESLint ルール', () => {
+  const calls = (callee: string) => `export const f = () => ${callee}('/api/ports');\n`;
+
+  describe.each([
+    'src/components/atoms/Sample.tsx',
+    'src/hooks/useSample.ts',
+    'src/app/sample/page.tsx',
+    'src/instrumentation-client.ts',
+    'src/lib/clientErrors.ts',
+  ])('%s', (filePath) => {
+    it.each([
+      ['fetch', 'no-restricted-globals'],
+      ['window.fetch', 'no-restricted-properties'],
+      ['globalThis.fetch', 'no-restricted-properties'],
+      ['self.fetch', 'no-restricted-properties'],
+    ])('%s() を error で落とし、代わりの関数を示す', async (callee, ruleId) => {
+      const messages = await lintMessages(filePath, calls(callee));
+      expect(messages.map((m) => [m.ruleId, m.severity])).toEqual([[ruleId, 2]]);
+      expect(messages[0].message).toContain('requestApi（src/lib/api/apiRequest.ts）');
+    });
+  });
+
+  const exceptions = [
+    'src/hooks/useFavoritesFetch.ts',
+    'src/hooks/useFavoritesOptimistic.ts',
+    'src/hooks/useLocationSearch.ts',
+    'src/hooks/usePortsData.ts',
+  ];
+
+  it.each([
+    ...exceptions,
+    'src/lib/api/apiRequest.ts',
+    'src/lib/api/client.ts',
+    'src/hooks/useSample.test.ts',
+    'src/components/atoms/Sample.test.tsx',
+    'src/app/api/sample/handlers/sample.ts',
+    'src/app/sample/route.ts',
+    'src/app/layout.tsx',
+    'src/app/page.tsx',
+    'src/app/dashboard/page.tsx',
+    'src/app/dashboard/loading.tsx',
+    'src/app/dashboard/resolveLocation.ts',
+    'src/app/auth/check-email/page.tsx',
+    'src/app/auth/verification-success/page.tsx',
+    'src/app/auth/verify-email/page.tsx',
+  ])('%s は対象にしない', async (filePath) => {
+    const code = "export const f = () => [fetch('/api/ports'), window.fetch('/api/ports')];\n";
+    expect(await lint(filePath, code)).toEqual([]);
+  });
+
+  it.each(exceptions)('例外の %s でも、ほかの規則は効く', async (filePath) => {
+    const code = 'export const f = (value: any) => value;\n';
+    expect(await lint(filePath, code)).toEqual(['@typescript-eslint/no-explicit-any']);
+  });
+});
