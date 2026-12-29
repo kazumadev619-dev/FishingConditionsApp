@@ -351,6 +351,33 @@ describe('コードを変えた PR は、本文の3つの欄を書く', () => {
     expect(errors[0]).toContain(hint);
   });
 
+  // 「変異テストの結果: 対象外（理由）」は見出しと同じ名前なので、「変異テスト: 対象外」と同じに扱う
+  const resultLabel = (reason: string) =>
+    bodyWith('変異テストの結果', `変異テストの結果: 対象外（${reason}）`);
+
+  it.each(['src/lib/foo.test.ts', '.github/workflows/ci.yml'])(
+    '%s を変えた PR は「変異テストの結果: 対象外（理由あり）」で通る',
+    (file) => {
+      expect(errorsOf(resultLabel('設定だけ'), [file])).toEqual([]);
+    },
+  );
+
+  it.each(['', '理由'])(
+    '「変異テストの結果: 対象外（%s）」は、KILLED の検査を外せない',
+    (reason) => {
+      const errors = errorsOf(resultLabel(reason), ['src/lib/foo.test.ts']);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('変異テスト: 対象外');
+    },
+  );
+
+  it('高リスク箇所は、「変異テストの結果: 対象外」だけでは通らない', () => {
+    const body = `${resultLabel('x')}\n反証テスト: y`;
+    const errors = errorsOf(body, ['src/lib/rateLimit.ts']);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('高リスク追加要件: 対象外');
+  });
+
   it('文の終わりが「対象外」でも、中身に数える', () => {
     expect(errorsOf(bodyWith('テスト項目', '- 地図の画面は対象外'))).toEqual([]);
   });

@@ -145,11 +145,14 @@ export function checkPr({
   const stated = withoutTemplate(unfenced);
   // 理由が空、見本の「理由」のままは認めない。行頭を \s にすると改行をまたぎ、空行の多い本文で
   // 処理が行数の2乗になる
-  const optedOut = (label) =>
-    new RegExp(
-      String.raw`^[^\S\n]*(?:[-*]\s+)?${label}\s*[:：]\s*対象外\s*[（(]\s*(?!理由\s*[）)])[^\s（()）][^（()）\n]*[）)]`,
+  const optedOut = (label) => {
+    // 見出しと同じ名前の「変異テストの結果」でも書ける
+    const alias = label === '変異テスト' ? '(?:の結果)?' : '';
+    return new RegExp(
+      String.raw`^[^\S\n]*(?:[-*]\s+)?${label}${alias}\s*[:：]\s*対象外\s*[（(]\s*(?!理由\s*[）)])[^\s（()）][^（()）\n]*[）)]`,
       'm',
     ).test(stated);
+  };
 
   const { mutation, seed } = highRiskPaths(policy);
   const sources = changedFiles.filter((file) => !isTestFile(file));
