@@ -44,6 +44,8 @@ python3 .agents/skills/mutation-test/mutate.py extract-step .github/workflows/ci
 
 **注意**（判定には影響しない）: 全件が同じ出力で落ちたら、変異と無関係な理由（構文エラーなど）で落ちていないか1件の出力を見る。vitest の要約のように、正しく検知しても毎回同じ出力になることはある。
 
+結果は、PR 本文の「変異テストの結果」の欄に書く（[testing-policy の10節](../../../docs/guides/testing-policy.md#10-pr-本文の3つの欄)）。
+
 ## 変異の選び方
 
 - **確実に落ちる変異を1件入れる。** テストが直接読む値を壊す（必須のキーを消す、など）。これが `KILLED` にならなければハーネスが壊れている

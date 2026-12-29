@@ -93,6 +93,8 @@ advisory の影響範囲もライブラリの挙動も、**自分でコマンド
 
 PR の作り方は `github-push-pr` スキルに従う。加えて:
 
+コードを変える PR では、本文の3つの欄を [testing-policy の10節](../../../docs/guides/testing-policy.md#10-pr-本文の3つの欄)に沿って書く。
+
 ### develop へのマージでは issue は閉じない
 
 自動クローズは `main` へのマージだけで起きる。`develop` 向け PR は `Refs #N` で書き、次の昇格で `Closes` にするか「この PR では閉じない」かを本文に書く（ステップ6の手がかりになる）。
