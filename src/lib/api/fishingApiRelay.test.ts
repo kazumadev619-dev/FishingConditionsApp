@@ -138,6 +138,20 @@ describe('200・400 と、決まりの形の 5xx はそのまま返す（#536、
     expect(response.headers.has('x-go-internal')).toBe(false);
   });
 
+  // ADR-014 の2節: 待つ時間が分かる 503 には Retry-After を付ける。決まりの形なら本文ごと通す
+  it.each(['120', 'Wed, 21 Oct 2026 07:28:00 GMT'])(
+    '503 の Retry-After（%s）は、本文と一緒にそのまま通す',
+    async (value) => {
+      const body = JSON.stringify({ instance: GO_INSTANCE });
+      goResponds(503, body, { ...PROBLEM, 'retry-after': value });
+
+      const response = await relayWeather();
+
+      expect(response.headers.get('retry-after')).toBe(value);
+      expect(await response.text()).toBe(body);
+    },
+  );
+
   it('Go が Cache-Control を付けなければ、足さない', async () => {
     goResponds(200, '{}');
 
@@ -181,7 +195,7 @@ describe('200・400 と、決まりの形の 5xx はそのまま返す（#536、
   );
 });
 
-// オーナーの決定（PR の「実装で決めたこと」）: 決まりの形でない 5xx は、ステータスと Retry-After を残して
+// api-error-handling.md の Fishing-api（Go）への中継の表: 決まりの形でない 5xx は、ステータスと Retry-After を残して
 // 本文を作り直す。番号は、読めれば Go のもの、読めなければ Next のもの。Go の本文はログに書かない
 describe('決まりの形でない Go の 5xx は、本文を作り直す（ADR-014）', () => {
   const statuses = [500, 502, 503, 504];
@@ -330,13 +344,10 @@ describe('Go の 4xx は、そのまま返す（ADR-014、#583）', () => {
     expect((await relayWeather()).headers.get('allow')).toBe('GET, POST');
   });
 
-  // ADR-014 の2節: 待つ時間が分かる 429・503 には Retry-After を付ける
-  it.each([
-    [429, 'Wed, 21 Oct 2026 07:28:00 GMT'],
-    [503, '120'],
-    [503, 'Wed, 21 Oct 2026 07:28:00 GMT'],
-  ])('%i の Retry-After（%s）は、そのままの文字列で通す', async (status, value) => {
-    goResponds(status, '{}', { ...problemJson, 'retry-after': value });
+  // ADR-014 の2節: 待つ時間が分かる 429・503 には Retry-After を付ける（503 は 5xx の節）
+  it('429 の Retry-After は、日付の形でもそのままの文字列で通す', async () => {
+    const value = 'Wed, 21 Oct 2026 07:28:00 GMT';
+    goResponds(429, '{}', { ...problemJson, 'retry-after': value });
 
     expect((await relayWeather()).headers.get('retry-after')).toBe(value);
   });
@@ -451,6 +462,65 @@ describe('それ以外のステータスは 500 にしてログに残す（ADR-0
 
     expect(await expectProblem(await relayWeather(), 500)).toBe(TRACE_ID);
     expect(loggedText()).not.toContain('go-body-marker');
+  });
+});
+
+// 通信の失敗は、起きた時点で時間切れかどうかが決まる。あとから期限を過ぎても 504 にしない
+describe('呼び出し側が通信の失敗を受け止めて、期限を過ぎるまで処理を続けたとき', () => {
+  it('接続の失敗は 502 のまま', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    const caught = Promise.withResolvers<void>();
+
+    const pending = relayToFishingApi({ userId: USER_ID, endpoint: '/api/weather' }, async (go) => {
+      await go
+        .GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } })
+        .catch(() => undefined);
+      caught.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 13_000));
+    });
+    await caught.promise;
+    await vi.advanceTimersByTimeAsync(13_000);
+
+    await expectProblem(await pending, 502);
+    expectErrorLog({ errorType: 'NETWORK_ERROR' });
+  });
+});
+
+// ログの retryable は、時間をおけば直りうる 502・504 だけが true（ADR-014 の1節）
+describe('ログの retryable', () => {
+  it('500 は false', async () => {
+    goResponds(403, '{}');
+
+    await relayWeather();
+
+    expectErrorLog({ retryable: false });
+  });
+
+  it('502 は true', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+    await relayWeather();
+
+    expectErrorLog({ retryable: true });
+  });
+
+  it('504 は true', async () => {
+    vi.useFakeTimers();
+    const called = Promise.withResolvers<void>();
+    fetchMock.mockImplementation((_input, init) => {
+      called.resolve();
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('abort')));
+      });
+    });
+
+    const pending = relayWeather();
+    await called.promise;
+    await vi.advanceTimersByTimeAsync(12_000);
+    await pending;
+
+    expectErrorLog({ retryable: true });
   });
 });
 

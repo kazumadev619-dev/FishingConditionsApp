@@ -96,7 +96,8 @@ export async function relayToFishingApi(
   const controller = new AbortController();
   let received: GoResponse | undefined;
   // 通信の失敗だけを覚える。ほかの例外はコードの誤りなので、投げて 500 にする
-  let networkFailure: { error: unknown } | undefined;
+  // 時間切れかは失敗の時点で決める。呼び出し側が受け止めて処理を続けると、あとから期限が過ぎうる
+  let networkFailure: { error: unknown; timedOut: boolean } | undefined;
   let go: FishingApiClient;
 
   try {
@@ -110,7 +111,7 @@ export async function relayToFishingApi(
           const body = await response.arrayBuffer();
           received = { status: response.status, headers: response.headers, body };
         } catch (error) {
-          networkFailure = { error };
+          networkFailure = { error, timedOut: controller.signal.aborted };
           throw error;
         }
         return new Response(null, { status: 204 });
@@ -132,8 +133,7 @@ export async function relayToFishingApi(
   }
 
   if (networkFailure) {
-    const { error } = networkFailure;
-    const timedOut = controller.signal.aborted;
+    const { error, timedOut } = networkFailure;
     // 原因はコード（ECONNREFUSED など）だけを残す。例外の全体には要求の中身が載りうる
     const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
     const context = typeof causeCode === 'string' ? { causeCode } : undefined;
