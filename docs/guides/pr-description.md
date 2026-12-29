@@ -13,7 +13,7 @@ PR の本文は短くする。図やコードの説明のように長くなる�
 - 残っていること
 - CI が確かめる3つの欄の要約（[testing-policy の10節](./testing-policy.md#10-pr-本文の3つの欄)）
 
-Artifacts を付けない PR は、変異テストの表を本文に書く。テストや CI のガード、[testing-policy の7節](./testing-policy.md#7-高リスク箇所)の①②④を変えた PR は、Artifacts を付けても、`mutate.py` の出力の KILLED の行を本文に貼る（CI が確認する）。
+コードを変えて Artifacts を付けない PR は、変異テストの表を本文に書く。テストや CI のガード、[testing-policy の7節](./testing-policy.md#7-高リスク箇所)の①②④を変えた PR は、Artifacts を付けても、`mutate.py` の出力の KILLED の行を本文に貼る（CI が確認する）。
 
 テンプレートのそのほかの欄（関連Issue、仕様と文書）と、CI が本文に求める行は、これまでどおり書く。
 
@@ -42,6 +42,7 @@ Artifacts を付けない PR は、変異テストの表を本文に書く。テ
 # page.html を $dir に置いてから流す（dir=$(mktemp -d)）。名前は URL エンコードする
 name=$(jq -rn --arg n 'PR の説明' '$n|@uri')
 # HTML は type が embedded_html、Markdown は generic
+# Markdown の「テストの記録」では、名前（テストの記録）、ファイル（.md）、type（generic）の3か所を変える
 jq -n --rawfile body "$dir/page.html" '{type: "embedded_html", body: $body}' > "$dir/page.json"
 gh api -X PUT "repos/<owner>/<repo>/pulls/<番号>/artifacts/$name" --input "$dir/page.json"
 ```
