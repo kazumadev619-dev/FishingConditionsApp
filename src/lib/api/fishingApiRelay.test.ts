@@ -516,7 +516,7 @@ describe('Go に繋がらないとき（ADR 0009）', () => {
       called.resolve();
       return new Promise((resolve, reject) => {
         setTimeout(() => resolve(new Response('{}', { status: 200 })), 10_000);
-        (init?.signal as AbortSignal).addEventListener('abort', () => reject(new Error('abort')));
+        init?.signal?.addEventListener('abort', () => reject(new Error('abort')));
       });
     });
 

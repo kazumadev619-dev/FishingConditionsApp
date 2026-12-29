@@ -2,14 +2,20 @@
  * Go（Fishing-api）への中継の共通部分（#536）。仕様は docs/reference/api-error-handling.md#fishing-apigoへの中継。
  * 呼び出し側（weather と tide の Route Handler）は #537 で足す。
  */
+import { STATUS_CODES } from 'node:http';
+import { isSpanContextValid, trace } from '@opentelemetry/api';
 import { NextResponse } from 'next/server';
-import { createApiErrorResponse } from '../apiErrorUtils';
+import { logApiError } from '../apiErrorUtils';
 import { logger } from '../logger';
 import { createFishingApiClient } from './fishingApiClient';
 import { createInternalToken } from './internalToken';
 import { ApiError, ApiErrorType, FishingApiConfigError } from './types';
 
-const TIMEOUT_MS = 10_000;
+// Go の上限は全体で 10 秒（ADR-014 の5節）。同じ長さでは、Go が 10 秒で返す 504 と番号を受け取る前に
+// 打ち切りうるので、往復と書き出しの余裕を 2 秒足す
+const TIMEOUT_MS = 12_000;
+// ADR-014 の2節の形。画面（apiRequest.ts）と同じ条件
+const GO_INSTANCE = /^\/errors\/([A-Za-z0-9_-]{1,128})$/;
 
 // OpenAPI に書いたステータス（内部トークンの誤りの 401 は除く。ADR 0009）と、利用者が直せる 4xx（ADR-014）
 const PASS_THROUGH_STATUSES = new Set([200, 400, 404, 405, 409, 413, 422, 429, 500, 502, 503, 504]);
@@ -20,8 +26,6 @@ interface RelayOptions {
   userId: string;
   /** ログに載せる Next のルート */
   endpoint: string;
-  /** Next が作るエラーの応答に足す項目（weather の `success: false` など） */
-  errorFields?: Record<string, unknown>;
 }
 
 type FishingApiClient = ReturnType<typeof createFishingApiClient>;
@@ -32,12 +36,62 @@ interface GoResponse {
   body: ArrayBuffer;
 }
 
+/** Go の本文の instance の番号。決まりの形でなければ使わない（応答にもログにも流さない） */
+function goReference(body: ArrayBuffer): string | undefined {
+  let instance: unknown;
+  try {
+    instance = JSON.parse(new TextDecoder().decode(body))?.instance;
+  } catch {
+    // JSON でない本文には番号が無い。呼び出し元が Next の番号にして、ログに残す
+    return undefined;
+  }
+  return typeof instance === 'string' ? GO_INSTANCE.exec(instance)?.[1] : undefined;
+}
+
+/** Next の番号。トレースを送らない環境でも必ず作る（ADR-014 の2節） */
+function nextReference(): string {
+  const span = trace.getActiveSpan()?.spanContext();
+  return span && isSpanContextValid(span) ? span.traceId : crypto.randomUUID().replaceAll('-', '');
+}
+
+/** Next が作る本文。内部の接続先・設定の名前・例外の文は入れない */
+function problemResponse(status: number, reference: string, retryAfter?: string | null) {
+  return NextResponse.json(
+    {
+      type: 'about:blank',
+      title: STATUS_CODES[status],
+      status,
+      instance: `/errors/${reference}`,
+    },
+    {
+      status,
+      headers: {
+        'content-type': 'application/problem+json',
+        ...(retryAfter && { 'retry-after': retryAfter }),
+      },
+    },
+  );
+}
+
 export async function relayToFishingApi(
-  { userId, endpoint, errorFields }: RelayOptions,
+  { userId, endpoint }: RelayOptions,
   call: (go: FishingApiClient) => Promise<unknown>,
 ): Promise<NextResponse> {
-  const fail = (error: ApiError, context?: Record<string, unknown>) =>
-    createApiErrorResponse(error, { endpoint, ...context }, errorFields);
+  /** 失敗をログに残し、同じ番号の応答を作る。502 と 504 は、時間がたてば回復する（ADR-014 の1節） */
+  const fail = (
+    status: 500 | 502 | 504,
+    type: ApiErrorType,
+    message: string,
+    context?: Record<string, unknown>,
+    reference = nextReference(),
+  ) => {
+    logApiError(new ApiError(message, type, status, status !== 500), {
+      endpoint,
+      reference,
+      ...context,
+    });
+    return problemResponse(status, reference);
+  };
 
   const controller = new AbortController();
   let received: GoResponse | undefined;
@@ -65,7 +119,7 @@ export async function relayToFishingApi(
   } catch (error) {
     if (!(error instanceof FishingApiConfigError)) throw error;
     // 鍵か接続先の設定の誤り。やり直しても直らない
-    return fail(new ApiError(error.message, ApiErrorType.SERVER_ERROR, 502, false));
+    return fail(500, ApiErrorType.SERVER_ERROR, error.message);
   }
 
   const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -82,17 +136,10 @@ export async function relayToFishingApi(
     const timedOut = controller.signal.aborted;
     // 原因はコード（ECONNREFUSED など）だけを残す。例外の全体には要求の中身が載りうる
     const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
-    return fail(
-      new ApiError(
-        timedOut
-          ? `Request timeout after ${TIMEOUT_MS}ms`
-          : `Network error: ${error instanceof Error ? error.message : String(error)}`,
-        timedOut ? ApiErrorType.TIMEOUT : ApiErrorType.NETWORK_ERROR,
-        undefined,
-        true,
-      ),
-      { ...(typeof causeCode === 'string' && { causeCode }) },
-    );
+    const context = typeof causeCode === 'string' ? { causeCode } : undefined;
+    return timedOut
+      ? fail(504, ApiErrorType.TIMEOUT, `Request timeout after ${TIMEOUT_MS}ms`, context)
+      : fail(502, ApiErrorType.NETWORK_ERROR, 'Network error', context);
   }
   if (!received) {
     throw new Error('Fishing-api was not called');
@@ -100,20 +147,34 @@ export async function relayToFishingApi(
 
   const { status, body } = received;
   if (!PASS_THROUGH_STATUSES.has(status)) {
-    // 鍵の不一致（401）や経路の食い違いは、再試行しても直らない
-    const error = new ApiError(
-      `Fishing-api returned ${status}`,
+    // 内部トークンの 401 と、決まりに無いステータスは、開発者の対応が要る 500（ADR-014 の4節）
+    return fail(
+      500,
       ApiErrorType.SERVER_ERROR,
-      502,
-      false,
+      `Fishing-api returned ${status}`,
+      { goStatus: status },
+      goReference(body),
     );
-    return fail(error, { goStatus: status });
   }
-  // Go が自分で返す 404・405 は problem+json（ADR-014）。違う形なら、パスの設定の誤りを疑う
+
   const mediaType = received.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-  const unexpectedNotFound =
-    (status === 404 || status === 405) && mediaType !== 'application/problem+json';
-  if (status >= 500 || unexpectedNotFound) {
+  const isProblem = mediaType === 'application/problem+json';
+  if (status >= 500) {
+    const fromGo = goReference(body);
+    // 決まりの形でなければ、本文を作り直す。Go の本文はログに書かず、理由だけを残す
+    const rebuilt = !isProblem
+      ? 'not_problem_json'
+      : fromGo === undefined
+        ? 'no_valid_instance'
+        : undefined;
+    const reference = fromGo ?? nextReference();
+    logger.error(
+      { type: 'API_ERROR', endpoint, goStatus: status, reference, ...(rebuilt && { rebuilt }) },
+      'Fishing-api returned an error',
+    );
+    if (rebuilt) return problemResponse(status, reference, received.headers.get('retry-after'));
+  } else if ((status === 404 || status === 405) && !isProblem) {
+    // Go が自分で返す 404・405 は problem+json（ADR-014）。違う形なら、パスの設定の誤りを疑う
     logger.error(
       { type: 'API_ERROR', endpoint, goStatus: status },
       'Fishing-api returned an error',

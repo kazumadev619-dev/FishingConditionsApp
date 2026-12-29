@@ -434,17 +434,13 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | 利用者が取り消した要求 | 分類の前に外し、INFO で 1 行（499） | 特別扱いは無い（`client.ts` が `AbortError` を `TIMEOUT` にするのは、自分の期限切れのとき） |
 | 画面の文の選び方 | `type`、なければステータス。4xx の既定の文と、通信が切れたときの既定の文を置く | 画面ごとにステータスか `code` で選ぶ。`type` は読まない。例: 場所の検索は 401 と、`code` が `RATE_LIMITED` で `error` が空でない文字列のものだけを見分け、ほかは「検索に失敗しました」（`src/hooks/useLocationSearch.ts`） |
 | 通知 | ADR-005 の 5xx の割合の通知を、この決まりの分け方に置き換える。通知を作るときに ADR-005 と [observability.md](./observability.md) も直す。新しい通知ができるまで、今の通知は残す | ADR-005 の 5xx 率・外部 API エラー率のまま。通知の経路はまだ無い（#283・#284） |
-| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 502 |
-| Go が決まりに無いステータス（403・3xx など）を返した | 画面には 500（③）。Go のステータスはログに残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す（下の「Fishing-api（Go）への中継」） |
-| Go の 401（内部トークンの食い違い） | 画面には 500（③）。Go の `instance` を残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す。Go の本文は入れない |
+| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 500 |
 
 DB に届かない失敗の 503（`DB_UNAVAILABLE`）、外部サービスの時間切れの 504、本文が JSON として読めない上流の 502（自動でやり直さない）は、決まりと同じ。
 
 ## Fishing-api（Go）への中継
 
 Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）。決めた理由は Fishing-api の [ADR 0009](https://github.com/kazumadev619-dev/Fishing-api/blob/main/docs/adr/0009-phase4-deployment-and-internal-token.md) にある。エラーの応答の決まりは [ADR-014](../adr/014-error-response-contract.md)。今は共通部分（`src/lib/api/internalToken.ts`、`src/lib/api/fishingApiRelay.ts`）だけがあり、呼び出す Route Handler は無い（weather と tide の切り替えは #537）。
-
-この節の「応答」は、「今の実装」と「Go に置き換えたあとの決まり」を分けて書く。前者は ADR-014 の決まりにまだ合っていない。
 
 ### 内部トークン
 
@@ -459,37 +455,23 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 
 要求ごとに作る。`INTERNAL_TOKEN_SECRET` は起動時には必須にしない。
 
-### 応答（今の実装）
+### 応答
 
-期限は 10 秒で、本文の読み取りまで含む。やり直しはしない。リダイレクトは追わない（`src/lib/api/fishingApiRelay.ts`）。
+期限は 12 秒で、本文の読み取りまで含む。Go の全体の上限（10 秒。ADR-014 の5節）より長くし、Go の 504 と番号を受け取れるようにする。やり直しはしない。リダイレクトは追わない（`src/lib/api/fishingApiRelay.ts`）。
 
 | Go の結果 | Next の応答 | ログ |
 |---|---|---|
 | 200・400・404・405・409・413・422・429 | ステータス、本文、`Content-Type`、`Cache-Control`、`Retry-After`、`Allow` をそのまま返す | 出さない。ただし、`Content-Type` が `application/problem+json` でない（`; charset=…` と大文字小文字の違いは問わない）404・405 は、`error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
-| 500・502・503・504 | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
-| それ以外（401・403・3xx など） | 502（`SERVER_ERROR`、`retryable: false`） | `error`（`goStatus` に Go のステータス） |
-| 繋がらない、本文の途中で切れる | 502（`NETWORK_ERROR`） | `error`（原因のコードがあれば `causeCode`） |
-| 期限切れ | 504（`TIMEOUT`） | `error` |
-| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
+| 500・502・503・504 で、`application/problem+json` の本文に `/errors/{番号}` の形の `instance` がある | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`、`reference`） |
+| 500・502・503・504 で、上の形でない | ステータスと `Retry-After` を残し、本文は Next が作り直す。番号は、Go の `instance` が読めればそれ、読めなければ Next のもの | 同上に、作り直した理由（`rebuilt`: `not_problem_json` か `no_valid_instance`）を足す。Go の本文は書かない |
+| それ以外（401・403・3xx など） | 500。番号は、Go の `instance` が読めればそれ、読めなければ Next のもの。Go の本文はほかに入れない | `error`（`goStatus`、`reference`） |
+| 繋がらない、本文の途中で切れる | 502 | `error`（`reference`。原因のコードがあれば `causeCode`。例外の文は書かない） |
+| 期限切れ | 504 | `error`（`reference`） |
+| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 500 | `error`（`reference` と変数名を含む。値は出さない） |
 
-401 は OpenAPI にあるが、内部トークンの誤りなので、画面には返さない。今は 502 にして、Go の本文は入れない。Next が作る応答の文言は、`getErrorMessage` の固定文言（`src/lib/apiErrorUtils.ts`）。自動で Next の実装には戻さない。
+Next が作る応答は `application/problem+json` で、項目は `type`（`about:blank`）、`title`（ステータスの名前）、`status`、`instance` だけである。内部の接続先、設定の名前、例外の文は入れない。番号は Next の trace_id で、トレースを送らない環境では乱数にする。同じ番号を、ログの `reference` に書く。自動で Next の実装には戻さない。
 
 呼び出し側のコードの誤り（Go を呼ばない、呼び出しの前後で例外、`userId` が空）は、502 にせず例外を投げる（想定外のエラーとして 500）。
-
-### 応答（Go に置き換えたあとの決まり）
-
-上の表の、今の実装と違う所（ADR-014 の「結果」と4節）。
-
-| Go の結果 | Next の応答 |
-|---|---|
-| 401（内部トークンの食い違い） | 500（③）に変える。Go の `instance` をそのまま残し、画面の番号から Go のログを引けるようにする。Go のステータスはログに残す |
-| 決まりに無いステータス（403・3xx など） | 画面には 500（③）。Go のステータスはログに残す。今は 502 |
-| 待つ時間 | Next が Go を待つ時間は、Go の全体の上限（ADR-014 の5節）より長くする。今は 10 秒で、その上限と同じ |
-
-まだ決まっていないこと（どちらも、中継を直す PR で決める）:
-
-- Next が作る 500（決まりに無いステータスを変えたとき、Go につながらないときなど、Go の `instance` が無いもの）の、お問い合わせ番号をどうするか
-- 中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）が無いか誤っているときの扱い。ADR-014 の「起動しない」は Go だけの話で、今の Next は呼ぶたびに 502 を返す
 
 Go の仕様（`openapi/fishing-api.yaml`）は、今は `application/json` で、応答のステータスは 400・401・500・502・503・504。例外は、`/api/locations/search`（400・401・500・502・504で、503 は無い）と、`/api/ports`（401・500・503）。エラーの形を problem+json に直し、Next の写しと型（`src/lib/api/fishing-api.gen.ts`）も取り直す（ADR-014 の「結果」）。
 
