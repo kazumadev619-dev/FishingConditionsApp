@@ -26,6 +26,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | Docker で動かしたい | [guides/docker.md](./guides/docker.md) |
 | Kubernetes にデプロイしたい | [../k8s/README.md](../k8s/README.md) |
 | CI が落ちた原因を知りたい | [guides/ci-cd.md](./guides/ci-cd.md) |
+| PR の本文と Artifacts の書き方を知りたい | [guides/pr-description.md](./guides/pr-description.md)（ページの[ひな型](./guides/pr-description.html)） |
 | 依存の自動更新（Renovate）の PR を扱いたい | [guides/renovate.md](./guides/renovate.md) |
 | E2E 用の環境（DB・Redis・上流スタブ付き）を立てたい | [guides/e2e-env.md](./guides/e2e-env.md)（手順） ／ [adr/012-e2e-dev-env-per-worktree.md](./adr/012-e2e-dev-env-per-worktree.md)（選んだ理由） |
 | Next から Go（Fishing-api）への中継の決まり（内部トークン、失敗の扱い）を知りたい | [reference/api-error-handling.md](./reference/api-error-handling.md#fishing-apigoへの中継) |

@@ -1,0 +1,128 @@
+<!doctype html>
+<!-- PR の説明のひな型（使い方は pr-description.md）。【 】をすべて埋め、要らない節の中の要素は消す。公開されるので、シークレットの値と未公開の穴は書かない -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR #【番号】 の説明: 【一言の題】</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--soft:#f6f8fa;--line:#d1d9e0;--fg:#1f2328;--muted:#59636e;--link:#0969da;--ok:#116329;--okb:#dafbe1;--w:#7d4e00;--wb:#fff8c5;--ng:#a40e26;--ngb:#ffebe9}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--soft:#151b23;--line:#3d444d;--fg:#f0f6fc;--muted:#9198a1;--link:#58a6ff;--ok:#56d364;--okb:#142e20;--w:#e3b341;--wb:#382a12;--ng:#ff7b72;--ngb:#421b22}}
+*{box-sizing:border-box}
+body{margin:0;overflow-wrap:anywhere;background:var(--bg);color:var(--fg);font:16px/1.8 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:800px;margin:auto;padding:24px 18px 64px}
+h1{font-size:1.55rem;line-height:1.45;margin:.2em 0}h2{font-size:1.25rem;margin:2.4em 0 .5em;padding-top:.8em;border-top:1px solid var(--line)}h3{font-size:1.03rem;margin:1.6em 0 .3em}
+p{margin:.7em 0}a{color:var(--link)}.muted{color:var(--muted);font-size:.9rem}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:var(--soft);padding:.1em .3em;border-radius:4px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:.84rem/1.65 ui-monospace,Menlo,Consolas,monospace;margin:.8em 0}
+pre code{background:none;padding:0;font:inherit}
+nav{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 16px;margin:18px 0}nav ol{margin:0;padding-left:1.4em}
+.note{border-left:4px solid var(--link);background:var(--soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:1em 0}
+.tag{display:inline-block;font-weight:700;border-radius:6px;padding:0 .5em;white-space:nowrap}
+.ok{color:var(--ok);background:var(--okb)}.warn{color:var(--w);background:var(--wb)}.ng{color:var(--ng);background:var(--ngb)}
+.flow{display:flex;gap:8px;align-items:stretch;margin:1em 0}.flow>div{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--soft);font-size:.9rem;line-height:1.6}.flow>span{align-self:center;color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:1em 0}.cards>div{border:1px solid var(--line);border-radius:8px;padding:12px;font-size:.92rem;line-height:1.65}
+@media(max-width:600px){.cards{grid-template-columns:1fr}.flow{flex-direction:column}.flow>span{transform:rotate(90deg)}}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:1em 0}th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}th{background:var(--soft)}
+button{font:inherit;font-size:.92rem;line-height:1.5;text-align:left;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--link)}button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--link);box-shadow:inset 0 0 0 1px var(--link)}
+.pick{display:flex;flex-wrap:wrap;gap:8px}.ba{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ba>div{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+details{border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:1em 0}summary{cursor:pointer;font-weight:600}
+.q{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:14px 0}.q p{margin:.3em 0 .7em}.q button{display:block;width:100%;margin:6px 0}
+.q button.right{background:var(--okb);border-color:var(--ok)}.q button.wrong{background:var(--ngb);border-color:var(--ng)}.fb{font-size:.93rem}
+</style>
+</head>
+<body><main>
+<p class="muted">【リポジトリ名】 PR #【番号】 ・ コミット 【コミットの SHA の先頭7桁】 の説明</p>
+<h1>【何が、どう変わるかを1文で】</h1>
+<p>【今は何が困るか。この PR で何をするか。前提知識なしで読める2〜3文】</p>
+<nav aria-label="目次"><ol>
+<li><a href="#bg">背景</a></li><li><a href="#idea">要点</a></li><li><a href="#code">コードの案内</a></li><li><a href="#decide">決めてほしいこと</a></li><li><a href="#quiz">確認クイズ（5問）</a></li>
+</ol></nav>
+
+<h2 id="bg">1. 背景</h2>
+<div class="flow"><div><b>【呼ぶ側】</b><br>【すること】</div><span>→</span><div><b>【この PR で変える所】</b><br>【すること】<br>（この PR はここ）</div><span>→</span><div><b>【呼ばれる側】</b><br>【中身】</div></div>
+<p>【利用者から見て、今の動きが変わるかどうか】</p>
+<details><summary>【前提の用語】から知りたい人へ</summary>
+<p>【用語の説明と、根拠の文書へのリンク】</p>
+<ul><li><span class="tag warn">【値A】</span> 【意味】</li><li><span class="tag ng">【値B】</span> 【意味】</li></ul></details>
+<p>今のコードには、困ることがあります。</p>
+<ul><li><b>【困ること】</b>【具体例】</li></ul>
+
+<h2 id="idea">2. 要点</h2>
+<p>【考え方を1文で】</p>
+<div class="cards">
+<div><b>① 【段階や分類】</b><br>【例】<br>→ <span class="tag warn">【結果】</span></div>
+<div><b>② 【段階や分類】</b><br>【例】<br>→ <span class="tag ng">【結果】</span></div>
+<div><b>③ 【段階や分類】</b><br>【例】<br>→ <span class="tag ok">【結果】</span></div>
+</div>
+<p>【なぜそう分けるか】</p>
+<h3>【場面】を選んで、変わる前と後を比べる</h3>
+<div class="pick" id="pick"></div>
+<div id="sim" aria-live="polite"></div>
+
+<h2 id="code">3. コードの案内</h2>
+<p>見る所は【数】つです。上から順に読むと、処理が流れる順になります。</p>
+<h3>① 【この箇所でしていること】</h3>
+<pre><code>【コードの抜き書き。&lt; &gt; &amp; は文字参照で書く】</code></pre>
+<p>【抜き書きの読み方】<br><a data-l="【パス】#L【開始】-L【終了】">【何を見るか】</a></p>
+<div class="note">【読み落とすと困る性質】</div>
+
+<h2 id="decide">4. 決めてほしいこと</h2>
+<h3>【問い】</h3>
+<table><thead><tr><th>【案や項目】</th><th>【違い】</th></tr></thead><tbody>
+<tr><td>【案や項目】</td><td>【違い】</td></tr></tbody></table>
+<p>【どれを推すかと、その理由。選ばないと何が起きるか】</p>
+<h3>知っておいてほしいこと</h3>
+<ul>
+<li>【残る制限、確かめていないこと】</li>
+</ul>
+
+<h2 id="quiz">5. 確認クイズ</h2>
+<p>選ぶと、その場で答えと理由が出ます。外れても選び直せます。</p>
+<div id="qs"></div>
+<p class="muted">このページは Claude Code が作りました。間違いがあるかもしれないので、判断に使う所はリンク先のコードで確かめてください。構成は Geoffrey Litt「explain-diff」（<a href="https://gist.github.com/geoffreylitt/a29df1b5f9865506e8952488eac3d524" target="_blank" rel="noopener">指示書</a>）を参考にしました。</p>
+</main>
+<script>
+const base='https://github.com/kazumadev619-dev/FishingConditionsApp/blob/【コミットの SHA（40桁）】/';
+document.querySelectorAll('a[data-l]').forEach(a=>{a.href=base+a.dataset.l;a.target='_blank';a.rel='noopener'});
+const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const tag=(n,c)=>el('span',{className:'tag '+c,textContent:n});
+// [ボタンの名前, 入力の例, 前の値, 前の説明, 後の値, 後の説明, 前の色, 後の色]（色は ok / warn / ng）
+const cases=[
+ ['【場面1】','【入力の例】','【前の結果】','【説明】','【後の結果】','【説明】','ok','ng'],
+ ['【場面2（変わらない例）】','【入力の例】','【前の結果】','【説明】','【後の結果】','【説明】','ok','ok']];
+const show=i=>{const c=cases[i];[...pick.children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ const side=(h,n,color,t)=>el('div',{},el('b',{textContent:h}),' ',tag(n,color),el('br'),t);
+ sim.replaceChildren(el('pre',{textContent:c[1]}),el('div',{className:'ba'},side('変わる前',c[2],c[6],c[3]),side('変わった後',c[4],c[7],c[5])))};
+const pick=document.getElementById('pick'),sim=document.getElementById('sim');
+if(pick&&sim&&cases.length){cases.forEach((c,i)=>pick.append(el('button',{type:'button',textContent:c[0],onclick:()=>show(i)})));show(0)}
+// [問い, 正解の番号（0始まり）, [[選択肢, 理由], …]]。正解の位置は問ごとに散らす
+const qs=[
+ ['【問1: 具体的な場面を示して、どうなるかや理由を聞く】',0,[
+  ['【選択肢】','【正解の理由】'],
+  ['【選択肢】','【違う理由】'],
+  ['【選択肢】','【違う理由】']]],
+ ['【問2: 具体的な場面を示して、どうなるかや理由を聞く】',0,[
+  ['【選択肢】','【正解の理由】'],
+  ['【選択肢】','【違う理由】'],
+  ['【選択肢】','【違う理由】']]],
+ ['【問3: 具体的な場面を示して、どうなるかや理由を聞く】',0,[
+  ['【選択肢】','【正解の理由】'],
+  ['【選択肢】','【違う理由】'],
+  ['【選択肢】','【違う理由】']]],
+ ['【問4: 具体的な場面を示して、どうなるかや理由を聞く】',0,[
+  ['【選択肢】','【正解の理由】'],
+  ['【選択肢】','【違う理由】'],
+  ['【選択肢】','【違う理由】']]],
+ ['【問5: 具体的な場面を示して、どうなるかや理由を聞く】',0,[
+  ['【選択肢】','【正解の理由】'],
+  ['【選択肢】','【違う理由】'],
+  ['【選択肢】','【違う理由】']]]];
+const box=document.getElementById('qs');
+qs.forEach(([q,ans,opts],n)=>{const fb=el('div',{className:'fb'});fb.setAttribute('aria-live','polite');
+ const bs=opts.map(([t,why],i)=>el('button',{type:'button',textContent:t,onclick(){bs.forEach(b=>b.className='');this.className=i===ans?'right':'wrong';fb.textContent=(i===ans?'正解。':'違います。')+why}}));
+ box.append(el('div',{className:'q'},el('p',{},el('b',{textContent:`問${n+1}. `}),q),...bs,fb))});
+</script>
+</body></html>
