@@ -23,6 +23,8 @@ description: GitHubへのPushおよびPR作成を行うスキル。ユーザー�
 
 ベースは `develop`。タイトルはコミットと同じ形式。本文は `.github/pull_request_template.md` の各節を埋める。
 
+コードを変える PR では、本文の3つの欄を [testing-policy の10節](../../../docs/guides/testing-policy.md#10-pr-本文の3つの欄)に沿って書く。
+
 ```bash
 gh pr create \
   --base develop \
