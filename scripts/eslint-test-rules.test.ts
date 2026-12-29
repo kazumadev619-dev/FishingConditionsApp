@@ -92,6 +92,7 @@ describe('API のルートで本文を直接読むのを禁止する ESLint ル�
 });
 
 // 画面のコードは fetch を直接呼ばず、requestApi（src/lib/api/apiRequest.ts）を使う
+// 期待値（対象・例外・エラーの重大度）の出どころ: オーナーの決定と PR #657
 describe('画面のコードで fetch の直接呼び出しを禁止する ESLint ルール', () => {
   const calls = (callee: string) => `export const f = () => ${callee}('/api/ports');\n`;
 
@@ -112,6 +113,20 @@ describe('画面のコードで fetch の直接呼び出しを禁止する ESLin
       expect(messages.map((m) => [m.ruleId, m.severity])).toEqual([[ruleId, 2]]);
       expect(messages[0].message).toContain('requestApi（src/lib/api/apiRequest.ts）');
     });
+  });
+
+  // 対象が狭まったら落ちるように、実在の画面側のファイルと、もう片方の拡張子も確かめる
+  it.each([
+    'src/app/dashboard/layout.tsx',
+    'src/app/login/page.tsx',
+    'src/components/ui/dialog.tsx',
+    'src/components/organisms/AppHeader.tsx',
+    'src/hooks/useDashboardFavorite.ts',
+    'src/components/atoms/sample.ts',
+    'src/hooks/useSample.tsx',
+    'src/app/sample/helper.ts',
+  ])('%s も対象にする', async (filePath) => {
+    expect(await lint(filePath, calls('fetch'))).toEqual(['no-restricted-globals']);
   });
 
   const exceptions = [
