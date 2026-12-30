@@ -22,6 +22,7 @@ function createFetcher() {
     favorites: [] as FavoriteLocation[],
     error: null as ApiFailure | null,
     loadingHistory: [] as boolean[],
+    hasLoaded: false,
   };
   const apply = <T>(prev: T, action: SetStateAction<T>) =>
     typeof action === 'function' ? (action as (p: T) => T)(prev) : action;
@@ -31,6 +32,9 @@ function createFetcher() {
     },
     setIsLoading: (a) => {
       state.loadingHistory.push(apply(state.loadingHistory.at(-1) ?? true, a));
+    },
+    setHasLoaded: (a) => {
+      state.hasLoaded = apply(state.hasLoaded, a);
     },
     setError: (a) => {
       state.error = apply(state.error, a);
@@ -152,8 +156,8 @@ describe('createFavoritesFetcher（#217）', () => {
     expect(state.favorites[2]).toEqual(fav('X'));
   });
 
-  // 期待値の出どころ: #583 の画面への組み込みでの決定（取り直しの失敗では、一覧をエラーに置き換える）
-  it('一覧が出ているときに取り直しが失敗したら、一覧をエラーに置き換える', async () => {
+  // 期待値の出どころ: PR #663 の「残っていること」（取り直しの失敗で、前の一覧とハートが消える）
+  it('一覧が出ているときに取り直しが失敗したら、一覧を残して失敗を出す', async () => {
     const { state, fetchFavorites } = createFetcher();
     const pending = deferredFetch();
 
@@ -165,7 +169,8 @@ describe('createFavoritesFetcher（#217）', () => {
     pending[1](new Response('{}', { status: 503 }));
     await refetch;
 
-    expect(state.favorites).toEqual([]);
+    expect(state.favorites).toEqual([fav('X')]);
+    expect(state.hasLoaded).toBe(true);
     expect(state.error?.canRetry).toBe(true);
   });
 
@@ -231,6 +236,7 @@ describe('お気に入りの一覧の失敗は、決めた文と、再試行の�
     const state = await load(fetchStub);
 
     expect(state.error).toMatchObject({ message, canRetry });
+    expect(state.hasLoaded).toBe(false);
     expect(state.favorites).toEqual([]);
     expect(state.loadingHistory).toEqual([false]);
   });
@@ -277,7 +283,12 @@ describe('200 でも一覧が配列でないか、行が壊れていれば、500
   it('0件の一覧は、失敗にしない', async () => {
     const state = await load(async () => ok([]));
 
-    expect(state).toEqual({ favorites: [], error: null, loadingHistory: [false] });
+    expect(state).toEqual({
+      favorites: [],
+      error: null,
+      loadingHistory: [false],
+      hasLoaded: true,
+    });
     expect(logger.error).not.toHaveBeenCalled();
   });
 });

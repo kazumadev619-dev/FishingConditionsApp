@@ -11,11 +11,17 @@ import { createFavoriteList } from './favoriteList';
 interface FetcherSetters {
   setFavorites: (favorites: FavoriteLocation[]) => void;
   setIsLoading: Dispatch<SetStateAction<boolean>>;
+  setHasLoaded: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<ApiFailure | null>>;
 }
 
 /** React の外に出してあるのはテストのため（jsdom を入れずに state の遷移を確かめる） */
-export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }: FetcherSetters) {
+export function createFavoritesFetcher({
+  setFavorites,
+  setIsLoading,
+  setHasLoaded,
+  setError,
+}: FetcherSetters) {
   const list = createFavoriteList(setFavorites);
   let latest = 0;
 
@@ -30,8 +36,8 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
     // スピナーに置き換わって点滅し、ダッシュボードのハートも押せなくなる（#217）
     setIsLoading(false);
 
+    // 失敗しても、前の一覧は残す。消すと、登録済みの場所のハートまで未登録に見える（#583）
     if (result.kind === 'failure') {
-      list.clear();
       setError(result.failure);
       return;
     }
@@ -40,11 +46,11 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
       // 200 でも一覧が無いか行が壊れていれば、0件ではなく想定外の失敗として 500 と同じ扱いにする
       logger.error({ url: '/api/favorites' }, 'API success response had no valid favorites array');
       const { message, canRetry } = getFailureMessage({ status: 500 });
-      list.clear();
       setError({ message, canRetry, errors: [] });
       return;
     }
     list.replace(favorites);
+    setHasLoaded(true);
     setError(null);
   };
 
@@ -54,14 +60,15 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
 export function useFavoritesFetch() {
   const [favorites, setFavorites] = useState<FavoriteLocation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<ApiFailure | null>(null);
   const [{ list, fetchFavorites }] = useState(() =>
-    createFavoritesFetcher({ setFavorites, setIsLoading, setError }),
+    createFavoritesFetcher({ setFavorites, setIsLoading, setHasLoaded, setError }),
   );
 
   useEffect(() => {
     fetchFavorites();
   }, [fetchFavorites]);
 
-  return { favorites, isLoading, error, fetchFavorites, list };
+  return { favorites, isLoading, hasLoaded, error, fetchFavorites, list };
 }

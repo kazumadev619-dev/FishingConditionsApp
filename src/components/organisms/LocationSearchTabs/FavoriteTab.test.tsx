@@ -24,6 +24,7 @@ const render = (props: Partial<Props>) =>
     <FavoriteTab
       favorites={[]}
       isLoading={false}
+      hasLoaded
       error={null}
       onRemove={async () => {}}
       onRefresh={() => {}}
@@ -46,6 +47,7 @@ describe('FavoriteTab の失敗の表示 (#583)', () => {
 
   it.each(['trace-1', 'trace-2'])('お問い合わせ番号 %s があれば、文と一緒に出す', (reference) => {
     const html = render({
+      hasLoaded: false,
       error: { message: 'サーバーで問題が発生しました。', canRetry: false, reference, errors: [] },
     });
 
@@ -87,7 +89,7 @@ describe('削除の失敗の表示 (#583)', () => {
     const html = render({
       favorites,
       removeFailures: {
-        'fav-A': {
+        A: {
           message: '一時的に利用できません。',
           canRetry: true,
           reference: 'trace-1',
@@ -106,20 +108,10 @@ describe('削除の失敗の表示 (#583)', () => {
     expect(onRemove).toHaveBeenCalledWith(favorites[0]);
   });
 
-  it('同じ場所でも、登録し直した行（id が違う）には、前の登録の失敗を出さない', () => {
-    const html = render({
-      favorites: [{ ...favorites[0], id: 'fav-A2' }],
-      removeFailures: { 'fav-A': { message: '前の失敗', canRetry: true, errors: [] } },
-    });
-
-    expect(html).toContain('場所A');
-    expect(html).not.toContain('前の失敗');
-  });
-
   it('再試行できない失敗では「再試行」を出さない', () => {
     const html = render({
       favorites,
-      removeFailures: { 'fav-B': { message: 'ログインが必要です。', canRetry: false, errors: [] } },
+      removeFailures: { B: { message: 'ログインが必要です。', canRetry: false, errors: [] } },
     });
 
     expect(html).toContain('ログインが必要です。');
@@ -127,7 +119,7 @@ describe('削除の失敗の表示 (#583)', () => {
   });
 });
 
-// 期待値の出どころ: #583 の2本目の依頼（場所の ID が分からない行は、押せず、消せないようにする）
+// 期待値の出どころ: PR #663 の「残っていること」（仮の行を押すと存在しない場所へ移り、削除すると 400 の文が出る）
 it.each([
   [true, 2],
   [undefined, 0],
@@ -152,3 +144,36 @@ it.each([
     expect(html.match(/<button[^>]* disabled=""/g) ?? []).toHaveLength(count);
   },
 );
+
+// 期待値の出どころ: PR #663 の「残っていること」（取り直しの失敗で、前の一覧が消える）と PR #665 の説明
+describe('取り直しの失敗の表示 (#583)', () => {
+  const error = { message: '一時的に利用できません。', canRetry: true, errors: [] };
+  const favorites = [
+    {
+      id: 'fav-A',
+      locationId: 'A',
+      name: '場所A',
+      latitude: 0,
+      longitude: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  it.each([
+    ['一覧', favorites, '場所A'],
+    ['「お気に入りはまだありません」', [], 'お気に入りはまだありません'],
+  ])('一度読めたあとは、文と「再試行」を、%sの上に出す', (_label, rows, text) => {
+    const html = render({ favorites: rows, error });
+
+    const at = [error.message, '再試行', text].map((t) => html.indexOf(t));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it('一度も読めていなければ、追加した場所があっても、文だけを出す', () => {
+    const html = render({ favorites, error, hasLoaded: false });
+
+    expect(html).toContain(error.message);
+    expect(html).not.toContain('場所A');
+  });
+});

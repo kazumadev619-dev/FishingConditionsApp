@@ -9,6 +9,7 @@ const meta = {
   args: {
     favorites: [],
     isLoading: false,
+    hasLoaded: true,
     error: null,
     onRemove: async () => {},
     onRefresh: () => {},
@@ -28,6 +29,7 @@ type Story = StoryObj<typeof meta>;
 
 export const NetworkFailure: Story = {
   args: {
+    hasLoaded: false,
     error: {
       message: '通信できませんでした。接続を確かめて、もう一度お試しください。',
       canRetry: true,
@@ -37,6 +39,7 @@ export const NetworkFailure: Story = {
 };
 export const Unavailable: Story = {
   args: {
+    hasLoaded: false,
     error: {
       message: '一時的に利用できません。時間をおいて、もう一度お試しください。',
       canRetry: true,
@@ -47,6 +50,7 @@ export const Unavailable: Story = {
 };
 export const ServerError: Story = {
   args: {
+    hasLoaded: false,
     error: {
       message: 'サーバーで問題が発生しました。',
       canRetry: false,
@@ -56,7 +60,10 @@ export const ServerError: Story = {
   },
 };
 export const Unauthorized: Story = {
-  args: { error: { message: 'ログインが必要です。', canRetry: false, errors: [] } },
+  args: {
+    hasLoaded: false,
+    error: { message: 'ログインが必要です。', canRetry: false, errors: [] },
+  },
 };
 export const Empty: Story = {};
 export const Loaded: Story = {
@@ -79,7 +86,7 @@ export const RemoveFailed: Story = {
   args: {
     ...Loaded.args,
     removeFailures: {
-      'fav-1': {
+      enoshima: {
         message: '一時的に利用できません。時間をおいて、もう一度お試しください。',
         canRetry: true,
         reference: 'a1b2c3d4',
@@ -103,4 +110,10 @@ export const AddPending: Story = {
       ...(Loaded.args?.favorites ?? []),
     ],
   },
+};
+export const RefetchFailed: Story = {
+  args: { ...Loaded.args, hasLoaded: true, error: Unavailable.args?.error },
+};
+export const RefetchFailedEmpty: Story = {
+  args: { hasLoaded: true, error: Unavailable.args?.error },
 };

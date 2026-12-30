@@ -48,21 +48,14 @@ function toRequest({ id, source }: DashboardLocation): FavoriteRequest | null {
 const placeKey = (location: DashboardLocation) =>
   location.id || JSON.stringify(toRequest(location));
 
-/**
- * 今の場所とハートの状態に当てはまる失敗。別の操作で状態が変わっていれば出さない。
- * 一覧を読めていない間は、登録済みでもハートが未登録に見えるので、登録済み（409）の失敗はそのときも出す
- */
+/** 今の場所とハートの状態に当てはまる失敗。別の操作で状態が変わっていれば出さない */
 export function visibleFailure(
   failures: ToggleFailures,
   location: DashboardLocation,
   isFavorite: boolean,
-  isListUnavailable: boolean,
 ): ApiFailure | null {
   const failed = failures[placeKey(location)];
-  if (!failed) return null;
-  const isAlreadyAdded = failed.failure.locationId !== undefined;
-  const applies = failed.whileFavorite === isFavorite || (isAlreadyAdded && isListUnavailable);
-  return applies ? failed.failure : null;
+  return failed?.whileFavorite === isFavorite ? failed.failure : null;
 }
 
 /** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
@@ -114,18 +107,12 @@ export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<Toggl
 
 export function useDashboardFavorite(location: DashboardLocation) {
   const router = useRouter();
-  const {
-    isFavorite: checkIsFavorite,
-    addFavorite,
-    removeFavorite,
-    isLoading,
-    error: listError,
-  } = useFavorites();
+  const { isFavorite: checkIsFavorite, addFavorite, removeFavorite, isLoading } = useFavorites();
   const [failures, setFailures] = useState<ToggleFailures>({});
   const [toggle] = useState(() => createFavoriteToggler(setFailures));
 
   const isFavorite = checkIsFavorite(location.id || '');
-  const failure = visibleFailure(failures, location, isFavorite, listError !== null);
+  const failure = visibleFailure(failures, location, isFavorite);
 
   const handleToggleFavorite = useCallback(
     () =>

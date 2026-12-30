@@ -1,9 +1,5 @@
 import type { FavoriteLocation, FavoriteRequest } from '@/types/favorites';
 
-/** サーバーの答え。registered は、もう登録されていた（409）。missing は、もう登録が無かった（404） */
-type AddOutcome = { kind: 'added' | 'registered'; locationId: string } | { kind: 'failed' };
-type RemoveOutcome = 'removed' | 'missing' | 'failed';
-
 // 楽観更新の一時行の id。一意でさえあればよいので連番で足りる
 let tempSeq = 0;
 
@@ -13,30 +9,29 @@ let tempSeq = 0;
  *
  * 画面の一覧を直接書き換えると、取り直しで処理中の操作が消えたり（#217）、
  * 失敗した操作を巻き戻すときに別の操作まで戻ったりする（#152）。
+ *
+ * 続けて押した操作の答えは、サーバーが処理した順に届くとは限らない。ここでは順番を見分けず、
+ * 使う側が答えのたびに一覧を取り直して、サーバーの状態に合わせる。
  */
 export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void) {
   let confirmed: FavoriteLocation[] = [];
   /** 一時行の id → 一時行。挿入順（古い順） */
   const adds = new Map<string, FavoriteLocation>();
-  /** 削除を待っている locationId → 何番目に押したか */
-  const removes = new Map<string, number>();
-  /** locationId → 成功した操作のうち、最後に押したもの。答えは押した順に届くとは限らない */
-  const lastDone = new Map<string, number>();
-  let presses = 0;
+  /** 削除を待っている locationId → 最後に押した削除の印 */
+  const removes = new Map<string, symbol>();
 
   const update = () => {
-    const known = new Set(confirmed.map((fav) => fav.locationId));
-    // 一時行は新しい順に先頭へ。確定した行に既にある地点は二重にしない。
+    const shown = new Set(confirmed.map((fav) => fav.locationId));
+    const temps: FavoriteLocation[] = [];
+    // 一時行は新しい順に先頭へ。同じ地点は二重にしない（追加→削除→追加と続けて押したときも）。
     // ponytail: 港・座標での追加は一時行の locationId が仮なので、POST の確定後、答えが届く前に
     // 別の取り直しが返ると一瞬二重に見える。答えが届けば消える。
-    const temps = [...adds.values()].reverse().filter((fav) => !known.has(fav.locationId));
+    for (const fav of [...adds.values()].reverse()) {
+      if (shown.has(fav.locationId)) continue;
+      shown.add(fav.locationId);
+      temps.push(fav);
+    }
     show([...temps, ...confirmed].filter((fav) => !removes.has(fav.locationId)));
-  };
-
-  const isOverridden = (locationId: string, press: number) =>
-    (lastDone.get(locationId) ?? 0) > press;
-  const drop = (locationId: string) => {
-    confirmed = confirmed.filter((fav) => fav.locationId !== locationId);
   };
 
   return {
@@ -46,15 +41,11 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
       update();
     },
 
-    /** 取り直しの失敗で一覧を空にする。削除の答えを待つ行は、失敗したら戻せるよう残す */
-    clear() {
-      confirmed = confirmed.filter((fav) => removes.has(fav.locationId));
-      show([]);
-    },
-
-    /** 追加を始める。答えが届いたら、返した関数を1回呼ぶ */
+    /**
+     * 追加を始める。答えが届いたら、返した関数を1回呼ぶ。
+     * 登録できたか、もう登録されていた（409）なら、その locationId を渡す
+     */
     startAdd({ locationId, coordinates }: FavoriteRequest, name: string) {
-      const press = ++presses;
       // 同時に複数追加したとき、失敗した1件だけを消せるよう毎回別の id にする。
       // FavoriteTab は id を React の key に使うので、固定値だと key も衝突する（#152）
       const id = `temp-${++tempSeq}`;
@@ -66,46 +57,32 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
         longitude: coordinates?.lng || 0,
         createdAt: new Date().toISOString(),
       };
-      const wasRemoving = removes.has(row.locationId);
       adds.set(id, { ...row, isPending: true });
       // 同じ地点の削除がまだ処理中でも、後から押した追加を優先する。
       // 残すと、サーバに登録済みの行が隠れたままになる（#217）
       removes.delete(row.locationId);
       update();
 
-      return (outcome: AddOutcome) => {
+      return (registeredId?: string) => {
         adds.delete(id);
-        if (outcome.kind !== 'failed' && !isOverridden(outcome.locationId, press)) {
-          const added = outcome.kind === 'added';
-          if (added) lastDone.set(outcome.locationId, press);
-          // 処理中の削除より先に着いた 409 は、そのあとの削除で消えるので足さない。
-          // 足すときは、取り直しを待たずに押せて消せるよう、本当の locationId にする
-          const isKnown = confirmed.some((fav) => fav.locationId === outcome.locationId);
-          if ((added || !wasRemoving) && !isKnown) {
-            confirmed = [{ ...row, locationId: outcome.locationId }, ...confirmed];
-          }
+        // 取り直しが失敗しても残るよう、本当の locationId で足しておく
+        if (registeredId && !confirmed.some((fav) => fav.locationId === registeredId)) {
+          confirmed = [{ ...row, locationId: registeredId }, ...confirmed];
         }
         update();
       };
     },
 
-    /** 削除を始める。答えが届いたら、返した関数を1回呼ぶ */
+    /** 削除を始める。答えが届いたら、登録が無くなったか（200 か 404）を、返した関数に1回渡す */
     startRemove(locationId: string) {
-      const press = ++presses;
-      const wasAdding = [...adds.values()].some((fav) => fav.locationId === locationId);
-      removes.set(locationId, press);
+      const mark = Symbol(locationId);
+      removes.set(locationId, mark);
       update();
 
-      return (outcome: RemoveOutcome) => {
-        if (removes.get(locationId) === press) removes.delete(locationId);
-        if (!isOverridden(locationId, press)) {
-          if (outcome === 'removed') {
-            lastDone.set(locationId, press);
-            drop(locationId);
-          }
-          // 処理中の追加より先に着いた 404 は、そのあとの追加で登録されるので消さない
-          if (outcome === 'missing' && !wasAdding) drop(locationId);
-        }
+      return (isRemoved: boolean) => {
+        // 削除→追加→削除と続けて押したとき、1回目の答えで2回目の印を消さない
+        if (removes.get(locationId) === mark) removes.delete(locationId);
+        if (isRemoved) confirmed = confirmed.filter((fav) => fav.locationId !== locationId);
         update();
       };
     },
