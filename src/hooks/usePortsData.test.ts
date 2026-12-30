@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '@/lib/logger';
 import { loadPorts, type Port, type PortsState } from './usePortsData';
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
@@ -23,6 +24,7 @@ const port = (id: string): Port => ({
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 // 期待値の出どころ: issue #583 の「文の一覧」、ADR-014 の3節（応答の文は画面に出さない）
@@ -69,7 +71,21 @@ describe('港の一覧の失敗は、決めた文と、再試行の要否で渡�
   });
 });
 
-// 期待値の出どころ: #659 のレビュー（一覧が配列でない 200 は、0件ではなく 500 と同じ失敗）
+describe('港の一覧の失敗の、お問い合わせ番号 (#583)', () => {
+  it.each(['trace-1', 'trace-2'])('503 の応答に番号 %s があれば、失敗と一緒に渡す', async (id) => {
+    const shown = await load(
+      async () =>
+        new Response(JSON.stringify({ type: 'about:blank', instance: `/errors/${id}` }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+    );
+
+    expect(shown.at(-1)?.error?.reference).toBe(id);
+  });
+});
+
+// 期待値の出どころ: docs/reference/api-error-handling.md「決まりと今の実装の違い」の「画面の文の選び方」
 describe('200 でも港の一覧が配列でなければ、500 と同じ失敗にする (#583)', () => {
   it.each(['', 'null', '{}', '"港"', '{"ports":null}', '{"ports":{}}', '{"ports":"港"}'])(
     '本文が %j',
@@ -83,6 +99,13 @@ describe('200 でも港の一覧が配列でなければ、500 と同じ失敗�
       });
     },
   );
+
+  // 画面の文だけでは原因を追えないので、想定外の応答はログに残す
+  it('error のログを1件残す', async () => {
+    await load(async () => Response.json({}));
+
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('港の一覧の読み込み', () => {

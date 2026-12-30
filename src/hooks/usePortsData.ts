@@ -31,7 +31,7 @@ export interface PortsState {
 export async function loadPorts(show: (state: PortsState) => void) {
   show({ ports: [], isLoading: true, error: null });
 
-  const result = await requestApi<{ ports?: Port[] } | null>('/api/ports');
+  const result = await requestApi<{ ports?: Port[] } | null | undefined>('/api/ports');
   if (result.kind === 'aborted') return;
 
   if (result.kind === 'failure') {
