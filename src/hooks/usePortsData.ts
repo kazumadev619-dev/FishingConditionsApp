@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type ApiFailure, requestApi } from '@/lib/api/apiRequest';
+import { logger } from '@/lib/logger';
+import { getFailureMessage } from '@/lib/utils/failureMessage';
 
 export interface Port {
   id: string;
@@ -29,14 +31,22 @@ export interface PortsState {
 export async function loadPorts(show: (state: PortsState) => void) {
   show({ ports: [], isLoading: true, error: null });
 
-  const result = await requestApi<{ ports?: Port[] }>('/api/ports');
+  const result = await requestApi<{ ports?: Port[] } | null>('/api/ports');
   if (result.kind === 'aborted') return;
 
   if (result.kind === 'failure') {
     show({ ports: [], isLoading: false, error: result.failure });
     return;
   }
-  show({ ports: result.data?.ports ?? [], isLoading: false, error: null });
+  const ports = result.data?.ports;
+  if (!Array.isArray(ports)) {
+    // 200 でも一覧が無ければ、0件ではなく想定外の失敗として 500 と同じ扱いにする
+    logger.error({ url: '/api/ports' }, 'API success response had no ports array');
+    const { message, canRetry } = getFailureMessage({ status: 500 });
+    show({ ports: [], isLoading: false, error: { message, canRetry, errors: [] } });
+    return;
+  }
+  show({ ports, isLoading: false, error: null });
 }
 
 export function usePortsData() {

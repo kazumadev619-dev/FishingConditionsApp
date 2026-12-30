@@ -69,7 +69,29 @@ describe('港の一覧の失敗は、決めた文と、再試行の要否で渡�
   });
 });
 
+// 期待値の出どころ: #659 のレビュー（一覧が配列でない 200 は、0件ではなく 500 と同じ失敗）
+describe('200 でも港の一覧が配列でなければ、500 と同じ失敗にする (#583)', () => {
+  it.each(['', 'null', '{}', '"港"', '{"ports":null}', '{"ports":{}}', '{"ports":"港"}'])(
+    '本文が %j',
+    async (body) => {
+      const shown = await load(async () => new Response(body, { status: 200 }));
+
+      expect(shown.at(-1)).toMatchObject({
+        ports: [],
+        isLoading: false,
+        error: { message: 'サーバーで問題が発生しました。', canRetry: false },
+      });
+    },
+  );
+});
+
 describe('港の一覧の読み込み', () => {
+  it('港が0件の一覧は、失敗にしない', async () => {
+    const shown = await load(async () => Response.json({ ports: [], total: 0 }));
+
+    expect(shown.at(-1)).toEqual({ ports: [], isLoading: false, error: null });
+  });
+
   it('読み込みを始めたら、前の失敗を消して読み込み中にし、届いた港を渡す', async () => {
     const ports = [port('江ノ島'), port('真鶴')];
 
