@@ -3,14 +3,16 @@
 import { Loader2, MapPin, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
+import { ErrorNotice } from '@/components/molecules/ErrorNotice';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import type { ApiFailure } from '@/lib/api/apiRequest';
 import { logger } from '@/lib/logger';
 import type { FavoriteLocation } from '@/types/favorites';
 
 interface FavoriteTabProps {
   favorites: FavoriteLocation[];
   isLoading: boolean;
-  error: string | null;
+  error: ApiFailure | null;
   onRemove: (locationId: string) => Promise<void>;
   onRefresh: () => void;
 }
@@ -61,7 +63,14 @@ export function FavoriteTab({
 
   // エラー状態
   if (error) {
-    return <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</div>;
+    return (
+      <ErrorNotice
+        variant="section"
+        message={error.message}
+        reference={error.reference}
+        onRetry={error.canRetry ? onRefresh : undefined}
+      />
+    );
   }
 
   // 空状態

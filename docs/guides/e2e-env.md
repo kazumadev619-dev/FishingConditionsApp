@@ -126,6 +126,7 @@ npm run e2e:down      # 環境を片付ける
 | `E2E-LOC-01` | P0 | 実装済み | （Cookie でログイン）「港から選ぶ」で都道府県・港を選ぶと `portId=` 付き URL と選択港の見出しに切り替わる | #439、`code.csv`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
 | `E2E-FAV-01` | P1 | 実装済み | お気に入りに追加・削除し、再読み込み後も状態が保たれる | #439、#78 | `e2e/favorites.spec.ts` |
 | `E2E-FAV-02` | P1 | 実装済み | お気に入り一覧から場所を選ぶとその場所のダッシュボードに切り替わる | #439、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/favorites.spec.ts` |
+| `E2E-FAV-03` | P2 | 実装済み | お気に入りの一覧の読み込みが 503 のとき（ブラウザへの応答を差し替える）、応答の文ではなく決めた文と「再試行」が出て、押すと一覧が出る。ダッシュボードのハートも登録済みに戻る | [ADR-014](../adr/014-error-response-contract.md) の3節、#583 | `e2e/favorites.spec.ts` |
 | `E2E-LOC-02` | P2 | 実装済み | 自由検索で場所を選ぶとその場所のダッシュボードに切り替わる | #439、`scripts/perf/stub.mjs`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
 | `E2E-LOC-03` | P2 | 実装済み | 自由検索が上限に届いたとき（ブラウザへの応答を差し替える）、上限の案内が表示される | [api-error-handling.md](../reference/api-error-handling.md) | `e2e/location.spec.ts` |
 | `E2E-LOC-04` | P2 | 実装済み | 自由検索で打ち直すと（ブラウザへの応答を差し替え、前の言葉の答えを遅らせる）、最後に打った言葉の結果だけが表示される。「見つかりませんでした」は、その言葉の答えが0件だったときだけ出る。検索中に1文字へ減らすと、答えが届いても何も出ない | オーナーの依頼 | `e2e/location.spec.ts` |
