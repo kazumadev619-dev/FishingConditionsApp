@@ -21,6 +21,36 @@ test.describe('場所選択（#439）', () => {
     await expectDashboard(page);
   });
 
+  test('E2E-LOC-06 「港から選ぶ」で 503 のとき、応答の文ではなく決めた文が出て、「再試行」で港を選べるようになる（ADR-014 の3節、#583 の文の一覧）', async ({
+    authenticatedPage: page,
+  }) => {
+    let available = false;
+    await page.route('**/api/ports', (route) =>
+      available
+        ? route.fallback()
+        : route.fulfill({ status: 503, json: { error: '応答の文', code: 'DB_UNAVAILABLE' } }),
+    );
+    await page.goto('/dashboard');
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '港' }).click();
+
+    const message = page.getByText(
+      '一時的に利用できません。時間をおいて、もう一度お試しください。',
+      { exact: true },
+    );
+    await expect(message).toBeVisible();
+    await expect(page.getByText('応答の文')).toHaveCount(0);
+
+    available = true;
+    await page.getByRole('button', { name: '再試行' }).click();
+
+    await page.getByRole('combobox', { name: '都道府県' }).click();
+    await page.getByRole('option', { name: '神奈川県' }).click();
+    await expect(page.getByRole('combobox', { name: '港' })).toBeVisible();
+    await expect(message).toHaveCount(0);
+  });
+
   test('E2E-LOC-02 「自由検索」で候補を選ぶとその場所のダッシュボードに切り替わる（#439, scripts/perf/stub.mjs）', async ({
     authenticatedPage: page,
   }) => {

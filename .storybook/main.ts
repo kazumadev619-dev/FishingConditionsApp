@@ -14,6 +14,9 @@ const config: StorybookConfig = {
   // 読まないため Tailwind が動かない。本番（Next）の設定は変えず、ここで同じプラグインを渡す
   viteFinal: (config) => ({
     ...config,
+    // logger が読む @opentelemetry/api は、Next に同梱の Node 向けの版に差し替わり、__dirname を参照する。
+    // ブラウザには無いので、値を渡さないと logger を使う部品が描画できない
+    define: { ...config.define, __dirname: JSON.stringify('/') },
     css: { ...config.css, postcss: { plugins: [tailwindcss()] } },
   }),
 };
