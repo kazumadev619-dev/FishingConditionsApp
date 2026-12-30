@@ -22,6 +22,7 @@ function createFetcher() {
     favorites: [] as FavoriteLocation[],
     error: null as ApiFailure | null,
     loadingHistory: [] as boolean[],
+    hasLoaded: false,
   };
   const apply = <T>(prev: T, action: SetStateAction<T>) =>
     typeof action === 'function' ? (action as (p: T) => T)(prev) : action;
@@ -31,6 +32,9 @@ function createFetcher() {
     },
     setIsLoading: (a) => {
       state.loadingHistory.push(apply(state.loadingHistory.at(-1) ?? true, a));
+    },
+    setHasLoaded: (a) => {
+      state.hasLoaded = apply(state.hasLoaded, a);
     },
     setError: (a) => {
       state.error = apply(state.error, a);
@@ -135,39 +139,52 @@ describe('createFavoritesFetcher（#217）', () => {
   });
 
   it('取り直した一覧に処理中の操作を重ねる', async () => {
-    const { state, fetchFavorites, pending: ops } = createFetcher();
+    const { state, fetchFavorites, list } = createFetcher();
     const pending = deferredFetch();
-    const temp = (n: number, locationId: string) => ({ ...fav(locationId), id: `temp-${n}` });
     // 古い順に登録される。表示は楽観更新と同じく新しい順
-    ops.adds.set('temp-1', temp(1, 'A'));
-    ops.adds.set('temp-2', temp(2, 'B'));
+    list.startAdd({ locationId: 'A' }, 'A');
+    list.startAdd({ locationId: 'B' }, 'B');
     // POST は通ったが応答がまだ。サーバの一覧に既に載っているので二重にしない
-    ops.adds.set('temp-3', temp(3, 'X'));
-    ops.removes.add('Y');
+    list.startAdd({ locationId: 'X' }, 'X');
+    list.startRemove('Y');
 
     const p = fetchFavorites();
     pending[0](ok([fav('X'), fav('Y')]));
     await p;
 
-    expect(state.favorites).toEqual([temp(2, 'B'), temp(1, 'A'), fav('X')]);
+    expect(state.favorites.map((f) => f.locationId)).toEqual(['B', 'A', 'X']);
+    expect(state.favorites[2]).toEqual(fav('X'));
   });
 
-  // 期待値の出どころ: #583 の画面への組み込みでの決定（取り直しの失敗では、一覧をエラーに置き換える）
-  it('一覧が出ているときに取り直しが失敗したら、一覧をエラーに置き換える', async () => {
-    const { state, fetchFavorites } = createFetcher();
-    const pending = deferredFetch();
+  // 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（一度読めたあとの失敗では、前の一覧を残す。401 も同じ）
+  it.each<[string, () => Response, string, boolean]>([
+    [
+      '503',
+      () => new Response('{}', { status: 503 }),
+      '一時的に利用できません。時間をおいて、もう一度お試しください。',
+      true,
+    ],
+    ['401', () => new Response('{}', { status: 401 }), 'ログインが必要です。', false],
+    ['壊れた 200', () => new Response('{}'), 'サーバーで問題が発生しました。', false],
+  ])(
+    '一覧が出ているときに取り直しが失敗（%s）したら、一覧を残して失敗を出す',
+    async (_label, failed, message, canRetry) => {
+      const { state, fetchFavorites } = createFetcher();
+      const pending = deferredFetch();
 
-    const initial = fetchFavorites();
-    pending[0](ok([fav('X')]));
-    await initial;
-    const refetch = fetchFavorites();
-    expect(state.favorites).toEqual([fav('X')]);
-    pending[1](new Response('{}', { status: 503 }));
-    await refetch;
+      const initial = fetchFavorites();
+      pending[0](ok([fav('X')]));
+      await initial;
+      const refetch = fetchFavorites();
+      expect(state.favorites).toEqual([fav('X')]);
+      pending[1](failed());
+      await refetch;
 
-    expect(state.favorites).toEqual([]);
-    expect(state.error?.canRetry).toBe(true);
-  });
+      expect(state.favorites).toEqual([fav('X')]);
+      expect(state.hasLoaded).toBe(true);
+      expect(state.error).toMatchObject({ message, canRetry });
+    },
+  );
 
   it('失敗のあとの成功でエラー表示を消す', async () => {
     const { state, fetchFavorites } = createFetcher();
@@ -231,6 +248,7 @@ describe('お気に入りの一覧の失敗は、決めた文と、再試行の�
     const state = await load(fetchStub);
 
     expect(state.error).toMatchObject({ message, canRetry });
+    expect(state.hasLoaded).toBe(false);
     expect(state.favorites).toEqual([]);
     expect(state.loadingHistory).toEqual([false]);
   });
@@ -267,6 +285,7 @@ describe('200 でも一覧が配列でないか、行が壊れていれば、500
       message: 'サーバーで問題が発生しました。',
       canRetry: false,
     });
+    expect(state.hasLoaded).toBe(false);
     expect(state.favorites).toEqual([]);
     expect(state.loadingHistory).toEqual([false]);
     const logs = vi.mocked(logger.error).mock.calls;
@@ -277,7 +296,12 @@ describe('200 でも一覧が配列でないか、行が壊れていれば、500
   it('0件の一覧は、失敗にしない', async () => {
     const state = await load(async () => ok([]));
 
-    expect(state).toEqual({ favorites: [], error: null, loadingHistory: [false] });
+    expect(state).toEqual({
+      favorites: [],
+      error: null,
+      loadingHistory: [false],
+      hasLoaded: true,
+    });
     expect(logger.error).not.toHaveBeenCalled();
   });
 });

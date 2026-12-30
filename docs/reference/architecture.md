@@ -118,6 +118,7 @@ src/
 │   ├── auth-provider.tsx       # セッション（SessionProvider）
 │   └── favorites-provider.tsx  # お気に入り
 ├── hooks/
+│   ├── favoriteList.ts           # お気に入りの一覧の組み立て（確定した行と、答えを待つ操作）
 │   ├── useDashboardFavorite.ts   # ダッシュボードのお気に入り操作
 │   ├── useFavoritesFetch.ts      # お気に入りの取得
 │   ├── useFavoritesOptimistic.ts # お気に入りの楽観的更新

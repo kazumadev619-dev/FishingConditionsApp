@@ -38,6 +38,8 @@ export interface FavoriteLocation {
   prefecture?: string | null;
   /** お気に入り登録日時 */
   createdAt: string;
+  /** 追加の答えを待っている行。画面だけで使い、API は返さない */
+  isPending?: true;
 }
 
 /**
