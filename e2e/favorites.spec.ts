@@ -116,7 +116,10 @@ test.describe('お気に入り（#439, #78）', () => {
 
     await page.route('**/api/favorites', (route) =>
       route.request().method() === 'POST'
-        ? route.fulfill({ status: 503, json: { error: '応答の文', code: 'DB_UNAVAILABLE' } })
+        ? route.fulfill({
+            status: 503,
+            json: { error: '応答の文', instance: '/errors/e2e-trace-1' },
+          })
         : route.fallback(),
     );
     await addButton.click();
@@ -126,6 +129,8 @@ test.describe('お気に入り（#439, #78）', () => {
     );
     await expect(unavailable).toBeVisible();
     await expect(page.getByText('応答の文')).toHaveCount(0);
+    // 番号は「お問い合わせ番号: …」と出す（ADR-015 の2節）
+    await expect(page.getByText('お問い合わせ番号: e2e-trace-1')).toBeVisible();
     await expect(addButton).toBeVisible();
 
     // サーバーでは登録が済み、応答だけが届かない
@@ -151,6 +156,8 @@ test.describe('お気に入り（#439, #78）', () => {
       page.getByText('既にお気に入りに追加されています。', { exact: true }),
     ).toBeVisible();
     await expect(disconnected).toHaveCount(0);
+    // 押し直しても変わらない失敗には「再試行」を出さない
+    await expect(page.getByRole('button', { name: '再試行' })).toHaveCount(0);
   });
 
   test('E2E-FAV-05 一覧からの削除の失敗が、閉じて開き直しても行の下に出る。削除できたのに通信が切れたときは、「再試行」で行が消える（ADR-015 の1節、#583）', async ({
@@ -222,5 +229,40 @@ test.describe('お気に入り（#439, #78）', () => {
     expect((await missing).status()).toBe(404);
     await expect(dialog.getByText('お気に入りはまだありません')).toBeVisible();
     await expect(dialog.getByText('見つかりませんでした。')).toHaveCount(0);
+  });
+
+  test('E2E-FAV-06 登録済み（409）の文は、一覧を読めない間も出て、一覧から削除すると消える（ADR-015 の1節、#583）', async ({
+    testUserPage: page,
+  }) => {
+    await page.goto('/dashboard');
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+    await expect(page.getByRole('button', { name: 'お気に入りから削除' })).toBeVisible();
+
+    // 一覧を読めないので、登録済みでもハートは未登録に見える
+    await page.route('**/api/favorites', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 503, json: { error: '応答の文' } })
+        : route.fallback(),
+    );
+    await page.reload();
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    const already = page.getByText('既にお気に入りに追加されています。', { exact: true });
+    await expect(already).toBeVisible();
+    await expect(addButton).toBeVisible();
+
+    await page.unroute('**/api/favorites');
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('button', { name: 'お気に入り', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    await dialog.getByRole('button', { name: '再試行' }).click();
+    await dialog.getByRole('button', { name: 'お気に入りから削除', exact: true }).click();
+    await expect(dialog.getByText('お気に入りはまだありません')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(addButton).toBeVisible();
+    await expect(already).toHaveCount(0);
   });
 });

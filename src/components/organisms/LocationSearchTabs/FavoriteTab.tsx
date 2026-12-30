@@ -12,9 +12,9 @@ interface FavoriteTabProps {
   favorites: FavoriteLocation[];
   isLoading: boolean;
   error: ApiFailure | null;
-  /** 削除の失敗。locationId ごと */
+  /** 削除の失敗。行の id ごと */
   removeFailures?: Partial<Record<string, ApiFailure>>;
-  onRemove: (locationId: string) => Promise<void>;
+  onRemove: (location: FavoriteLocation) => Promise<void>;
   onRefresh: () => void;
 }
 
@@ -38,11 +38,11 @@ export function FavoriteTab({
   );
 
   const handleRemove = useCallback(
-    async (e: React.MouseEvent, locationId: string) => {
+    async (e: React.MouseEvent, location: FavoriteLocation) => {
       e.stopPropagation();
 
-      setRemovingId(locationId);
-      await onRemove(locationId);
+      setRemovingId(location.locationId);
+      await onRemove(location);
       setRemovingId(null);
     },
     [onRemove],
@@ -82,7 +82,7 @@ export function FavoriteTab({
     <ScrollArea className="h-[400px]">
       <div className="space-y-2">
         {favorites.map((location) => {
-          const failure = removeFailures[location.locationId];
+          const failure = removeFailures[location.id];
           return (
             <div key={location.id}>
               <button
@@ -103,7 +103,7 @@ export function FavoriteTab({
                 </div>
                 <button
                   type="button"
-                  onClick={(e) => handleRemove(e, location.locationId)}
+                  onClick={(e) => handleRemove(e, location)}
                   disabled={removingId === location.locationId}
                   className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors disabled:opacity-50"
                   aria-label="お気に入りから削除"
@@ -120,7 +120,7 @@ export function FavoriteTab({
                   variant="action"
                   message={failure.message}
                   reference={failure.reference}
-                  onRetry={failure.canRetry ? () => onRemove(location.locationId) : undefined}
+                  onRetry={failure.canRetry ? () => onRemove(location) : undefined}
                 />
               )}
             </div>

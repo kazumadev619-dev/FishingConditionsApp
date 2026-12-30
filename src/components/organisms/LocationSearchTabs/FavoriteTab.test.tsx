@@ -87,7 +87,7 @@ describe('削除の失敗の表示 (#583)', () => {
     const html = render({
       favorites,
       removeFailures: {
-        A: {
+        'fav-A': {
           message: '一時的に利用できません。',
           canRetry: true,
           reference: 'trace-1',
@@ -103,13 +103,23 @@ describe('削除の失敗の表示 (#583)', () => {
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     stub.notice?.onRetry?.();
-    expect(onRemove).toHaveBeenCalledWith('A');
+    expect(onRemove).toHaveBeenCalledWith(favorites[0]);
+  });
+
+  it('同じ場所でも、登録し直した行（id が違う）には、前の登録の失敗を出さない', () => {
+    const html = render({
+      favorites: [{ ...favorites[0], id: 'fav-A2' }],
+      removeFailures: { 'fav-A': { message: '前の失敗', canRetry: true, errors: [] } },
+    });
+
+    expect(html).toContain('場所A');
+    expect(html).not.toContain('前の失敗');
   });
 
   it('再試行できない失敗では「再試行」を出さない', () => {
     const html = render({
       favorites,
-      removeFailures: { B: { message: 'ログインが必要です。', canRetry: false, errors: [] } },
+      removeFailures: { 'fav-B': { message: 'ログインが必要です。', canRetry: false, errors: [] } },
     });
 
     expect(html).toContain('ログインが必要です。');

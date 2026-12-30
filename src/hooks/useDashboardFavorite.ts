@@ -19,8 +19,8 @@ interface DashboardLocation {
 
 interface ToggleFailure {
   failure: ApiFailure;
-  /** ハートがこの状態のあいだだけ出す。省くと、状態によらず出す */
-  whileFavorite?: boolean;
+  /** ハートがこの状態のあいだだけ出す */
+  whileFavorite: boolean;
 }
 
 /** 場所（placeKey）ごとの、最後に押した操作の失敗 */
@@ -47,15 +47,21 @@ function toRequest({ id, source }: DashboardLocation): FavoriteRequest | null {
 const placeKey = (location: DashboardLocation) =>
   location.id || JSON.stringify(toRequest(location));
 
-/** 今の場所とハートの状態に当てはまる失敗。別の操作で目的の状態になっていれば出さない */
+/**
+ * 今の場所とハートの状態に当てはまる失敗。別の操作で状態が変わっていれば出さない。
+ * 一覧を読めていない間は、登録済みでもハートが未登録に見えるので、登録済み（409）の失敗はそのときも出す
+ */
 export function visibleFailure(
   failures: ToggleFailures,
   location: DashboardLocation,
   isFavorite: boolean,
+  isListUnavailable: boolean,
 ): ApiFailure | null {
   const failed = failures[placeKey(location)];
-  if (!failed || (failed.whileFavorite ?? isFavorite) !== isFavorite) return null;
-  return failed.failure;
+  if (!failed) return null;
+  const isAlreadyAdded = failed.failure.locationId !== undefined;
+  const applies = failed.whileFavorite === isFavorite || (isAlreadyAdded && isListUnavailable);
+  return applies ? failed.failure : null;
 }
 
 /** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
@@ -77,7 +83,7 @@ export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<Toggl
     presses.set(place, press);
     setFailures((prev) => ({ ...prev, [place]: undefined }));
     // 続けて押したときは、最後に押した操作の失敗だけを出す
-    const report = (failure: ApiFailure, whileFavorite?: boolean, shownAt = place) => {
+    const report = (failure: ApiFailure, whileFavorite: boolean, shownAt = place) => {
       if (presses.get(place) !== press) return;
       setFailures((prev) => ({ ...prev, [shownAt]: { failure, whileFavorite } }));
     };
@@ -97,7 +103,7 @@ export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<Toggl
     const { locationId } = result.failure;
     if (locationId) {
       // 登録済み（409）。文は、移った先の場所で出す
-      report(result.failure, undefined, locationId);
+      report(result.failure, true, locationId);
       showLocation(locationId);
     } else {
       report(result.failure, false);
@@ -107,12 +113,18 @@ export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<Toggl
 
 export function useDashboardFavorite(location: DashboardLocation) {
   const router = useRouter();
-  const { isFavorite: checkIsFavorite, addFavorite, removeFavorite, isLoading } = useFavorites();
+  const {
+    isFavorite: checkIsFavorite,
+    addFavorite,
+    removeFavorite,
+    isLoading,
+    error: listError,
+  } = useFavorites();
   const [failures, setFailures] = useState<ToggleFailures>({});
   const [toggle] = useState(() => createFavoriteToggler(setFailures));
 
   const isFavorite = checkIsFavorite(location.id || '');
-  const failure = visibleFailure(failures, location, isFavorite);
+  const failure = visibleFailure(failures, location, isFavorite, listError !== null);
 
   const handleToggleFavorite = useCallback(
     () =>

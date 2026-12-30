@@ -21,6 +21,7 @@ vi.mock('@/components/providers/favorites-provider', () => ({
     addFavorite,
     removeFavorite,
     isLoading: false,
+    error: null,
   }),
 }));
 
@@ -125,8 +126,8 @@ function createHeart() {
       removeFavorite: () => new Promise((resolve) => removes.push(resolve)),
       showLocation,
     });
-  const shown = (location: Location, isFavorite: boolean) =>
-    visibleFailure(failures, location, isFavorite)?.message ?? null;
+  const shown = (location: Location, isFavorite: boolean, isListUnavailable = false) =>
+    visibleFailure(failures, location, isFavorite, isListUnavailable)?.message ?? null;
   return { press, shown, adds, removes, showLocation };
 }
 
@@ -179,20 +180,45 @@ describe('ハートの操作の失敗 (#583)', () => {
     expect(shown(A, true)).toBeNull();
   });
 
-  // 一覧の取り直しも失敗すると、ハートは未登録に見える。そのときも出す
-  it.each([true, false])(
-    '登録済み（409）なら、その場所へ移り、移った先で文を出す（ハートが登録済み: %s）',
-    async (isFavorite) => {
-      const { press, shown, adds, showLocation } = createHeart();
-      const p = press(port, false);
-      adds[0]({ kind: 'failure', failure: failure('登録済み', { locationId: 'A' }) });
+  describe('登録済み（409）', () => {
+    async function pressRegistered() {
+      const heart = createHeart();
+      const p = heart.press(port, false);
+      heart.adds[0]({ kind: 'failure', failure: failure('登録済み', { locationId: 'A' }) });
       await p;
+      return heart;
+    }
+
+    it('その場所へ移り、移った先で文を出す', async () => {
+      const { shown, showLocation } = await pressRegistered();
 
       expect(showLocation).toHaveBeenCalledWith('A');
-      expect(shown(A, isFavorite)).toBe('登録済み');
+      expect(shown(A, true)).toBe('登録済み');
       expect(shown(port, false)).toBeNull();
-    },
-  );
+    });
+
+    it('一覧を読めず、ハートが未登録に見えるときも、文を出す', async () => {
+      const { shown } = await pressRegistered();
+
+      expect(shown(A, false, true)).toBe('登録済み');
+    });
+
+    it('一覧から削除して未登録に戻ったら、文を出さない', async () => {
+      const { shown } = await pressRegistered();
+
+      expect(shown(A, false)).toBeNull();
+    });
+  });
+
+  // 「再試行」は今のハートの状態で操作を選ぶ。未登録に見えるときに出すと、削除のつもりが追加になる
+  it('削除の失敗は、一覧を読めずハートが未登録に見える間は出さない', async () => {
+    const { press, shown, removes } = createHeart();
+    const p = press(A, true);
+    removes[0](failure('削除できない'));
+    await p;
+
+    expect(shown(A, false, true)).toBeNull();
+  });
 
   it('ほかの場所には出さず、ほかの場所の失敗も消さない', async () => {
     const { press, shown, adds } = createHeart();

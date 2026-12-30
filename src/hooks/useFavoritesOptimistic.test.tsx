@@ -432,6 +432,34 @@ describe('useFavoritesOptimistic', () => {
       await removeX;
     });
 
+    // 仕様: 表示はサーバの状態に合わせる（#78、#583）
+    it.each([
+      ['追加の応答が先', ['add', 'remove']],
+      ['削除の 404 が先', ['remove', 'add']],
+    ])(
+      '同じ地点を追加→削除と続けて押し、サーバが削除（404）→追加の順に処理したら、登録済みに戻る（%s）',
+      async (_label, order) => {
+        const server = [fav('A'), fav('X')];
+        const store = createStore([fav('X')]);
+        const refetch = refetchWith(store, () => server);
+        const pending = deferredFetch();
+        const add = renderHook(store, refetch).addFavorite({ locationId: 'A' });
+        const remove = renderHook(store, refetch).removeFavorite('A');
+
+        for (const op of order) {
+          if (op === 'add') {
+            pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
+            await add;
+          } else {
+            pending[1](jsonResponse(404, { error: 'Favorite not found' }));
+            expect(await remove).toBeNull();
+          }
+        }
+
+        expect(store.get()).toEqual(server);
+      },
+    );
+
     it('追加の応答の本文を読んでいる間に別の取り直しが返っても、一時行は消えない', async () => {
       const store = createStore([fav('X')]);
       const refetch = refetchWith(store, () => [fav('X')]);

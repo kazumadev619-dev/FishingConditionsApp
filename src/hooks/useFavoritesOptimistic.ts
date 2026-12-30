@@ -92,8 +92,13 @@ export function useFavoritesOptimistic({
       });
       pending.removes.delete(locationId);
       // 404 は、もう登録されていない（DELETE /api/favorites が 404 を返すのはこのときだけ）。
-      // 通信が切れたあとの再試行などで起きる。消えているので、削除できたものとして扱う（#583）
-      if (result.kind !== 'failure' || result.failure.notFound) return null;
+      // 通信が切れたあとの再試行などで起きる。削除できたものとして扱う（#583）。
+      // 同じ場所の追加があとから処理されて、登録済みになっていることもあるので、一覧を取り直して合わせる
+      if (result.kind === 'failure' && result.failure.notFound) {
+        await fetchFavorites();
+        return null;
+      }
+      if (result.kind !== 'failure') return null;
 
       // クリック時点の配列を丸ごと戻すと、その間に成功した別の操作まで巻き戻る。
       // 消した1件だけを、サーバと同じ createdAt の新しい順の位置に戻す（#152）。
@@ -110,7 +115,7 @@ export function useFavoritesOptimistic({
       }
       return result.failure;
     },
-    [favorites, setFavorites, pending],
+    [favorites, setFavorites, fetchFavorites, pending],
   );
 
   return { addFavorite, removeFavorite };
