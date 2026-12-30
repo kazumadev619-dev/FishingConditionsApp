@@ -135,6 +135,7 @@ npm run e2e:down      # 環境を片付ける
 | `E2E-FAV-09` | P2 | 実装済み | 一覧からの削除が 500 のとき（応答を差し替える）、一覧を取り直したあとも行の下の文が残る。ハートで登録し直した行には、前の文を出さない | #583 | `e2e/favorites.spec.ts` |
 | `E2E-FAV-10` | P2 | 実装済み | 一覧で削除し、答えを待つ間にハートで登録し直したら、遅れて届いた前の削除の失敗（503 に差し替える）を、登録し直した行に出さない | [api-error-handling.md](../reference/api-error-handling.md)、#583 | `e2e/favorites.spec.ts` |
 | `E2E-FAV-11` | P2 | 実装済み | ハートの追加の失敗の文は、取り直しで登録済みと分かると消え、一覧から削除しても戻らない。一覧での削除の答えを待つ間に追加が失敗し、そのあと削除が済んだら、追加の失敗の文が出る（応答を差し替える） | [api-error-handling.md](../reference/api-error-handling.md)、#583 | `e2e/favorites.spec.ts` |
+| `E2E-FAV-12` | P2 | 実装済み | 一覧での削除の答えを待つ間にハートの追加が失敗し（応答を差し替える）、ほかの場所へ移って戻ったあとに削除が済んでも、追加の失敗の文が出る | [api-error-handling.md](../reference/api-error-handling.md)、#583 | `e2e/favorites.spec.ts` |
 | `E2E-LOC-02` | P2 | 実装済み | 自由検索で場所を選ぶとその場所のダッシュボードに切り替わる | #439、`scripts/perf/stub.mjs`、[scoring-algorithm.md](../reference/scoring-algorithm.md) | `e2e/location.spec.ts` |
 | `E2E-LOC-03` | P2 | 実装済み | 自由検索が上限に届いたとき（ブラウザへの応答を差し替える）、上限の案内が表示される | [api-error-handling.md](../reference/api-error-handling.md) | `e2e/location.spec.ts` |
 | `E2E-LOC-04` | P2 | 実装済み | 自由検索で打ち直すと（ブラウザへの応答を差し替え、前の言葉の答えを遅らせる）、最後に打った言葉の結果だけが表示される。「見つかりませんでした」は、その言葉の答えが0件だったときだけ出る。検索中に1文字へ減らすと、答えが届いても何も出ない | オーナーの依頼 | `e2e/location.spec.ts` |

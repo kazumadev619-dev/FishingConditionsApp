@@ -558,4 +558,59 @@ test.describe('お気に入り（#439, #78）', () => {
       await expect(page.getByText(/一時的に利用できません/)).toBeVisible();
     });
   });
+
+  test('E2E-FAV-12 ほかの場所へ移って戻っても、あとから当てはまるハートの失敗を出す（#583）', async ({
+    testUserPage: page,
+  }) => {
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    const heartRemove = page.getByRole('button', { name: 'お気に入りから削除', exact: true });
+    for (const url of [`/dashboard?portId=${await getPortId('14', '19')}`, '/dashboard']) {
+      await page.goto(url);
+      await expect(addButton).toBeEnabled();
+      await addButton.click();
+      await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+      await expect(heartRemove).toBeVisible();
+    }
+
+    let answer = () => {};
+    const ready = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/api/favorites?*', async (route) => {
+      await ready;
+      await route.fallback();
+    });
+    await page.route('**/api/favorites', (route) =>
+      route.request().method() === 'POST' ? route.fulfill({ status: 503 }) : route.fallback(),
+    );
+    await page.getByRole('button', { name: '釣り場' }).click();
+    const openList = page.getByRole('button', { name: 'お気に入り', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    const close = dialog.getByRole('button', { name: 'Close' });
+    await openList.click();
+    await dialog
+      .getByRole('button', { name: /芝浦/ })
+      .getByRole('button', { name: 'お気に入りから削除' })
+      .click();
+    await close.click();
+    const failed = page.waitForResponse((res) => res.request().method() === 'POST');
+    await addButton.click();
+    await failed;
+    await expect(heartRemove).toBeVisible();
+
+    for (const [row, title] of [
+      [/江ノ島/, '江ノ島 の釣り条件'],
+      [/芝浦/, '東京湾（芝浦） の釣り条件'],
+    ] as const) {
+      await openList.click();
+      await dialog.getByRole('button', { name: row }).click();
+      await close.click();
+      await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    }
+    const unavailable = page.getByText(/一時的に利用できません/);
+    await expect(unavailable).toHaveCount(0);
+    answer();
+    await expect(addButton).toBeVisible();
+    await expect(unavailable).toBeVisible();
+  });
 });
