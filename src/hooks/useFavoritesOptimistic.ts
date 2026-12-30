@@ -58,9 +58,10 @@ export function useFavoritesOptimistic({ list, fetchFavorites }: UseFavoritesOpt
       // 404 は、もう登録されていない（DELETE /api/favorites が 404 を返すのはこのときだけ）。
       // 通信が切れたあとの再試行などで起きる。削除できたものとして扱う（#583）
       const failure = result.kind === 'failure' && !result.failure.notFound ? result.failure : null;
-      settle(failure === null);
+      const isLatest = settle(failure === null);
       void fetchFavorites();
-      return failure;
+      // あとから同じ場所を登録し直していれば、前の登録の失敗は出さない。「再試行」で新しい登録が消える
+      return isLatest ? failure : null;
     },
     [list, fetchFavorites],
   );

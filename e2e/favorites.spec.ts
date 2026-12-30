@@ -421,4 +421,141 @@ test.describe('お気に入り（#439, #78）', () => {
     await expect(dialog.getByRole('button', { name: /芝浦/ })).toBeEnabled();
     await expect(serverError).toHaveCount(0);
   });
+
+  test('E2E-FAV-10 一覧で削除し、答えを待つ間にハートで登録し直したら、前の削除の失敗を出さない（#583）', async ({
+    testUserPage: page,
+  }) => {
+    await page.goto('/dashboard');
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    const heartRemove = page.getByRole('button', { name: 'お気に入りから削除', exact: true });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+
+    // サーバーでは削除が済み、失敗の答えだけが遅れて届く
+    let answer = () => {};
+    const ready = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let processed = () => {};
+    const removed = new Promise<void>((resolve) => {
+      processed = resolve;
+    });
+    await page.route('**/api/favorites?*', async (route) => {
+      await route.fetch();
+      processed();
+      await ready;
+      await route.fulfill({ status: 503 });
+    });
+    await page.getByRole('button', { name: '釣り場' }).click();
+    const openList = page.getByRole('button', { name: 'お気に入り', exact: true });
+    await openList.click();
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    await dialog.getByRole('button', { name: 'お気に入りから削除', exact: true }).click();
+    await removed;
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+
+    const added = page.waitForResponse((res) => res.request().method() === 'POST');
+    await addButton.click();
+    expect((await added).status()).toBe(200);
+    await expect(heartRemove).toBeVisible();
+    const failed = page.waitForResponse((res) => res.request().method() === 'DELETE');
+    const refetched = page.waitForResponse(
+      (res) => res.request().method() === 'GET' && res.url().endsWith('/api/favorites'),
+    );
+    answer();
+    await failed;
+    await refetched;
+    await openList.click();
+    await expect(dialog.getByRole('button', { name: /芝浦/ })).toBeEnabled();
+    await expect(dialog.getByText(/一時的に利用できません/)).toHaveCount(0);
+  });
+
+  test('E2E-FAV-11 当てはまらなくなったハートの失敗は、状態が戻っても出さない。あとから当てはまる失敗は出す（#583）', async ({
+    testUserPage: page,
+  }) => {
+    // 登録の無い、ID のある場所を作る
+    await page.goto('/dashboard');
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    const heartRemove = page.getByRole('button', { name: 'お気に入りから削除', exact: true });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+    await heartRemove.click();
+    await expect(addButton).toBeVisible();
+    await page.reload();
+    await expect(addButton).toBeEnabled();
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    const openList = page.getByRole('button', { name: 'お気に入り', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    const listRemove = dialog.getByRole('button', { name: 'お気に入りから削除', exact: true });
+    const close = dialog.getByRole('button', { name: 'Close' });
+
+    await test.step('登録できたのに応答が届かず、文が出る。取り直しで登録済みになると消え、一覧から削除しても戻らない', async () => {
+      let read = () => {};
+      const ready = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      await page.route('**/api/favorites', async (route) => {
+        if (route.request().method() === 'POST') {
+          await route.fetch();
+          return route.abort();
+        }
+        await ready;
+        return route.fallback();
+      });
+      await addButton.click();
+      const disconnected = page.getByText(/通信できませんでした/);
+      await expect(disconnected).toBeVisible();
+      read();
+      await expect(heartRemove).toBeVisible();
+      await expect(disconnected).toHaveCount(0);
+      await page.unroute('**/api/favorites');
+
+      await openList.click();
+      await listRemove.click();
+      await expect(dialog.getByText('お気に入りはまだありません')).toBeVisible();
+      await close.click();
+      await expect(addButton).toBeVisible();
+      await expect(disconnected).toHaveCount(0);
+    });
+
+    await test.step('一覧での削除の答えを待つ間に追加が失敗し、そのあと削除が済んだら、追加の失敗を出す', async () => {
+      await page.reload();
+      await expect(addButton).toBeEnabled();
+      await addButton.click();
+      await expect(heartRemove).toBeVisible();
+      await page.reload();
+      await expect(heartRemove).toBeEnabled();
+
+      let answer = () => {};
+      const ready = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route('**/api/favorites?*', async (route) => {
+        await ready;
+        await route.fallback();
+      });
+      await page.route('**/api/favorites', (route) =>
+        route.request().method() === 'POST' ? route.fulfill({ status: 503 }) : route.fallback(),
+      );
+      await page.getByRole('button', { name: '釣り場' }).click();
+      await openList.click();
+      await listRemove.click();
+      await close.click();
+      const failed = page.waitForResponse((res) => res.request().method() === 'POST');
+      const refetched = page.waitForResponse(
+        (res) => res.request().method() === 'GET' && res.url().endsWith('/api/favorites'),
+      );
+      await addButton.click();
+      await failed;
+      await refetched;
+      await expect(heartRemove).toBeVisible();
+      answer();
+      await expect(addButton).toBeVisible();
+      await expect(page.getByText(/一時的に利用できません/)).toBeVisible();
+    });
+  });
 });

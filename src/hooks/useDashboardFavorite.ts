@@ -112,6 +112,18 @@ export function useDashboardFavorite(location: DashboardLocation) {
   const [toggle] = useState(() => createFavoriteToggler(setFailures));
 
   const isFavorite = checkIsFavorite(location.id || '');
+  // ハートの状態が変わって当てはまらなくなった失敗は、状態が戻っても出さないよう捨てる。
+  // 変わったときだけ見る。先に押した削除の答えを待つ間に追加が失敗すると、その時点では
+  // 登録済みに見えるので、ここで捨てると、削除が済んだあとに出すべき文まで消える
+  const place = placeKey(location);
+  const heart = `${isFavorite} ${place}`;
+  const [prevHeart, setPrevHeart] = useState(heart);
+  if (heart !== prevHeart) {
+    setPrevHeart(heart);
+    if (!visibleFailure(failures, location, isFavorite)) {
+      setFailures((prev) => ({ ...prev, [place]: undefined }));
+    }
+  }
   const failure = visibleFailure(failures, location, isFavorite);
 
   const handleToggleFavorite = useCallback(

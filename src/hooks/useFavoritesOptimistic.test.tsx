@@ -521,7 +521,7 @@ describe('useFavoritesOptimistic', () => {
     });
   });
 
-  // 期待値の出どころ: PR #663 の「残っていること」（仮の行を押すと存在しない場所へ移る。両方失敗すると仮の行が残る）
+  // 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（答えを待つ行、続けて押したとき）
   describe('追加の答えを待つ行と、続けて押した操作 (#583)', () => {
     const ids = (store: ReturnType<typeof createStore>) => store.get().map((f) => f.locationId);
 
@@ -595,6 +595,71 @@ describe('useFavoritesOptimistic', () => {
       expect(ids(store)).toEqual(['X']);
     });
 
+    describe('一覧で削除し、答えを待つ間にハートで登録し直した', () => {
+      const requests: Array<[string, FavoriteRequest]> = [
+        ['ID のある場所', { locationId: 'A' }],
+        ['港', { portId: 'port-a' }],
+      ];
+
+      it.each(requests)(
+        '前の削除の失敗があとから届いても、失敗を返さず、行も残す（%s）',
+        async (_label, request) => {
+          const store = createStore([fav('A'), fav('X')]);
+          const pending = deferredFetch();
+          const remove = renderHook(store).removeFavorite('A');
+          const add = renderHook(store).addFavorite(request);
+          // サーバでは削除が済み、答えだけが遅れている
+          pending[1](jsonResponse(200, { success: true, locationId: 'A' }));
+          await add;
+          expect(ids(store)).toContain('A');
+
+          pending[0](jsonResponse(503, {}));
+          expect(await remove).toBeNull();
+          expect(ids(store)).toContain('A');
+        },
+      );
+
+      it.each(requests)(
+        '登録し直したあとに押した削除の失敗は返す（%s）',
+        async (_label, request) => {
+          const store = createStore([fav('A'), fav('X')]);
+          const pending = deferredFetch();
+          const first = renderHook(store).removeFavorite('A');
+          const add = renderHook(store).addFavorite(request);
+          pending[1](jsonResponse(200, { success: true, locationId: 'A' }));
+          await add;
+          const second = renderHook(store).removeFavorite('A');
+
+          pending[0](jsonResponse(503, {}));
+          expect(await first).toBeNull();
+          pending[2](jsonResponse(500, {}));
+          expect(await second).toMatchObject({ message: SERVER });
+        },
+      );
+    });
+
+    it.each<[string, FavoriteRequest]>([
+      ['ID のある場所', { locationId: 'A' }],
+      ['港', { portId: 'port-a' }],
+    ])(
+      '追加のあとに押した削除は、追加の答えが届いても行を隠したままにし、失敗したら返す（%s）',
+      async (_label, request) => {
+        const store = createStore([fav('X')]);
+        const pending = deferredFetch();
+        const add = renderHook(store).addFavorite(request);
+        // 港の追加でも、別の取り直しで先に一覧へ載れば、答えの前に消せる
+        store.list.replace([fav('A'), fav('X')]);
+        const remove = renderHook(store).removeFavorite('A');
+        pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
+        await add;
+        expect(ids(store)).toEqual(['X']);
+
+        pending[1](jsonResponse(500, {}));
+        expect(await remove).toMatchObject({ message: SERVER });
+        expect(ids(store)).toEqual(['A', 'X']);
+      },
+    );
+
     const ORDERS = [
       [0, 1, 2],
       [0, 2, 1],
@@ -651,7 +716,7 @@ describe('useFavoritesOptimistic', () => {
     );
   });
 
-  // 期待値の出どころ: PR #663 の「残っていること」（取り直しの失敗で、前の一覧とハートが消える）と PR #665 の説明
+  // 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（どの答えのあとにも取り直す。失敗したら前の一覧を残す）
   describe('答えのあとの取り直し (#583)', () => {
     /** 本物の取り直しとつないだ画面。初回の一覧は読めている */
     async function createScreen(initial: FavoriteLocation[]) {

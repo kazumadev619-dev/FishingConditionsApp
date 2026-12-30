@@ -57,6 +57,7 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
         longitude: coordinates?.lng || 0,
         createdAt: new Date().toISOString(),
       };
+      const earlierRemoves = new Map(removes);
       adds.set(id, { ...row, isPending: true });
       // 同じ地点の削除がまだ処理中でも、後から押した追加を優先する。
       // 残すと、サーバに登録済みの行が隠れたままになる（#217）
@@ -65,6 +66,11 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
 
       return (registeredId?: string) => {
         adds.delete(id);
+        // 港・座標からの追加は、答えで初めて場所が分かる。押す前からあった削除の印は、ここで消す。
+        // 追加のあとに押した削除の印は残す
+        if (registeredId && removes.get(registeredId) === earlierRemoves.get(registeredId)) {
+          removes.delete(registeredId);
+        }
         // 取り直しが失敗しても残るよう、本当の locationId で足しておく
         if (registeredId && !confirmed.some((fav) => fav.locationId === registeredId)) {
           confirmed = [{ ...row, locationId: registeredId }, ...confirmed];
@@ -73,7 +79,10 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
       };
     },
 
-    /** 削除を始める。答えが届いたら、登録が無くなったか（200 か 404）を、返した関数に1回渡す */
+    /**
+     * 削除を始める。答えが届いたら、登録が無くなったか（200 か 404）を、返した関数に1回渡す。
+     * その場所で最後に押した操作のままなら true を返す（あとから追加や削除を押していれば false）
+     */
     startRemove(locationId: string) {
       const mark = Symbol(locationId);
       removes.set(locationId, mark);
@@ -81,9 +90,11 @@ export function createFavoriteList(show: (favorites: FavoriteLocation[]) => void
 
       return (isRemoved: boolean) => {
         // 削除→追加→削除と続けて押したとき、1回目の答えで2回目の印を消さない
-        if (removes.get(locationId) === mark) removes.delete(locationId);
+        const isLatest = removes.get(locationId) === mark;
+        if (isLatest) removes.delete(locationId);
         if (isRemoved) confirmed = confirmed.filter((fav) => fav.locationId !== locationId);
         update();
+        return isLatest;
       };
     },
   };

@@ -14,7 +14,7 @@ interface FavoritesContextValue {
   error: ApiFailure | null;
   /** お気に入り追加。成功時は登録されたlocationIdを返す。name は、取り直すまで一覧に出す名前 */
   addFavorite: (request: FavoriteRequest, name?: string) => Promise<ApiResult<string>>;
-  /** お気に入り削除。失敗したときだけ、その失敗を返す */
+  /** お気に入り削除。失敗したときだけ、その失敗を返す。あとから同じ場所を押し直していれば返さない */
   removeFavorite: (locationId: string) => Promise<ApiFailure | null>;
   isFavorite: (locationId: string) => boolean;
   refetch: () => void;

@@ -119,7 +119,7 @@ describe('削除の失敗の表示 (#583)', () => {
   });
 });
 
-// 期待値の出どころ: PR #663 の「残っていること」（仮の行を押すと存在しない場所へ移り、削除すると 400 の文が出る）
+// 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（追加の答えを待つ行は、押せず、消せない）
 it.each([
   [true, 2],
   [undefined, 0],
@@ -145,7 +145,7 @@ it.each([
   },
 );
 
-// 期待値の出どころ: PR #663 の「残っていること」（取り直しの失敗で、前の一覧が消える）と PR #665 の説明
+// 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（前の一覧を残し、文を一覧の上に出す）
 describe('取り直しの失敗の表示 (#583)', () => {
   const error = { message: '一時的に利用できません。', canRetry: true, errors: [] };
   const favorites = [

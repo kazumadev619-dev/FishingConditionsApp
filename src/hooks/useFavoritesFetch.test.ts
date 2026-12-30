@@ -156,23 +156,35 @@ describe('createFavoritesFetcher（#217）', () => {
     expect(state.favorites[2]).toEqual(fav('X'));
   });
 
-  // 期待値の出どころ: PR #663 の「残っていること」（取り直しの失敗で、前の一覧とハートが消える）
-  it('一覧が出ているときに取り直しが失敗したら、一覧を残して失敗を出す', async () => {
-    const { state, fetchFavorites } = createFetcher();
-    const pending = deferredFetch();
+  // 期待値の出どころ: docs/reference/api-error-handling.md の「画面の文の選び方」（一度読めたあとの失敗では、前の一覧を残す。401 も同じ）
+  it.each<[string, () => Response, string, boolean]>([
+    [
+      '503',
+      () => new Response('{}', { status: 503 }),
+      '一時的に利用できません。時間をおいて、もう一度お試しください。',
+      true,
+    ],
+    ['401', () => new Response('{}', { status: 401 }), 'ログインが必要です。', false],
+    ['壊れた 200', () => new Response('{}'), 'サーバーで問題が発生しました。', false],
+  ])(
+    '一覧が出ているときに取り直しが失敗（%s）したら、一覧を残して失敗を出す',
+    async (_label, failed, message, canRetry) => {
+      const { state, fetchFavorites } = createFetcher();
+      const pending = deferredFetch();
 
-    const initial = fetchFavorites();
-    pending[0](ok([fav('X')]));
-    await initial;
-    const refetch = fetchFavorites();
-    expect(state.favorites).toEqual([fav('X')]);
-    pending[1](new Response('{}', { status: 503 }));
-    await refetch;
+      const initial = fetchFavorites();
+      pending[0](ok([fav('X')]));
+      await initial;
+      const refetch = fetchFavorites();
+      expect(state.favorites).toEqual([fav('X')]);
+      pending[1](failed());
+      await refetch;
 
-    expect(state.favorites).toEqual([fav('X')]);
-    expect(state.hasLoaded).toBe(true);
-    expect(state.error?.canRetry).toBe(true);
-  });
+      expect(state.favorites).toEqual([fav('X')]);
+      expect(state.hasLoaded).toBe(true);
+      expect(state.error).toMatchObject({ message, canRetry });
+    },
+  );
 
   it('失敗のあとの成功でエラー表示を消す', async () => {
     const { state, fetchFavorites } = createFetcher();
@@ -273,6 +285,7 @@ describe('200 でも一覧が配列でないか、行が壊れていれば、500
       message: 'サーバーで問題が発生しました。',
       canRetry: false,
     });
+    expect(state.hasLoaded).toBe(false);
     expect(state.favorites).toEqual([]);
     expect(state.loadingHistory).toEqual([false]);
     const logs = vi.mocked(logger.error).mock.calls;
