@@ -34,6 +34,8 @@ export interface ErrorNoticeProps {
   variant: ErrorNoticeVariant;
   message: string;
   reference?: string;
+  /** 番号の呼び名。Next.js の digest を出すエラー画面は「エラーID」にする（ADR-015 の5節） */
+  referenceLabel?: string;
   onRetry?: () => void;
   className?: string;
 }
@@ -42,7 +44,14 @@ export interface ErrorNoticeProps {
  * 失敗の文と、あれば問い合わせ番号と「再試行」を出す。失敗の種類（type・ステータス）は知らない。
  * 入力欄の下は、今のフォーム（verify-email）の role="alert" と aria-describedby で足りるので扱わない。
  */
-export function ErrorNotice({ variant, message, reference, onRetry, className }: ErrorNoticeProps) {
+export function ErrorNotice({
+  variant,
+  message,
+  reference,
+  referenceLabel = 'お問い合わせ番号',
+  onRetry,
+  className,
+}: ErrorNoticeProps) {
   const messageId = useId();
   const styles = variantStyles[variant];
 
@@ -56,7 +65,7 @@ export function ErrorNotice({ variant, message, reference, onRetry, className }:
       </p>
       {reference && (
         <p className="text-xs text-muted-foreground break-all">
-          お問い合わせ番号: <code className="font-mono">{reference}</code>
+          {referenceLabel}: <code className="font-mono">{reference}</code>
         </p>
       )}
       {onRetry && (

@@ -2,18 +2,12 @@
 
 import { useEffect } from 'react';
 import { reportClientError } from '@/lib/clientErrors';
-import { UnavailableCard } from './UnavailableCard';
+import { ServerErrorScreen } from '../ServerErrorScreen';
 
-export default function DashboardError({
-  error,
-  retry,
-}: {
-  error: Error & { digest?: string };
-  retry: () => void;
-}) {
+export default function DashboardError({ error }: { error: unknown }) {
   useEffect(() => {
     reportClientError(error, 'dashboard-error');
   }, [error]);
 
-  return <UnavailableCard digest={error.digest} onRetry={retry} />;
+  return <ServerErrorScreen error={error} />;
 }
