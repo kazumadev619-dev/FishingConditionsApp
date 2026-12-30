@@ -2,7 +2,7 @@
 
 > - **状態**: 仕様（正）
 > - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/email.ts`、`src/lib/token.ts`、`src/app/auth/verification-error/page.tsx`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/lib/requestBody.ts`、`src/lib/validators/`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`、`src/hooks/useLocationSearch.ts`、`src/lib/utils/failureMessage.ts`、`next.config.mjs`（`proxyClientMaxBodySize`）
-> - **最終確認**: 2026-12-30（#583 で、場所の検索の画面が、応答の文ではなく、共通関数がステータスで選んだ文を出すことを反映した）。2026-12-28（[ADR-014](../adr/014-error-response-contract.md) に合わせて、「エラーの分類と扱い」の表と、Go への中継の節を直した。決まりと今の実装が違うところは、「Go に置き換えたあと」と「今の実装」に分けて書き、「今の実装」は develop（d49a4ba）のコードで確かめた）。2026-12-24（天気の呼び出し回数の上限に届いたときの扱いと、Geocoding の `OVER_DAILY_LIMIT` の分類、`RATE_LIMITED` の画面の文言を足した。`/api/conditions/tide` と `/api/scores` が受け付ける入力の形の節を足した）。2026-12-22（`POST /api/favorites`、`POST /api/auth/verify-email`、Auth.js の `POST /api/auth/*` の本文の大きさの上限と、proxy が読む本文の大きさの上限を足した）。2026-12-06（#536 で、Fishing-api（Go）への中継の節を足した。#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した。#546 で、DB の接続とクエリのタイムアウト、`Query read timeout` と時間切れの `P2028` の判定を足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
+> - **最終確認**: 2026-12-30（#583 で、場所の検索の画面が、応答の文ではなく、共通関数がステータスで選んだ文を出すことを反映した）。2026-12-29（中継の失敗の応答を ADR-014 に合わせ、Go への中継の節と、決まりと今の実装の違いの表を直した。src/lib/api/fishingApiRelay.ts と突き合わせた）。2026-12-28（[ADR-014](../adr/014-error-response-contract.md) に合わせて、「エラーの分類と扱い」の表と、Go への中継の節を直した。決まりと今の実装が違うところは、「Go に置き換えたあと」と「今の実装」に分けて書き、「今の実装」は develop（d49a4ba）のコードで確かめた）。2026-12-24（天気の呼び出し回数の上限に届いたときの扱いと、Geocoding の `OVER_DAILY_LIMIT` の分類、`RATE_LIMITED` の画面の文言を足した。`/api/conditions/tide` と `/api/scores` が受け付ける入力の形の節を足した）。2026-12-22（`POST /api/favorites`、`POST /api/auth/verify-email`、Auth.js の `POST /api/auth/*` の本文の大きさの上限と、proxy が読む本文の大きさの上限を足した）。2026-12-06（#536 で、Fishing-api（Go）への中継の節を足した。#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した。#546 で、DB の接続とクエリのタイムアウト、`Query read timeout` と時間切れの `P2028` の判定を足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
 
 ## 概要
 
@@ -10,7 +10,7 @@
 
 **この文書は2つの時点を書く。** API を Go（Fishing-api）に置き換えたあとの決まりは [ADR-014](../adr/014-error-response-contract.md) で、ほかの節の多くは今の Next の実装（`src/`）の説明である。両方が出る所では、「Go に置き換えたあとの決まり」と「今の実装」を見出しか行頭で分けて書く。今の実装が決まりと違う所は、「エラーの分類と扱い」の「決まりと今の実装の違い」にまとめた。
 
-Go に置き換えるか、中継を直すまで、今の Next のテストの期待値は「今の実装」から取る。
+Go に置き換えるまで、今の Next のテストの期待値は「今の実装」から取る。中継（Go への呼び出し）は ADR-014 に合わせたので、そのテストの期待値は「Fishing-api（Go）への中継」の節から取る。
 
 `src/lib/api/` に実装したエラーハンドリング機構の使用方法を説明します。クライアントは `@/lib/api/client`、`ApiError` と `ApiErrorType` は `@/lib/api/types` から import します。
 
@@ -401,7 +401,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 - `/dashboard` の描画で受けた上流の障害と、地点の解決の DB 障害は、HTTP 200 の画面で返す（ログは `API_ERROR` と `DB_ERROR`）。5xx の割合には数えられない
 - そのうち本文の検証で弾いたもの（502）は、上流のエラー率でも成功として数える（[observability.md](./observability.md)）。どの率にも入らず、`API_ERROR` のログでだけ分かる
 - 想定外を 500 以外で返さない。異常を 500 で返さない。この2つが逆になると、通知が鳴るべきでないときに鳴り、鳴るべきときに鳴らない
-- 設定の誤り（API キーの未設定など）は、人が直すものなので、今の実装では異常（②）として扱い、`error` を出す。ADR-014 は、外部サービスに API キーを断られたものを ③（500）にする。キーや必須の環境変数が無いときは、Go が起動しないので応答の話に入らない（[決まりと今の実装の違い](#決まりと今の実装の違い)）
+- 設定の誤り（API キーの未設定など）は、人が直すものなので、今の実装では異常（②）として扱い、`error` を出す。ADR-014 は、外部サービスに API キーを断られたものを ③（500）にする。キーや必須の環境変数が無いときは、Go が起動しないので応答の話に入らない（[決まりと今の実装の違い](#決まりと今の実装の違い)）。例外として、中継の設定の誤りは 500（③）にする
 
 画面（ブラウザ）の例外は、想定外に入る。ブラウザの `logger` は console に出すだけでサーバーに届かない。そこで、画面の例外は `reportClientError`（`src/lib/clientErrors.ts`）でサーバーの受け口（`POST /api/client-errors`）に送り、サーバーの構造化ログ（`error`）に残す。
 
@@ -416,7 +416,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 
 ### 決まりと今の実装の違い
 
-「Go に置き換えたあとの決まり」に今の実装がまだ合っていない所。Go に置き換えるまで、各行は今の実装のままである。「今の実装」は、2026-12-28 の develop（d49a4ba）のコードで確かめた。
+「Go に置き換えたあとの決まり」に今の実装がまだ合っていない所。Go に置き換えるまで、各行は今の実装のままである。「今の実装」は、2026-12-28 の develop（d49a4ba）のコードで確かめた。中継の分は、そのあと 2026-12-29 の PR #658 で変えた。
 
 | 項目 | 決まり（ADR-014） | 今の実装 |
 |---|---|---|
@@ -434,17 +434,13 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | 利用者が取り消した要求 | 分類の前に外し、INFO で 1 行（499） | 特別扱いは無い（`client.ts` が `AbortError` を `TIMEOUT` にするのは、自分の期限切れのとき） |
 | 画面の文の選び方 | `type`、なければステータス。4xx の既定の文と、通信が切れたときの既定の文を置く | 場所の検索は、決まりのとおり（`src/hooks/useLocationSearch.ts` が `src/lib/api/apiRequest.ts` の `requestApi` を使う）。ほかの画面は、画面ごとにステータスかエラーの種類で選び、`type` は読まない |
 | 通知 | ADR-005 の 5xx の割合の通知を、この決まりの分け方に置き換える。通知を作るときに ADR-005 と [observability.md](./observability.md) も直す。新しい通知ができるまで、今の通知は残す | ADR-005 の 5xx 率・外部 API エラー率のまま。通知の経路はまだ無い（#283・#284） |
-| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 502 |
-| Go が決まりに無いステータス（403・3xx など）を返した | 画面には 500（③）。Go のステータスはログに残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す（下の「Fishing-api（Go）への中継」） |
-| Go の 401（内部トークンの食い違い） | 画面には 500（③）。Go の `instance` を残す | 502（`SERVER_ERROR`）。`goStatus` をログに残す。Go の本文は入れない |
+| 必須の環境変数や API キーが無いとき | 応答の前の話。Go はエラーログを出し、起動しない（Fishing-api #91、2026-12-19 のオーナーの決定）。応答は決めない。キーが間違っている・取り消されたときは、「API キーや送り方を断られた」の 500 | Next は、天気の API キーが無いとき 503（`API_NOT_CONFIGURED`。`/api/weather`、`/api/scores`）、場所の検索の API キーが無いとき `/api/locations/search` が 503（同じ `code`）を返す。決まりに合わせて変えることはしない。中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）の誤りは、起動時でなく呼ぶときに 500 |
 
 DB に届かない失敗の 503（`DB_UNAVAILABLE`）、外部サービスの時間切れの 504、本文が JSON として読めない上流の 502（自動でやり直さない）は、決まりと同じ。
 
 ## Fishing-api（Go）への中継
 
 Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）。決めた理由は Fishing-api の [ADR 0009](https://github.com/kazumadev619-dev/Fishing-api/blob/main/docs/adr/0009-phase4-deployment-and-internal-token.md) にある。エラーの応答の決まりは [ADR-014](../adr/014-error-response-contract.md)。今は共通部分（`src/lib/api/internalToken.ts`、`src/lib/api/fishingApiRelay.ts`）だけがあり、呼び出す Route Handler は無い（weather と tide の切り替えは #537）。
-
-この節の「応答」は、「今の実装」と「Go に置き換えたあとの決まり」を分けて書く。前者は ADR-014 の決まりにまだ合っていない。
 
 ### 内部トークン
 
@@ -459,37 +455,23 @@ Next の Route Handler が Go を呼ぶときの決まり（#536、2026-12-06）
 
 要求ごとに作る。`INTERNAL_TOKEN_SECRET` は起動時には必須にしない。
 
-### 応答（今の実装）
+### 応答
 
-期限は 10 秒で、本文の読み取りまで含む。やり直しはしない。リダイレクトは追わない（`src/lib/api/fishingApiRelay.ts`）。
+期限は 12 秒で、本文の読み取りまで含む。Go の全体の上限（10 秒。ADR-014 の5節）より長くし、Go の 504 と番号を受け取れるようにする。やり直しはしない。リダイレクトは追わない（`src/lib/api/fishingApiRelay.ts`）。
 
 | Go の結果 | Next の応答 | ログ |
 |---|---|---|
 | 200・400・404・405・409・413・422・429 | ステータス、本文、`Content-Type`、`Cache-Control`、`Retry-After`、`Allow` をそのまま返す | 出さない。ただし、`Content-Type` が `application/problem+json` でない（`; charset=…` と大文字小文字の違いは問わない）404・405 は、`error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
-| 500・502・503・504 | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`） |
-| それ以外（401・403・3xx など） | 502（`SERVER_ERROR`、`retryable: false`） | `error`（`goStatus` に Go のステータス） |
-| 繋がらない、本文の途中で切れる | 502（`NETWORK_ERROR`） | `error`（原因のコードがあれば `causeCode`） |
-| 期限切れ | 504（`TIMEOUT`） | `error` |
-| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 502（`SERVER_ERROR`、`retryable: false`） | `error`（変数名を含む。値は出さない） |
+| 500・502・503・504 で、`application/problem+json` の本文に `/errors/{番号}` の形の `instance` がある | 同上 | `error`（`type: 'API_ERROR'`、`endpoint`、`goStatus`、`reference`） |
+| 500・502・503・504 で、上の形でない | ステータスと `Retry-After` を残し、本文は Next が作り直す。番号は、Go の `instance` が読めればそれ、読めなければ Next のもの | 同上に、作り直した理由（`rebuilt`: `not_problem_json` か `no_valid_instance`）を足す。Go の本文は書かない |
+| それ以外（401・403・3xx など） | 500。番号は、Go の `instance` が読めればそれ、読めなければ Next のもの。Go の本文はほかに入れない | `error`（`goStatus`、`reference`） |
+| 繋がらない、本文の途中で切れる | 502 | `error`（`reference`。原因のコードがあれば `causeCode`。例外の文は書かない） |
+| 期限切れ | 504 | `error`（`reference`） |
+| `INTERNAL_TOKEN_SECRET` が無いか 32 バイト未満、`FISHING_API_BASE_URL` が無いか、http(s) の URL でないか、認証情報・空白・制御文字・`?`・`#` を含む | Go を呼ばず 500 | `error`（`reference` と変数名を含む。値は出さない） |
 
-401 は OpenAPI にあるが、内部トークンの誤りなので、画面には返さない。今は 502 にして、Go の本文は入れない。Next が作る応答の文言は、`getErrorMessage` の固定文言（`src/lib/apiErrorUtils.ts`）。自動で Next の実装には戻さない。
+Next が作る応答は `application/problem+json` で、項目は `type`（`about:blank`）、`title`（ステータスの名前）、`status`、`instance` だけである。内部の接続先、設定の名前、例外の文は入れない。番号は Next の trace_id で、トレースを送らない環境では乱数にする。同じ番号を、ログの `reference` に書く。自動で Next の実装には戻さない。
 
 呼び出し側のコードの誤り（Go を呼ばない、呼び出しの前後で例外、`userId` が空）は、502 にせず例外を投げる（想定外のエラーとして 500）。
-
-### 応答（Go に置き換えたあとの決まり）
-
-上の表の、今の実装と違う所（ADR-014 の「結果」と4節）。
-
-| Go の結果 | Next の応答 |
-|---|---|
-| 401（内部トークンの食い違い） | 500（③）に変える。Go の `instance` をそのまま残し、画面の番号から Go のログを引けるようにする。Go のステータスはログに残す |
-| 決まりに無いステータス（403・3xx など） | 画面には 500（③）。Go のステータスはログに残す。今は 502 |
-| 待つ時間 | Next が Go を待つ時間は、Go の全体の上限（ADR-014 の5節）より長くする。今は 10 秒で、その上限と同じ |
-
-まだ決まっていないこと（どちらも、中継を直す PR で決める）:
-
-- Next が作る 500（決まりに無いステータスを変えたとき、Go につながらないときなど、Go の `instance` が無いもの）の、お問い合わせ番号をどうするか
-- 中継の設定（`INTERNAL_TOKEN_SECRET`、`FISHING_API_BASE_URL`）が無いか誤っているときの扱い。ADR-014 の「起動しない」は Go だけの話で、今の Next は呼ぶたびに 502 を返す
 
 Go の仕様（`openapi/fishing-api.yaml`）は、今は `application/json` で、応答のステータスは 400・401・500・502・503・504。例外は、`/api/locations/search`（400・401・500・502・504で、503 は無い）と、`/api/ports`（401・500・503）。エラーの形を problem+json に直し、Next の写しと型（`src/lib/api/fishing-api.gen.ts`）も取り直す（ADR-014 の「結果」）。
 

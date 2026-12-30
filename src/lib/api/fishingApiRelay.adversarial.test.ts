@@ -2,7 +2,7 @@
  * 中継の反証テスト（#536、実装者とは別のエージェントが作成）。
  * 期待値の出どころ: issue #536、Fishing-api の ADR 0009「内部トークン」「中継の失敗と戻し方」、
  * docs/reference/api-error-handling.md#fishing-apigoへの中継。
- * Next が作る 502（401 など）の retryable はオーナー判断待ちなので、ここでは固定しない。
+ * Next が作る本文とステータスは ADR-014。
  */
 import { createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -36,8 +36,8 @@ afterEach(async () => {
   }
 });
 
-const relay = (userId = USER_A, errorFields?: Record<string, unknown>) =>
-  relayToFishingApi({ userId, endpoint: '/api/weather', errorFields }, (go) =>
+const relay = (userId = USER_A) =>
+  relayToFishingApi({ userId, endpoint: '/api/weather' }, (go) =>
     go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
   );
 
@@ -78,7 +78,7 @@ describe('実際の HTTP サーバーを相手にした中継', () => {
 
       const response = await relay();
 
-      expect(response.status).toBe(502);
+      expect(response.status).toBe(500);
       expect(response.headers.has('location')).toBe(false);
       expect(leaked).toEqual([]);
     },
@@ -134,30 +134,27 @@ describe('実際の HTTP サーバーを相手にした中継', () => {
   });
 
   // 4xx のヘッダーが先に届いていても、本文が欠けたら Go の応答として返さない
-  it.each([200, 429])(
-    '%i の本文の途中で接続が切れたら、欠けた本文を返さず 502 NETWORK_ERROR',
-    async (status) => {
-      const go = await listen((_req, res) => {
-        res.writeHead(status, {
-          'content-type': 'application/problem+json',
-          'content-length': '100',
-          'retry-after': '30',
-        });
-        res.write('{"partial-marker":', () => res.destroy());
+  it.each([200, 429])('%i の本文の途中で接続が切れたら、欠けた本文を返さず 502', async (status) => {
+    const go = await listen((_req, res) => {
+      res.writeHead(status, {
+        'content-type': 'application/problem+json',
+        'content-length': '100',
+        'retry-after': '30',
       });
-      vi.stubEnv('FISHING_API_BASE_URL', go);
+      res.write('{"partial-marker":', () => res.destroy());
+    });
+    vi.stubEnv('FISHING_API_BASE_URL', go);
 
-      const response = await relay();
+    const response = await relay();
 
-      expect(response.status).toBe(502);
-      expect(response.headers.has('retry-after')).toBe(false);
-      const body = await response.text();
-      expect(JSON.parse(body)).toMatchObject({ code: 'NETWORK_ERROR' });
-      expect(body).not.toContain('partial-marker');
-    },
-  );
+    expect(response.status).toBe(502);
+    expect(response.headers.has('retry-after')).toBe(false);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({ status: 502 });
+    expect(body).not.toContain('partial-marker');
+  });
 
-  it('閉じたポートは 502 NETWORK_ERROR で、原因のコードを残す', async () => {
+  it('閉じたポートは 502 で、原因のコードを残す', async () => {
     const go = await listen(() => {});
     const server = servers.pop() as Server;
     await new Promise((resolve) => server.close(resolve));
@@ -166,7 +163,7 @@ describe('実際の HTTP サーバーを相手にした中継', () => {
     const response = await relay();
 
     expect(response.status).toBe(502);
-    expect(await response.json()).toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(await response.json()).toMatchObject({ status: 502 });
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ causeCode: 'ECONNREFUSED' }),
       expect.any(String),
@@ -227,14 +224,14 @@ describe('内部トークンは要求ごとに作る（ADR 0009）', () => {
   });
 });
 
-describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
+describe('期限は要求ごとに、本文まで含めて 12 秒', () => {
   // 中止の合図は init から直接取る。new Request() の signal は、GC が走ると合図を受け取れないことがある
   const stalledBody = (signal: AbortSignal) =>
     new ReadableStream({
       start: (c) => signal.addEventListener('abort', () => c.error(signal.reason)),
     });
 
-  it('ヘッダーが 6 秒で届いても、期限は延びず、開始から 10 秒で 504', async () => {
+  it('ヘッダーが 6 秒で届いても、期限は延びず、開始から 12 秒で 504', async () => {
     vi.useFakeTimers();
     const called = Promise.withResolvers<void>();
     vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -249,7 +246,7 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
       status = r.status;
     });
     await called.promise;
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(12_000);
 
     expect(status).toBe(504);
     await pending;
@@ -276,7 +273,7 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
     const second = start('second');
     await called.promise;
 
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(status).toEqual({ first: 504 });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(status).toEqual({ first: 504, second: 504 });
@@ -285,9 +282,9 @@ describe('期限は要求ごとに、本文まで含めて 10 秒', () => {
 });
 
 describe('画面へ返すもの', () => {
-  // ADR-014: 200・400・500・502・503・504 と 404・405・409・413・422・429 のほかは通さない
+  // ADR-014: 200・400・500・502・503・504 と 404・405・409・413・422・429 のほかは通さず、500
   it.each([204, 206, 304, 401, 402, 403, 418, 499, 505, 599])(
-    'ほかのステータス %i は、本文もヘッダーも引き継がず 502',
+    'ほかのステータス %i は、本文もヘッダーも引き継がず 500',
     async (status) => {
       const nullBody = status === 204 || status === 304;
       vi.stubGlobal(
@@ -307,7 +304,7 @@ describe('画面へ返すもの', () => {
 
       const response = await relay();
 
-      expect(response.status).toBe(502);
+      expect(response.status).toBe(500);
       for (const name of [
         'cache-control',
         'set-cookie',
@@ -318,7 +315,7 @@ describe('画面へ返すもの', () => {
         expect(response.headers.has(name), name).toBe(false);
       }
       const body = await response.text();
-      expect(JSON.parse(body)).toMatchObject({ code: 'SERVER_ERROR' });
+      expect(JSON.parse(body)).toMatchObject({ status: 500 });
       expect(body).not.toContain('go-body-marker');
     },
   );
@@ -329,10 +326,10 @@ describe('画面へ返すもの', () => {
       let token = '';
       vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         token = tokenOf(input, init);
-        return new Response('{"a":1}', {
+        return new Response('{"instance":"/errors/abc"}', {
           status,
           headers: {
-            'content-type': 'application/json',
+            'content-type': 'application/problem+json',
             'set-cookie': 'session=go',
             location: 'http://elsewhere.test/',
             'x-internal-token': token,
@@ -341,10 +338,10 @@ describe('画面へ返すもの', () => {
         });
       });
 
-      const response = await relay(USER_A, { success: false });
+      const response = await relay();
 
       expect([...response.headers.keys()]).toEqual(['content-type']);
-      expect(await response.text()).toBe('{"a":1}');
+      expect(await response.text()).toBe('{"instance":"/errors/abc"}');
     },
   );
 
@@ -353,31 +350,20 @@ describe('画面へ返すもの', () => {
     vi.stubGlobal(
       'fetch',
       async () =>
-        new Response('{}', { status, headers: { 'content-type': 'application/problem+json' } }),
+        new Response('{"instance":"/errors/abc"}', {
+          status,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
     );
 
     expect((await relay()).status).toBe(status);
 
     expect(vi.mocked(logger.error).mock.calls).toEqual([
-      [{ type: 'API_ERROR', endpoint: '/api/weather', goStatus: status }, expect.any(String)],
+      [
+        { type: 'API_ERROR', endpoint: '/api/weather', goStatus: status, reference: 'abc' },
+        expect.any(String),
+      ],
     ]);
-  });
-
-  // weather の応答の形（success: false）は、どの失敗でも保つ
-  it.each([
-    ['設定の誤り', 502, () => vi.stubEnv('INTERNAL_TOKEN_SECRET', '')],
-    [
-      '接続の失敗',
-      502,
-      () => vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed'))),
-    ],
-  ])('%s でも、呼び出し元の追加の項目が入る', async (_name, status, arrange) => {
-    arrange();
-
-    const response = await relay(USER_A, { success: false });
-
-    expect(response.status).toBe(status);
-    expect(await response.json()).toMatchObject({ success: false });
   });
 });
 
