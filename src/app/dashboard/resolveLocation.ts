@@ -87,6 +87,12 @@ export async function resolveLocation(
   }
 }
 
+// 文字列の全体を数として読む。parseFloat は「35,68」を 35 と読み、違う地点になる。
+// Number は空と空白だけの値を 0 と読むので、先に弾く。同じ名前が2回ある URL では、値が配列で届く
+function parseCoordinate(value: unknown): number {
+  return typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+}
+
 // パターン0〜2は、読めなければ理由を返す。既定の地点に落とすと、頼んだ地点と違う
 // スコアを黙って出すことになる。DB 障害だけは投げ直し、page.tsx が再試行の画面にする（#482、#583）
 async function resolveFromSearchParams(
@@ -197,8 +203,8 @@ async function resolveFromSearchParams(
   // パターン2: lat&lng指定。片方だけのときも、形の違う座標として扱う
   if (searchParams.lat || searchParams.lng) {
     try {
-      const lat = parseFloat(searchParams.lat ?? '');
-      const lng = parseFloat(searchParams.lng ?? '');
+      const lat = parseCoordinate(searchParams.lat);
+      const lng = parseCoordinate(searchParams.lng);
 
       // バリデーション
       if (

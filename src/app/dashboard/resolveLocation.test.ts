@@ -184,11 +184,35 @@ describe('resolveLocation（?lat=&lng=）', () => {
   it.each([
     ['範囲外', { lat: '999', lng: '139.767' }],
     ['数でない', { lat: 'abc', lng: '139.767' }],
+    // 前の部分だけを読むと、違う地点になる
+    ['数のあとに文字', { lat: '35abc', lng: '139.767' }],
+    ['小数点がカンマ', { lat: '35,68', lng: '139.767' }],
+    ['lng の数のあとに文字', { lat: '35.6667', lng: '139abc' }],
+    // 0 と読むと、違う地点になる
+    ['lat が空', { lat: '', lng: '139.767' }],
+    ['lng が空白だけ', { lat: '35.6667', lng: ' ' }],
     ['lat だけ', { lat: '35.6667' }],
     ['lng だけ', { lng: '139.767' }],
   ])('座標の形が違えば（%s）、読めなかったことを返す（ADR-015 の4節）', async (_, params) => {
     expect(await resolveLocation(params)).toBe('unreadable');
     expect(findNearestPort).not.toHaveBeenCalled();
+  });
+
+  it('同じ名前の座標が2回ある URL は、読めなかったことを返し、error は残さない', async () => {
+    const params = { lat: ['35.6667', '35.3005'], lng: '139.767' } as unknown;
+
+    expect(await resolveLocation(params as DashboardSearchParams)).toBe('unreadable');
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('0 は座標として読む', async () => {
+    vi.mocked(findNearestPort).mockResolvedValueOnce(ENOSHIMA_PORT as unknown as NearestPort);
+
+    expect(await resolveLocation({ lat: '0', lng: '0' })).toMatchObject({
+      latitude: 0,
+      longitude: 0,
+      portCode: '19',
+    });
   });
 
   it('近い港が無ければ、読めなかったことを返す（ADR-015 の4節）', async () => {

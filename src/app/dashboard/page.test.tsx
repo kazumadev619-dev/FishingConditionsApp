@@ -281,7 +281,8 @@ describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handlin
     });
   });
 
-  // 仕様: ADR-014 の4節の表。500 は待っても直らないので再試行を出さない。上流の 408 は 502 とする
+  // 仕様: ADR-014 の4節の表。500 は待っても直らないので再試行を出さない。上流の 408 は 502 とする。
+  // 「API キーの設定なし」は表に無い。待っても直らないので 500 と同じ画面にする（オーナーに確かめる）
   // （docs/reference/api-error-handling.md の「`/dashboard` のページ全体の失敗」）
   it.each([
     ['時間切れ', ApiErrorType.TIMEOUT, undefined, TEMPORARY, true],

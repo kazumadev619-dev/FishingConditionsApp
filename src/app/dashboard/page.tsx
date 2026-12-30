@@ -29,8 +29,9 @@ function failureScreen(status: number) {
 function handleUpstreamFailure(reason: unknown) {
   if (!(reason instanceof ApiError)) throw reason;
   logApiError(reason, { endpoint: '/dashboard' });
-  // ADR-014 の4節: キーや送り方を断られた 4xx と、キーの設定なしは 500（待っても直らない）。
-  // ほかは 502〜504 で、画面はどれも同じなので 502 にまとめる。上流の 408 も、自動でやり直す失敗なので 502 とする
+  // キーや送り方を断られた 4xx は 500（ADR-014 の4節）。上流の 408 は、自動でやり直す失敗なので除く。
+  // キーの設定なしは ADR-014 の表に無い。待っても直らないので 500 と同じ画面にする（オーナーに確かめる）。
+  // ほかは 502〜504 で、画面はどれも同じなので 502 にまとめる
   const needsDeveloper = reason.type === ApiErrorType.CLIENT_ERROR && reason.statusCode !== 408;
   return failureScreen(needsDeveloper ? 500 : 502);
 }
