@@ -236,8 +236,20 @@ describe('お気に入りの一覧の失敗は、決めた文と、再試行の�
   });
 });
 
+it('お問い合わせ番号の付いた 503 では、番号も渡す（#583 の 39-2、ADR-014 の2節）', async () => {
+  const state = await load(
+    async () =>
+      new Response(JSON.stringify({ type: 'about:blank', instance: '/errors/a1b2c3d4' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/problem+json' },
+      }),
+  );
+
+  expect(state.error?.reference).toBe('a1b2c3d4');
+});
+
 // 期待値の出どころ: #583 のオーナー決定（0件ではなく 500 と同じ失敗。ログを1行残し、値は入れない）
-describe('200 でも一覧が配列でなければ、500 と同じ失敗にする (#583)', () => {
+describe('200 でも一覧が配列でないか、行が壊れていれば、500 と同じ失敗にする (#583)', () => {
   it.each([
     '',
     'null',
@@ -246,6 +258,8 @@ describe('200 でも一覧が配列でなければ、500 と同じ失敗にす�
     '{"favorites":null}',
     '{"favorites":{"name":"秘密の釣り場"}}',
     '{"favorites":"秘密の釣り場"}',
+    '{"favorites":[null]}',
+    '{"favorites":[{}]}',
   ])('本文が %j', async (body) => {
     const state = await load(async () => new Response(body, { status: 200 }));
 

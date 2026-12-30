@@ -66,9 +66,9 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
       return;
     }
     const favorites = result.data?.favorites;
-    if (!Array.isArray(favorites)) {
-      // 200 でも一覧が無ければ、0件ではなく想定外の失敗として 500 と同じ扱いにする
-      logger.error({ url: '/api/favorites' }, 'API success response had no favorites array');
+    if (!Array.isArray(favorites) || favorites.some((fav) => typeof fav?.locationId !== 'string')) {
+      // 200 でも一覧が無いか行が壊れていれば、0件ではなく想定外の失敗として 500 と同じ扱いにする
+      logger.error({ url: '/api/favorites' }, 'API success response had no valid favorites array');
       const { message, canRetry } = getFailureMessage({ status: 500 });
       show([], { message, canRetry, errors: [] });
       return;
