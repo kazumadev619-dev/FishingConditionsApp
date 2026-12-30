@@ -4,6 +4,7 @@
 import { Anchor, Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
+import { ErrorNotice } from '@/components/molecules/ErrorNotice';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
@@ -22,7 +23,7 @@ interface PortSelectionTabProps {
 
 export function PortSelectionTab({ onPortSelect }: PortSelectionTabProps) {
   const router = useRouter();
-  const { allPorts, prefectures, isLoading, error } = usePortsData();
+  const { allPorts, prefectures, isLoading, error, retry } = usePortsData();
   const [selectedPrefecture, setSelectedPrefecture] = useState<string>('');
   const [selectedPortId, setSelectedPortId] = useState<string>('');
 
@@ -80,7 +81,12 @@ export function PortSelectionTab({ onPortSelect }: PortSelectionTabProps) {
       )}
 
       {error && (
-        <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</div>
+        <ErrorNotice
+          variant="section"
+          message={error.message}
+          reference={error.reference}
+          onRetry={error.canRetry ? retry : undefined}
+        />
       )}
 
       {!isLoading && filteredPorts.length > 0 && (
