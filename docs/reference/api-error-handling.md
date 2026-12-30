@@ -305,7 +305,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | `/api/scores` | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
 | `/api/conditions/tide`（tide736） | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
 | `/api/locations/search`（Geocoding） | HTTP 502。`code` は上流の分類に従う（`RATE_LIMITED` / `CLIENT_ERROR` / `SERVER_ERROR`）、`error` は `getErrorMessage` の固定文言。`RATE_LIMITED` だけは、待つ時間を言い切らない「ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。」にする。検索の画面は、`RATE_LIMITED` で `error` が空でない文字列のときこの文言を出し、ほかのエラーの応答では「検索に失敗しました」（401 は「ログインが必要です」）を出す |
-| `/` | `try/catch` が無いので、`app/error.tsx` の画面（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」）。HTTP は 500 |
+| `/` | `src/proxy.ts` が `/dashboard` か `/login` へ転送するので、通常は届かない。`page.tsx` に `try/catch` は無く、描画で失敗すれば `app/error.tsx` が受ける（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」） |
 | `/dashboard` | `page.tsx` が天気・潮汐の `ApiError` を受け、`API_ERROR` のログ（`endpoint: '/dashboard'`）を残して、「一時的に利用できません」と「再試行」ボタン（サーバーの描画をやり直す）を描く。`RATE_LIMITED` のときは、画面の説明文を `getErrorMessage` の文言（数分後にお試しください）にする。HTTP は 200。`ApiError` でない例外は投げて、`dashboard/error.tsx` が受ける（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」） |
 
 アプリ側の[天気の呼び出し回数の上限](./api-integration.md#天気の呼び出し回数の上限)に届いたときは、上流を呼ばずに `createApiError(429, …)` を投げる。上流が 429 を返したときと同じ `RATE_LIMITED` で、`/api/weather` と `/api/scores` は HTTP 502、`/dashboard` は上の表の画面になる。上流の 429 とは、`error` ログの `message` が `OpenWeatherMap call limit reached in this app` であることで見分ける。
@@ -421,10 +421,12 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | 失敗した場所 | 受ける画面 |
 |---|---|
 | root layout（`src/app/layout.tsx`）と、`src/app/error.tsx` 自身 | `src/app/global-error.tsx` |
-| `/dashboard` のレイアウト（ヘッダー、サイドバー）と、`/dashboard` 以外のページ（`/`、`/login`、`/register`、`/auth/*`） | `src/app/error.tsx` |
+| `/dashboard` のレイアウト（ヘッダー、サイドバー）と、`/dashboard` 以外のページ（`/login`、`/register`、`/auth/*`。`/` は転送されるので、通常は届かない） | `src/app/error.tsx` |
 | `/dashboard` のページ | `src/app/dashboard/error.tsx`（ヘッダーとサイドバーは残る） |
 
 3つとも「サーバーで問題が発生しました。」を出し、「再試行」は出さない。Next.js の `digest` があるときだけ「エラーID: …」を出す。例外の文は出さない。
+
+`/dashboard` のエラー画面は、別の地点を選ぶと（URL のクエリが変わると）外れ、選んだ地点を描き直す。
 
 ### 決まりと今の実装の違い
 

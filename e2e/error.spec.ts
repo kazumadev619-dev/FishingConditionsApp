@@ -1,4 +1,4 @@
-import { expect, getPortId, test } from './fixtures';
+import { expect, expectDashboard, getPortId, test } from './fixtures';
 
 test.describe('上流 API エラー時の表示（docs/reference/api-error-handling.md）', () => {
   test('E2E-ERR-01 上流 API が失敗したときエラー画面が表示され、上流の応答本文は漏れない（docs/reference/api-error-handling.md）', async ({
@@ -42,5 +42,53 @@ test.describe('上流 API エラー時の表示（docs/reference/api-error-handl
     });
     await expect(retryButton).toBeVisible();
     await assertNoLeakedErrorDetails();
+  });
+
+  test('E2E-ERR-02 想定外の例外のエラー画面から別の地点を選ぶと、その地点に切り替わる（docs/reference/api-error-handling.md, #583）', async ({
+    authenticatedPage: page,
+  }) => {
+    // scripts/perf/stub.mjs で 0,22（床丹島）と 0,23（吉野浜）は日ごとの潮汐が空になり、描画が例外で終わる
+    const failingPortId = await getPortId('0', '22');
+    let reports = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/client-errors') reports += 1;
+    });
+    const errorMessage = page.getByRole('main').getByText('サーバーで問題が発生しました。');
+    const selectPort = async (name: string) => {
+      await page.getByRole('combobox', { name: '港' }).click();
+      await page.getByRole('option', { name, exact: true }).click();
+    };
+    // 1回の失敗で記録は1件。エラー画面を外して出し直すことを繰り返すと、件数が増え続ける
+    const expectFailure = async (count: number) => {
+      await expect(errorMessage).toBeVisible();
+      await expect.poll(() => reports).toBe(count);
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(reports).toBe(count);
+    };
+
+    await page.goto(`/dashboard?portId=${failingPortId}`);
+    await expectFailure(1);
+    await expect(page.getByRole('button', { name: '再試行' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '港' }).click();
+    await page.getByRole('combobox', { name: '都道府県' }).click();
+    await page.getByRole('option', { name: '千島列島' }).click();
+
+    // 切り替えた先も失敗する。最初に失敗した地点に戻しても、もう一度描き直す
+    await selectPort('吉野浜');
+    await expectFailure(2);
+    await selectPort('床丹島');
+    await expect(page).toHaveURL(`/dashboard?portId=${failingPortId}`);
+    await expectFailure(3);
+
+    await page.getByRole('combobox', { name: '都道府県' }).click();
+    await page.getByRole('option', { name: '神奈川県' }).click();
+    await selectPort('江ノ島');
+
+    await expect(page.getByRole('heading', { name: '江ノ島 の釣り条件' })).toBeVisible();
+    await expect(errorMessage).toHaveCount(0);
+    await expectDashboard(page);
+    expect(reports).toBe(3);
   });
 });

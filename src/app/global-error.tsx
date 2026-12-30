@@ -7,7 +7,7 @@ import { ServerErrorScreen } from './ServerErrorScreen';
 /** root layout が壊れたときの画面。root layout の代わりに出るので、html・body・CSS・題名を自分で持つ */
 export default function GlobalError({ error }: { error: unknown }) {
   useEffect(() => {
-    // error.tsx と同じ理由で、window の error に流す
+    // error.tsx と同じ理由で、window の error に流す。本番では、これで記録が1件になる
     reportError(error);
   }, [error]);
 

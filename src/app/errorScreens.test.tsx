@@ -11,6 +11,8 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   useEffect: (effect: () => void) => effect(),
 }));
+// 地点を切り替えたときに画面が外れることは、E2E-ERR-02 で確かめる
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/clientErrors', () => ({ reportClientError: vi.fn() }));
 
 const reportError = vi.fn();
@@ -28,7 +30,8 @@ const screens = [
 
 // 期待値の出どころは ADR-015 の2節（500 の文）と5節
 describe.each(screens)('%s（ADR-015 の5節）', (_name, Screen) => {
-  const render = (error: unknown) => renderToStaticMarkup(<Screen error={error} />);
+  const render = (error: unknown) =>
+    renderToStaticMarkup(<Screen error={error} reset={() => {}} />);
 
   it('500 と同じ文を出し、再試行は出さない', () => {
     const html = render(new Error('boom'));
@@ -84,7 +87,7 @@ describe('例外の記録（#247。画面を足しても、記録の動きは変
   });
 
   it('dashboard/error.tsx は dashboard-error として送り、window の error には流さない', () => {
-    renderToStaticMarkup(<DashboardError error={error} />);
+    renderToStaticMarkup(<DashboardError error={error} reset={() => {}} />);
 
     expect(reportClientError).toHaveBeenCalledWith(error, 'dashboard-error');
     expect(reportError).not.toHaveBeenCalled();
