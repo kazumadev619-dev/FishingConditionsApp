@@ -204,6 +204,7 @@ describe('requestApi: 今の Next の形（Go に置き換えたら消す）', (
       message,
       canRetry: false,
       errors: [],
+      ...(status === 404 && { notFound: true }),
     });
   });
 
@@ -263,9 +264,17 @@ describe('requestApi: 読めない本文・想定外の型', () => {
     expect(failure).toEqual({ message: TEMPORARY, canRetry: true, errors: [] });
   });
 
-  it('content-type が無い 404 も、ステータスで選ぶ', async () => {
-    expect(await failureOf(new Response('nope', { status: 404 }))).toMatchObject({
+  // 自分たちの API の 404 とは見分ける（notFound を付けない。#583）
+  it.each([
+    ['content-type が無い 404', undefined],
+    ['HTML の 404', 'text/html'],
+    ['application/json と名乗って壊れた 404', 'application/json'],
+  ])('%s も、ステータスで選ぶ', async (_name, type) => {
+    const headers = type ? { 'content-type': type } : undefined;
+    expect(await failureOf(new Response('nope', { status: 404, headers }))).toEqual({
       message: '見つかりませんでした。',
+      canRetry: false,
+      errors: [],
     });
   });
 

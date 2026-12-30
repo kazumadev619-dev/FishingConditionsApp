@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useFavoritesFetch } from '@/hooks/useFavoritesFetch';
 import { useFavoritesOptimistic } from '@/hooks/useFavoritesOptimistic';
-import type { ApiFailure } from '@/lib/api/apiRequest';
+import type { ApiFailure, ApiResult } from '@/lib/api/apiRequest';
 import type { FavoriteLocation, FavoriteRequest } from '@/types/favorites';
 
 interface FavoritesContextValue {
@@ -11,8 +11,9 @@ interface FavoritesContextValue {
   isLoading: boolean;
   error: ApiFailure | null;
   /** お気に入り追加。成功時は登録されたlocationIdを返す */
-  addFavorite: (request: FavoriteRequest) => Promise<string>;
-  removeFavorite: (locationId: string) => Promise<void>;
+  addFavorite: (request: FavoriteRequest) => Promise<ApiResult<string>>;
+  /** お気に入り削除。失敗したときだけ、その失敗を返す */
+  removeFavorite: (locationId: string) => Promise<ApiFailure | null>;
   isFavorite: (locationId: string) => boolean;
   refetch: () => void;
 }

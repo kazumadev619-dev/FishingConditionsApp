@@ -75,3 +75,16 @@ export const Loaded: Story = {
     ],
   },
 };
+export const RemoveFailed: Story = {
+  args: {
+    ...Loaded.args,
+    removeFailures: {
+      enoshima: {
+        message: '一時的に利用できません。時間をおいて、もう一度お試しください。',
+        canRetry: true,
+        reference: 'a1b2c3d4',
+        errors: [],
+      },
+    },
+  },
+};
