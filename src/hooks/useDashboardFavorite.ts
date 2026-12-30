@@ -14,6 +14,7 @@ interface LocationSource {
 
 interface DashboardLocation {
   id?: string;
+  name?: string;
   source?: LocationSource;
 }
 
@@ -28,7 +29,7 @@ export type ToggleFailures = Partial<Record<string, ToggleFailure>>;
 
 interface ToggleActions {
   isFavorite: boolean;
-  addFavorite: (request: FavoriteRequest) => Promise<ApiResult<string>>;
+  addFavorite: (request: FavoriteRequest, name?: string) => Promise<ApiResult<string>>;
   removeFavorite: (locationId: string) => Promise<ApiFailure | null>;
   /** 登録済みと分かった場所のダッシュボードへ移る */
   showLocation: (locationId: string) => void;
@@ -95,7 +96,7 @@ export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<Toggl
     }
 
     if (!location.id) addingWithoutId.add(place);
-    const result = await addFavorite(request);
+    const result = await addFavorite(request, location.name);
     addingWithoutId.delete(place);
 
     if (result.kind === 'success') showLocation(result.data);

@@ -1,9 +1,9 @@
-import type { SetStateAction } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@/lib/logger';
 import type { FavoriteLocation, FavoriteRequest } from '@/types/favorites';
-import { overlayPending, type PendingFavoriteOps } from './useFavoritesFetch';
+import { createFavoriteList } from './favoriteList';
+import { createFavoritesFetcher } from './useFavoritesFetch';
 import { useFavoritesOptimistic } from './useFavoritesOptimistic';
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
@@ -21,14 +21,14 @@ const fav = (locationId: string): FavoriteLocation => ({
   createdAt: new Date(Date.UTC(2026, 0, 1) - locationId.charCodeAt(0) * 1000).toISOString(),
 });
 
-/** useState の代わり。関数形・値形のどちらの更新も手元の配列に当てる */
+/** 画面に出る一覧を手元に受け取る */
 function createStore(initial: FavoriteLocation[]) {
-  let state = initial;
-  const setFavorites = (action: SetStateAction<FavoriteLocation[]>) => {
-    state = typeof action === 'function' ? action(state) : action;
-  };
-  const pending: PendingFavoriteOps = { adds: new Map(), removes: new Set() };
-  return { get: () => state, setFavorites, pending };
+  let state: FavoriteLocation[] = [];
+  const list = createFavoriteList((favorites) => {
+    state = favorites;
+  });
+  list.replace(initial);
+  return { get: () => state, list };
 }
 
 /**
@@ -43,14 +43,9 @@ function Probe({ hookProps, onResult }: { hookProps: HookProps; onResult: (r: Ho
   return null;
 }
 
-function renderHook(store: ReturnType<typeof createStore>, fetchFavorites = async () => {}) {
+function renderHook({ list }: Pick<HookProps, 'list'>, fetchFavorites = async () => {}) {
   let result!: Hook;
-  const hookProps: HookProps = {
-    favorites: store.get(),
-    setFavorites: store.setFavorites,
-    fetchFavorites,
-    pending: store.pending,
-  };
+  const hookProps: HookProps = { list, fetchFavorites };
   renderToStaticMarkup(<Probe hookProps={hookProps} onResult={(r) => (result = r)} />);
   return result;
 }
@@ -145,7 +140,9 @@ describe('useFavoritesOptimistic', () => {
 
       expect(result).toMatchObject({ kind: 'failure', failure: { message, canRetry } });
       expect(store.get()).toEqual([fav('X')]);
-      expect(store.pending.adds.size).toBe(0);
+      // 処理中の印も残らない
+      store.list.replace([fav('Y')]);
+      expect(store.get()).toEqual([fav('Y')]);
     });
 
     it.each([
@@ -295,7 +292,7 @@ describe('useFavoritesOptimistic', () => {
 
     const removeX = renderHook(store).removeFavorite('X');
     // 別の操作の取り直しで、サーバ上にまだある X が一覧に戻ってきた
-    store.setFavorites([fav('X'), fav('Y')]);
+    store.list.replace([fav('X'), fav('Y')]);
     pending[0](jsonResponse(500, { error: 'boom' }));
     await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
@@ -330,7 +327,7 @@ describe('useFavoritesOptimistic', () => {
     /** 取り直しの代わり。useFavoritesFetch と同じく、サーバの一覧に処理中の操作を重ねて置き換える */
     const refetchWith =
       (store: ReturnType<typeof createStore>, server: () => FavoriteLocation[]) => async () => {
-        store.setFavorites(overlayPending(server(), store.pending));
+        store.list.replace(server());
       };
 
     it('2件同時に追加して一方が成功した取り直しでも、処理中のもう一方の一時行は残る', async () => {
@@ -376,7 +373,9 @@ describe('useFavoritesOptimistic', () => {
 
       pending[0](jsonResponse(200, { success: true }));
       await removeX;
-      expect(store.pending.removes.size).toBe(0);
+      // 処理中の印が残っていれば、サーバにある X が隠れる
+      await refetch();
+      expect(store.get()).toEqual(server);
     });
 
     it('失敗した追加・削除は、以後の取り直しに残らない', async () => {
@@ -430,6 +429,7 @@ describe('useFavoritesOptimistic', () => {
 
       pending[0](jsonResponse(200, { success: true }));
       await removeX;
+      expect(store.get().map((f) => f.locationId)).toEqual(['X', 'Y']);
     });
 
     // 仕様: 表示はサーバの状態に合わせる（#78、#583）
@@ -518,6 +518,179 @@ describe('useFavoritesOptimistic', () => {
       });
 
       expect(store.get()).toEqual(server);
+    });
+  });
+
+  // 期待値の出どころ: #583 の2本目の依頼（仮の行は押せない・消せない。両方失敗したら残さない）
+  describe('追加の答えを待つ行と、続けて押した削除 (#583)', () => {
+    const ids = (store: ReturnType<typeof createStore>) => store.get().map((f) => f.locationId);
+    const answer = async (
+      order: string[],
+      ops: Record<string, [(res: Response) => void, Response, Promise<unknown>]>,
+    ) => {
+      for (const op of order) {
+        const [resolve, res, done] = ops[op];
+        resolve(res);
+        await done;
+      }
+    };
+
+    it('答えを待つ間は印と場所の名前が付き、届いたら、取り直しを待たずに本当の ID の行になる', async () => {
+      const store = createStore([fav('X')]);
+      const pending = deferredFetch();
+
+      const add = renderHook(store).addFavorite({ portId: 'port-a' }, '江ノ島');
+      expect(store.get()[0]).toMatchObject({ name: '江ノ島', isPending: true });
+
+      pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
+      await add;
+      expect(ids(store)).toEqual(['A', 'X']);
+      expect(store.get()[0].name).toBe('江ノ島');
+      expect(store.get()[0].isPending).toBeUndefined();
+    });
+
+    it.each([[['add', 'remove']], [['remove', 'add']]])(
+      '追加してすぐ削除し、両方とも失敗したら、仮の行を残さない（答えの順: %j）',
+      async (order) => {
+        const store = createStore([fav('X')]);
+        const pending = deferredFetch();
+        const add = renderHook(store).addFavorite({ locationId: 'A' });
+        const remove = renderHook(store).removeFavorite('A');
+
+        await answer(order, {
+          add: [pending[0], jsonResponse(503, {}), add],
+          remove: [pending[1], jsonResponse(503, {}), remove],
+        });
+
+        expect(store.get()).toEqual([fav('X')]);
+      },
+    );
+
+    it.each([[['add', 'remove']], [['remove', 'add']]])(
+      '追加してすぐ削除し、サーバが削除（404）→追加の順に処理したら、取り直せなくても登録済みに見える（答えの順: %j）',
+      async (order) => {
+        const store = createStore([fav('X')]);
+        const pending = deferredFetch();
+        const add = renderHook(store).addFavorite({ locationId: 'A' });
+        const remove = renderHook(store).removeFavorite('A');
+
+        await answer(order, {
+          add: [pending[0], jsonResponse(200, { success: true, locationId: 'A' }), add],
+          remove: [pending[1], jsonResponse(404, { error: 'Favorite not found' }), remove],
+        });
+
+        expect(ids(store)).toEqual(['A', 'X']);
+      },
+    );
+
+    it.each([[['add', 'remove']], [['remove', 'add']]])(
+      '追加してすぐ削除し、両方とも成功したら、あとから押した削除に合わせる（答えの順: %j）',
+      async (order) => {
+        const store = createStore([fav('X')]);
+        const pending = deferredFetch();
+        const add = renderHook(store).addFavorite({ locationId: 'A' });
+        const remove = renderHook(store).removeFavorite('A');
+
+        await answer(order, {
+          add: [pending[0], jsonResponse(200, { success: true, locationId: 'A' }), add],
+          remove: [pending[1], jsonResponse(200, { success: true }), remove],
+        });
+
+        expect(store.get()).toEqual([fav('X')]);
+      },
+    );
+
+    it('削除してすぐ追加し、サーバが追加（409）→削除の順に処理したら、答えの順が逆でも未登録に見える', async () => {
+      const store = createStore([fav('A'), fav('X')]);
+      const pending = deferredFetch();
+      const remove = renderHook(store).removeFavorite('A');
+      const add = renderHook(store).addFavorite({ locationId: 'A' });
+
+      await answer(['remove', 'add'], {
+        remove: [pending[0], jsonResponse(200, { success: true }), remove],
+        add: [pending[1], jsonResponse(409, { error: 'dup', locationId: 'A' }), add],
+      });
+
+      expect(store.get()).toEqual([fav('X')]);
+    });
+  });
+
+  // 期待値の出どころ: この直しの前の動き（816942b で同じテストが通る）。
+  // 前の一覧を残す直しは、次の PR で行う
+  describe('取り直しが失敗したときの見え方は、変えない (#583)', () => {
+    /** 本物の取り直しとつないだ画面。初回の一覧は読めている */
+    async function createScreen(initial: FavoriteLocation[]) {
+      let state: FavoriteLocation[] = [];
+      let error: string | null = null;
+      const { list, fetchFavorites } = createFavoritesFetcher({
+        setFavorites: (favorites) => {
+          state = favorites;
+        },
+        setIsLoading: () => {},
+        setError: (e) => {
+          error = typeof e === 'function' ? null : (e?.message ?? null);
+        },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => jsonResponse(200, { favorites: initial })),
+      );
+      await fetchFavorites();
+      const press = () => renderHook({ list }, fetchFavorites);
+      return { press, shown: () => ({ ids: state.map((f) => f.locationId), error }) };
+    }
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const BLANK = {
+      ids: [],
+      error: '一時的に利用できません。時間をおいて、もう一度お試しください。',
+    };
+
+    it.each<[string, (hook: Hook) => Promise<unknown>, Response]>([
+      [
+        '追加の成功',
+        (hook) => hook.addFavorite({ portId: 'port-a' }),
+        jsonResponse(200, { success: true, locationId: 'A' }),
+      ],
+      [
+        '追加の 409',
+        (hook) => hook.addFavorite({ portId: 'port-a' }),
+        jsonResponse(409, { error: 'dup', locationId: 'A' }),
+      ],
+      [
+        '削除の 404',
+        (hook) => hook.removeFavorite('X'),
+        jsonResponse(404, { error: 'Favorite not found' }),
+      ],
+    ])('%sのあとの取り直しが失敗したら、一覧を空にして失敗の文を出す', async (_label, run, res) => {
+      const screen = await createScreen([fav('X'), fav('Y')]);
+      const pending = deferredFetch();
+
+      const done = run(screen.press());
+      pending[0](res);
+      await flush();
+      pending[1](jsonResponse(503, {}));
+      await done;
+
+      expect(screen.shown()).toEqual(BLANK);
+    });
+
+    it('答えを待つ追加と削除があっても一覧を空にし、その削除が失敗したら、その行だけを戻す', async () => {
+      const screen = await createScreen([fav('X'), fav('Y')]);
+      const pending = deferredFetch();
+
+      const removeX = screen.press().removeFavorite('X');
+      void screen.press().addFavorite({ locationId: 'B' });
+      const addA = screen.press().addFavorite({ portId: 'port-a' });
+      pending[2](jsonResponse(200, { success: true, locationId: 'A' }));
+      await flush();
+      pending[3](jsonResponse(503, {}));
+      await addA;
+      expect(screen.shown()).toEqual(BLANK);
+
+      pending[0](jsonResponse(503, {}));
+      await removeX;
+      expect(screen.shown().ids).toContain('X');
+      expect(screen.shown().ids).not.toContain('Y');
     });
   });
 });

@@ -48,25 +48,25 @@ afterEach(() => vi.clearAllMocks());
 
 describe('useDashboardFavorite の登録', () => {
   it('港の画面は、既存の行があっても港の経路で登録する', async () => {
-    await toggle({ id: 'existing', source: { type: 'port', portId: 'port-1' } });
+    await toggle({ id: 'existing', name: '江ノ島', source: { type: 'port', portId: 'port-1' } });
 
-    expect(addFavorite).toHaveBeenCalledWith({ portId: 'port-1' });
+    expect(addFavorite).toHaveBeenCalledWith({ portId: 'port-1' }, '江ノ島');
   });
 
   it('港以外で既存の行があれば locationId で登録する', async () => {
     const coordinates = { lat: 35, lng: 139, name: '地点' };
 
-    await toggle({ id: 'existing', source: { type: 'coordinates', coordinates } });
+    await toggle({ id: 'existing', name: '芝浦', source: { type: 'coordinates', coordinates } });
 
-    expect(addFavorite).toHaveBeenCalledWith({ locationId: 'existing' });
+    expect(addFavorite).toHaveBeenCalledWith({ locationId: 'existing' }, '芝浦');
   });
 
   it('既存の行が無い座標の画面は、座標で登録する', async () => {
     const coordinates = { lat: 35, lng: 139, name: '地点' };
 
-    await toggle({ source: { type: 'coordinates', coordinates } });
+    await toggle({ name: '地点', source: { type: 'coordinates', coordinates } });
 
-    expect(addFavorite).toHaveBeenCalledWith({ coordinates });
+    expect(addFavorite).toHaveBeenCalledWith({ coordinates }, '地点');
   });
 });
 

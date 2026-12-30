@@ -88,3 +88,19 @@ export const RemoveFailed: Story = {
     },
   },
 };
+export const AddPending: Story = {
+  args: {
+    favorites: [
+      {
+        id: 'temp-1',
+        locationId: 'temp-1',
+        name: '東京湾（芝浦）',
+        latitude: 35.64,
+        longitude: 139.76,
+        createdAt: '2026-01-02T00:00:00.000Z',
+        isPending: true,
+      },
+      ...(Loaded.args?.favorites ?? []),
+    ],
+  },
+};

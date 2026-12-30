@@ -87,8 +87,10 @@ export function FavoriteTab({
             <div key={location.id}>
               <button
                 type="button"
+                // 追加の答えが届くまでは、場所の ID が分からないことがある。押せず、消せないようにする
+                disabled={location.isPending}
                 onClick={() => handleLocationClick(location)}
-                className="w-full flex items-start justify-between gap-2 rounded-lg border p-3 text-left hover:bg-muted transition-colors"
+                className="w-full flex items-start justify-between gap-2 rounded-lg border p-3 text-left hover:bg-muted transition-colors disabled:opacity-50"
               >
                 <div className="flex items-start gap-2 flex-1 min-w-0">
                   <MapPin className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
@@ -104,7 +106,7 @@ export function FavoriteTab({
                 <button
                   type="button"
                   onClick={(e) => handleRemove(e, location)}
-                  disabled={removingId === location.locationId}
+                  disabled={location.isPending || removingId === location.locationId}
                   className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors disabled:opacity-50"
                   aria-label="お気に入りから削除"
                 >

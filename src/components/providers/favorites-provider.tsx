@@ -10,8 +10,8 @@ interface FavoritesContextValue {
   favorites: FavoriteLocation[];
   isLoading: boolean;
   error: ApiFailure | null;
-  /** お気に入り追加。成功時は登録されたlocationIdを返す */
-  addFavorite: (request: FavoriteRequest) => Promise<ApiResult<string>>;
+  /** お気に入り追加。成功時は登録されたlocationIdを返す。name は、取り直すまで一覧に出す名前 */
+  addFavorite: (request: FavoriteRequest, name?: string) => Promise<ApiResult<string>>;
   /** お気に入り削除。失敗したときだけ、その失敗を返す */
   removeFavorite: (locationId: string) => Promise<ApiFailure | null>;
   isFavorite: (locationId: string) => boolean;
@@ -29,14 +29,8 @@ const FavoritesContext = createContext<FavoritesContextValue | null>(null);
  * ついでに、同じ一覧の GET が画面あたり3回走っていたのも1回になる。
  */
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
-  const { favorites, setFavorites, isLoading, error, fetchFavorites, pending } =
-    useFavoritesFetch();
-  const { addFavorite, removeFavorite } = useFavoritesOptimistic({
-    favorites,
-    setFavorites,
-    fetchFavorites,
-    pending,
-  });
+  const { favorites, isLoading, error, fetchFavorites, list } = useFavoritesFetch();
+  const { addFavorite, removeFavorite } = useFavoritesOptimistic({ list, fetchFavorites });
 
   const isFavorite = useCallback(
     (locationId: string) => favorites.some((fav) => fav.locationId === locationId),

@@ -126,3 +126,29 @@ describe('削除の失敗の表示 (#583)', () => {
     expect(html).not.toContain('再試行');
   });
 });
+
+// 期待値の出どころ: #583 の2本目の依頼（場所の ID が分からない行は、押せず、消せないようにする）
+it.each([
+  [true, 2],
+  [undefined, 0],
+] as const)(
+  '追加の答えを待つ行（isPending: %s）で、押せないボタンは %i つ (#583)',
+  (isPending, count) => {
+    const html = render({
+      favorites: [
+        {
+          id: 'temp-1',
+          locationId: 'temp-1',
+          name: '場所A',
+          latitude: 0,
+          longitude: 0,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          isPending,
+        },
+      ],
+    });
+
+    expect(html).toContain('場所A');
+    expect(html.match(/<button[^>]* disabled=""/g) ?? []).toHaveLength(count);
+  },
+);

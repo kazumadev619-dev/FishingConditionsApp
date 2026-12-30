@@ -135,21 +135,21 @@ describe('createFavoritesFetcher（#217）', () => {
   });
 
   it('取り直した一覧に処理中の操作を重ねる', async () => {
-    const { state, fetchFavorites, pending: ops } = createFetcher();
+    const { state, fetchFavorites, list } = createFetcher();
     const pending = deferredFetch();
-    const temp = (n: number, locationId: string) => ({ ...fav(locationId), id: `temp-${n}` });
     // 古い順に登録される。表示は楽観更新と同じく新しい順
-    ops.adds.set('temp-1', temp(1, 'A'));
-    ops.adds.set('temp-2', temp(2, 'B'));
+    list.startAdd({ locationId: 'A' }, 'A');
+    list.startAdd({ locationId: 'B' }, 'B');
     // POST は通ったが応答がまだ。サーバの一覧に既に載っているので二重にしない
-    ops.adds.set('temp-3', temp(3, 'X'));
-    ops.removes.add('Y');
+    list.startAdd({ locationId: 'X' }, 'X');
+    list.startRemove('Y');
 
     const p = fetchFavorites();
     pending[0](ok([fav('X'), fav('Y')]));
     await p;
 
-    expect(state.favorites).toEqual([temp(2, 'B'), temp(1, 'A'), fav('X')]);
+    expect(state.favorites.map((f) => f.locationId)).toEqual(['B', 'A', 'X']);
+    expect(state.favorites[2]).toEqual(fav('X'));
   });
 
   // 期待値の出どころ: #583 の画面への組み込みでの決定（取り直しの失敗では、一覧をエラーに置き換える）

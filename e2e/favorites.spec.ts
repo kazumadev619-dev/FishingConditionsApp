@@ -265,4 +265,52 @@ test.describe('お気に入り（#439, #78）', () => {
     await expect(addButton).toBeVisible();
     await expect(already).toHaveCount(0);
   });
+
+  test('E2E-FAV-07 追加の答えを待つ行は押せず、消せない。追加と削除が両方失敗したら、仮の行もハートの登録済みも残らない（#583）', async ({
+    testUserPage: page,
+  }) => {
+    // 登録の無い、ID のある場所を作る
+    await page.goto('/dashboard');
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    const heartRemove = page.getByRole('button', { name: 'お気に入りから削除', exact: true });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+    const removed = page.waitForResponse((res) => res.request().method() === 'DELETE');
+    await heartRemove.click();
+    expect((await removed).ok()).toBe(true);
+    await expect(addButton).toBeVisible();
+
+    let answer = () => {};
+    const ready = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(/\/api\/favorites(\?|$)/, async (route) => {
+      if (route.request().method() === 'GET') return route.fallback();
+      await ready;
+      await route.fulfill({ status: 503, json: { error: '応答の文' } });
+    });
+    await addButton.click();
+    await page.getByRole('button', { name: '釣り場' }).click();
+    const openList = page.getByRole('button', { name: 'お気に入り', exact: true });
+    await openList.click();
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    await expect(dialog.getByRole('button', { name: /芝浦/ })).toBeDisabled();
+    await expect(
+      dialog.getByRole('button', { name: 'お気に入りから削除', exact: true }),
+    ).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+
+    await heartRemove.click();
+    const failed = ['POST', 'DELETE'].map((method) =>
+      page.waitForResponse((res) => res.request().method() === method),
+    );
+    answer();
+    await Promise.all(failed);
+    await openList.click();
+    await expect(dialog.getByText('お気に入りはまだありません')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(addButton).toBeVisible();
+  });
 });
