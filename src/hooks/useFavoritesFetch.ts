@@ -2,7 +2,9 @@
 
 import type { Dispatch, SetStateAction } from 'react';
 import { useEffect, useState } from 'react';
+import { type ApiFailure, requestApi } from '@/lib/api/apiRequest';
 import { logger } from '@/lib/logger';
+import { getFailureMessage } from '@/lib/utils/failureMessage';
 import type { FavoriteLocation, FavoritesResponse } from '@/types/favorites';
 
 /** まだサーバの応答が返っていない楽観操作。useFavoritesOptimistic が出し入れする */
@@ -35,7 +37,7 @@ export function overlayPending(
 interface FetcherSetters {
   setFavorites: Dispatch<SetStateAction<FavoriteLocation[]>>;
   setIsLoading: Dispatch<SetStateAction<boolean>>;
-  setError: Dispatch<SetStateAction<string | null>>;
+  setError: Dispatch<SetStateAction<ApiFailure | null>>;
 }
 
 /** React の外に出してあるのはテストのため（jsdom を入れずに state の遷移を確かめる） */
@@ -49,29 +51,29 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
     const seq = ++latest;
     // isLoading は初回だけ。取り直しのたびに立てると、FavoriteTab が一覧ごと
     // スピナーに置き換わって点滅し、ダッシュボードのハートも押せなくなる（#217）
-
-    try {
-      const response = await fetch('/api/favorites');
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          throw new Error('ログインが必要です');
-        }
-        throw new Error('お気に入りの取得に失敗しました');
-      }
-
-      const data: FavoritesResponse = await response.json();
+    const show = (favorites: FavoriteLocation[], error: ApiFailure | null) => {
       if (seq !== latest) return;
-      setFavorites(overlayPending(data.favorites, pending));
-      setError(null);
-    } catch (err) {
-      logger.error({ err }, 'Failed to fetch favorites');
-      if (seq !== latest) return;
-      setError(err instanceof Error ? err.message : 'エラーが発生しました');
-      setFavorites([]);
-    } finally {
-      if (seq === latest) setIsLoading(false);
+      setFavorites(favorites);
+      setError(error);
+      setIsLoading(false);
+    };
+
+    const result = await requestApi<Partial<FavoritesResponse> | null>('/api/favorites');
+    if (result.kind === 'aborted') return;
+
+    if (result.kind === 'failure') {
+      show([], result.failure);
+      return;
     }
+    const favorites = result.data?.favorites;
+    if (!Array.isArray(favorites) || favorites.some((fav) => typeof fav?.locationId !== 'string')) {
+      // 200 でも一覧が無いか行が壊れていれば、0件ではなく想定外の失敗として 500 と同じ扱いにする
+      logger.error({ url: '/api/favorites' }, 'API success response had no valid favorites array');
+      const { message, canRetry } = getFailureMessage({ status: 500 });
+      show([], { message, canRetry, errors: [] });
+      return;
+    }
+    show(overlayPending(favorites, pending), null);
   };
 
   return { pending, fetchFavorites };
@@ -80,7 +82,7 @@ export function createFavoritesFetcher({ setFavorites, setIsLoading, setError }:
 export function useFavoritesFetch() {
   const [favorites, setFavorites] = useState<FavoriteLocation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiFailure | null>(null);
   const [{ pending, fetchFavorites }] = useState(() =>
     createFavoritesFetcher({ setFavorites, setIsLoading, setError }),
   );

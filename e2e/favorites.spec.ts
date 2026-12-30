@@ -69,4 +69,41 @@ test.describe('お気に入り（#439, #78）', () => {
     await expect(page.getByRole('heading', { name: '江ノ島 の釣り条件' })).toBeVisible();
     await expectDashboard(page, { isFavorite: true });
   });
+
+  test('E2E-FAV-03 一覧の読み込みが 503 のとき、応答の文ではなく決めた文が出て、「再試行」で一覧が出る（ADR-014 の3節、#583 の文の一覧）', async ({
+    testUserPage: page,
+  }) => {
+    await page.goto('/dashboard');
+    const addButton = page.getByRole('button', { name: 'お気に入りに追加' });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+    await expect(page).toHaveURL(/\/dashboard\?locationId=[0-9a-f-]+/);
+
+    let available = false;
+    await page.route('**/api/favorites', (route) =>
+      available
+        ? route.fallback()
+        : route.fulfill({ status: 503, json: { error: '応答の文', code: 'DB_UNAVAILABLE' } }),
+    );
+    await page.reload();
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('button', { name: 'お気に入り', exact: true }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'お気に入り' });
+    const message = dialog.getByText(
+      '一時的に利用できません。時間をおいて、もう一度お試しください。',
+      { exact: true },
+    );
+    await expect(message).toBeVisible();
+    await expect(dialog.getByText('応答の文')).toHaveCount(0);
+
+    available = true;
+    await dialog.getByRole('button', { name: '再試行' }).click();
+
+    await expect(dialog.getByRole('button', { name: /芝浦/ })).toBeVisible();
+    await expect(message).toHaveCount(0);
+    // 同じ一覧を使うダッシュボードのハートも、登録済みに戻る
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('button', { name: 'お気に入りから削除' })).toBeVisible();
+  });
 });

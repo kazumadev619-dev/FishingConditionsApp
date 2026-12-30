@@ -1,5 +1,7 @@
 import type { SetStateAction } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ApiFailure } from '@/lib/api/apiRequest';
+import { logger } from '@/lib/logger';
 import type { FavoriteLocation } from '@/types/favorites';
 import { createFavoritesFetcher } from './useFavoritesFetch';
 
@@ -18,7 +20,7 @@ const fav = (locationId: string): FavoriteLocation => ({
 function createFetcher() {
   const state = {
     favorites: [] as FavoriteLocation[],
-    error: null as string | null,
+    error: null as ApiFailure | null,
     loadingHistory: [] as boolean[],
   };
   const apply = <T>(prev: T, action: SetStateAction<T>) =>
@@ -52,6 +54,7 @@ function deferredFetch() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe('createFavoritesFetcher（#217）', () => {
@@ -126,7 +129,7 @@ describe('createFavoritesFetcher（#217）', () => {
 
     // 開始時に消すと、スピナーを出さないので取り直しの間に空の一覧が見える
     const retried = fetchFavorites();
-    expect(state.error).toBe('ログインが必要です');
+    expect(state.error?.message).toBe('ログインが必要です。');
     pending[1](ok([]));
     await retried;
   });
@@ -149,6 +152,23 @@ describe('createFavoritesFetcher（#217）', () => {
     expect(state.favorites).toEqual([temp(2, 'B'), temp(1, 'A'), fav('X')]);
   });
 
+  // 期待値の出どころ: #583 の画面への組み込みでの決定（取り直しの失敗では、一覧をエラーに置き換える）
+  it('一覧が出ているときに取り直しが失敗したら、一覧をエラーに置き換える', async () => {
+    const { state, fetchFavorites } = createFetcher();
+    const pending = deferredFetch();
+
+    const initial = fetchFavorites();
+    pending[0](ok([fav('X')]));
+    await initial;
+    const refetch = fetchFavorites();
+    expect(state.favorites).toEqual([fav('X')]);
+    pending[1](new Response('{}', { status: 503 }));
+    await refetch;
+
+    expect(state.favorites).toEqual([]);
+    expect(state.error?.canRetry).toBe(true);
+  });
+
   it('失敗のあとの成功でエラー表示を消す', async () => {
     const { state, fetchFavorites } = createFetcher();
     const pending = deferredFetch();
@@ -156,12 +176,108 @@ describe('createFavoritesFetcher（#217）', () => {
     const failed = fetchFavorites();
     pending[0](new Response('{}', { status: 401 }));
     await failed;
-    expect(state.error).toBe('ログインが必要です');
+    expect(state.error?.message).toBe('ログインが必要です。');
 
     const retried = fetchFavorites();
     pending[1](ok([fav('X')]));
     await retried;
     expect(state.error).toBeNull();
     expect(state.favorites).toEqual([fav('X')]);
+  });
+});
+
+/** 初回の読み込みを1回だけ行い、終わったときの state を返す */
+async function load(fetchStub: () => Promise<Response>) {
+  vi.stubGlobal('fetch', vi.fn(fetchStub));
+  const { state, fetchFavorites } = createFetcher();
+  await fetchFavorites();
+  return state;
+}
+
+// 期待値の出どころ: issue #583 の「文の一覧」、ADR-014 の3節（応答の文は画面に出さない）
+describe('お気に入りの一覧の失敗は、決めた文と、再試行の要否で渡す (#583)', () => {
+  it.each<[string, () => Promise<Response>, string, boolean]>([
+    [
+      '通信が切れた',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      '通信できませんでした。接続を確かめて、もう一度お試しください。',
+      true,
+    ],
+    [
+      '401',
+      async () => Response.json({ error: 'Unauthorized' }, { status: 401 }),
+      'ログインが必要です。',
+      false,
+    ],
+    [
+      'DB につながらない 503',
+      async () => Response.json({ error: '応答の文', code: 'DB_UNAVAILABLE' }, { status: 503 }),
+      '一時的に利用できません。時間をおいて、もう一度お試しください。',
+      true,
+    ],
+    [
+      '500',
+      async () => Response.json({ error: '応答の文' }, { status: 500 }),
+      'サーバーで問題が発生しました。',
+      false,
+    ],
+    [
+      'JSON でない 200',
+      async () => new Response('<html>', { status: 200 }),
+      'サーバーで問題が発生しました。',
+      false,
+    ],
+  ])('%s', async (_label, fetchStub, message, canRetry) => {
+    const state = await load(fetchStub);
+
+    expect(state.error).toMatchObject({ message, canRetry });
+    expect(state.favorites).toEqual([]);
+    expect(state.loadingHistory).toEqual([false]);
+  });
+});
+
+it('お問い合わせ番号の付いた 503 では、番号も渡す（#583 の 39-2、ADR-014 の2節）', async () => {
+  const state = await load(
+    async () =>
+      new Response(JSON.stringify({ type: 'about:blank', instance: '/errors/a1b2c3d4' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/problem+json' },
+      }),
+  );
+
+  expect(state.error?.reference).toBe('a1b2c3d4');
+});
+
+// 期待値の出どころ: #583 のオーナー決定（0件ではなく 500 と同じ失敗。ログを1行残し、値は入れない）
+describe('200 でも一覧が配列でないか、行が壊れていれば、500 と同じ失敗にする (#583)', () => {
+  it.each([
+    '',
+    'null',
+    '{}',
+    '"秘密の釣り場"',
+    '{"favorites":null}',
+    '{"favorites":{"name":"秘密の釣り場"}}',
+    '{"favorites":"秘密の釣り場"}',
+    '{"favorites":[null]}',
+    '{"favorites":[{}]}',
+  ])('本文が %j', async (body) => {
+    const state = await load(async () => new Response(body, { status: 200 }));
+
+    expect(state.error).toMatchObject({
+      message: 'サーバーで問題が発生しました。',
+      canRetry: false,
+    });
+    expect(state.favorites).toEqual([]);
+    expect(state.loadingHistory).toEqual([false]);
+    const logs = vi.mocked(logger.error).mock.calls;
+    expect(logs).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain('秘密の釣り場');
+  });
+
+  it('0件の一覧は、失敗にしない', async () => {
+    const state = await load(async () => ok([]));
+
+    expect(state).toEqual({ favorites: [], error: null, loadingHistory: [false] });
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
