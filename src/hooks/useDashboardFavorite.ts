@@ -1,9 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useState } from 'react';
 import { useFavorites } from '@/components/providers/favorites-provider';
-import { logger } from '@/lib/logger';
+import type { ApiFailure, ApiResult } from '@/lib/api/apiRequest';
+import type { FavoriteRequest } from '@/types/favorites';
 
 interface LocationSource {
   type: 'port' | 'coordinates';
@@ -16,40 +17,125 @@ interface DashboardLocation {
   source?: LocationSource;
 }
 
+interface ToggleFailure {
+  failure: ApiFailure;
+  /** ハートがこの状態のあいだだけ出す */
+  whileFavorite: boolean;
+}
+
+/** 場所（placeKey）ごとの、最後に押した操作の失敗 */
+export type ToggleFailures = Partial<Record<string, ToggleFailure>>;
+
+interface ToggleActions {
+  isFavorite: boolean;
+  addFavorite: (request: FavoriteRequest) => Promise<ApiResult<string>>;
+  removeFavorite: (locationId: string) => Promise<ApiFailure | null>;
+  /** 登録済みと分かった場所のダッシュボードへ移る */
+  showLocation: (locationId: string) => void;
+}
+
+function toRequest({ id, source }: DashboardLocation): FavoriteRequest | null {
+  // 港は location.id より先に見る。共有の行を港のデータに揃えるのは港の経路だけなので
+  if (source?.type === 'port' && source.portId) return { portId: source.portId };
+  if (id) return { locationId: id };
+  if (source?.type === 'coordinates' && source.coordinates) {
+    return { coordinates: source.coordinates };
+  }
+  return null;
+}
+
+const placeKey = (location: DashboardLocation) =>
+  location.id || JSON.stringify(toRequest(location));
+
+/**
+ * 今の場所とハートの状態に当てはまる失敗。別の操作で状態が変わっていれば出さない。
+ * 一覧を読めていない間は、登録済みでもハートが未登録に見えるので、登録済み（409）の失敗はそのときも出す
+ */
+export function visibleFailure(
+  failures: ToggleFailures,
+  location: DashboardLocation,
+  isFavorite: boolean,
+  isListUnavailable: boolean,
+): ApiFailure | null {
+  const failed = failures[placeKey(location)];
+  if (!failed) return null;
+  const isAlreadyAdded = failed.failure.locationId !== undefined;
+  const applies = failed.whileFavorite === isFavorite || (isAlreadyAdded && isListUnavailable);
+  return applies ? failed.failure : null;
+}
+
+/** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
+export function createFavoriteToggler(setFailures: Dispatch<SetStateAction<ToggleFailures>>) {
+  const presses = new Map<string, number>();
+  const addingWithoutId = new Set<string>();
+
+  return async (
+    location: DashboardLocation,
+    { isFavorite, addFavorite, removeFavorite, showLocation }: ToggleActions,
+  ) => {
+    const request = toRequest(location);
+    if (!request) return;
+    const place = placeKey(location);
+    // id の無い場所は、登録するまでハートが変わらない。連打で送ると、自分の1回目のせいで 409 になる
+    if (addingWithoutId.has(place)) return;
+
+    const press = (presses.get(place) ?? 0) + 1;
+    presses.set(place, press);
+    setFailures((prev) => ({ ...prev, [place]: undefined }));
+    // 続けて押したときは、最後に押した操作の失敗だけを出す
+    const report = (failure: ApiFailure, whileFavorite: boolean, shownAt = place) => {
+      if (presses.get(place) !== press) return;
+      setFailures((prev) => ({ ...prev, [shownAt]: { failure, whileFavorite } }));
+    };
+
+    if (location.id && isFavorite) {
+      const failure = await removeFavorite(location.id);
+      if (failure) report(failure, true);
+      return;
+    }
+
+    if (!location.id) addingWithoutId.add(place);
+    const result = await addFavorite(request);
+    addingWithoutId.delete(place);
+
+    if (result.kind === 'success') showLocation(result.data);
+    if (result.kind !== 'failure') return;
+    const { locationId } = result.failure;
+    if (locationId) {
+      // 登録済み（409）。文は、移った先の場所で出す
+      report(result.failure, true, locationId);
+      showLocation(locationId);
+    } else {
+      report(result.failure, false);
+    }
+  };
+}
+
 export function useDashboardFavorite(location: DashboardLocation) {
   const router = useRouter();
-  const { isFavorite: checkIsFavorite, addFavorite, removeFavorite, isLoading } = useFavorites();
+  const {
+    isFavorite: checkIsFavorite,
+    addFavorite,
+    removeFavorite,
+    isLoading,
+    error: listError,
+  } = useFavorites();
+  const [failures, setFailures] = useState<ToggleFailures>({});
+  const [toggle] = useState(() => createFavoriteToggler(setFailures));
 
-  const locationId = location.id || '';
-  const isFavorite = checkIsFavorite(locationId);
+  const isFavorite = checkIsFavorite(location.id || '');
+  const failure = visibleFailure(failures, location, isFavorite, listError !== null);
 
-  const handleToggleFavorite = useCallback(async () => {
-    try {
-      const currentIsFavorite = checkIsFavorite(locationId);
-      if (currentIsFavorite) {
-        await removeFavorite(locationId);
-        return;
-      }
+  const handleToggleFavorite = useCallback(
+    () =>
+      toggle(location, {
+        isFavorite,
+        addFavorite,
+        removeFavorite,
+        showLocation: (id) => router.replace(`/dashboard?locationId=${id}`),
+      }),
+    [toggle, location, isFavorite, addFavorite, removeFavorite, router],
+  );
 
-      let newLocationId: string;
-
-      // 港は location.id より先に見る。共有の行を港のデータに揃えるのは港の経路だけなので
-      if (location.source?.type === 'port' && location.source.portId) {
-        newLocationId = await addFavorite({ portId: location.source.portId });
-      } else if (location.id) {
-        newLocationId = await addFavorite({ locationId: location.id });
-      } else if (location.source?.type === 'coordinates' && location.source.coordinates) {
-        newLocationId = await addFavorite({ coordinates: location.source.coordinates });
-      } else {
-        return;
-      }
-
-      router.replace(`/dashboard?locationId=${newLocationId}`);
-    } catch (err) {
-      // useFavorites 側でも記録しているが、どの地点の操作が失敗したかはここにしかない
-      logger.error({ err, locationId, source: location.source?.type }, 'Failed to toggle favorite');
-    }
-  }, [locationId, location, addFavorite, removeFavorite, router, checkIsFavorite]);
-
-  return { isFavorite, isLoading, handleToggleFavorite };
+  return { isFavorite, isLoading, failure, handleToggleFavorite };
 }

@@ -3,13 +3,10 @@
 
 import type { Dispatch, SetStateAction } from 'react';
 import { useCallback } from 'react';
+import { type ApiFailure, type ApiResult, requestApi } from '@/lib/api/apiRequest';
 import { logger } from '@/lib/logger';
-import type {
-  FavoriteAddResponse,
-  FavoriteErrorResponse,
-  FavoriteLocation,
-  FavoriteRequest,
-} from '@/types/favorites';
+import { getFailureMessage } from '@/lib/utils/failureMessage';
+import type { FavoriteAddResponse, FavoriteLocation, FavoriteRequest } from '@/types/favorites';
 import type { PendingFavoriteOps } from './useFavoritesFetch';
 
 interface UseFavoritesOptimisticProps {
@@ -30,7 +27,7 @@ export function useFavoritesOptimistic({
   pending,
 }: UseFavoritesOptimisticProps) {
   const addFavorite = useCallback(
-    async (request: FavoriteRequest): Promise<string> => {
+    async (request: FavoriteRequest): Promise<ApiResult<string>> => {
       const { locationId, coordinates } = request;
       // 同時に複数追加したとき、失敗した1件だけを消せるよう毎回別の id にする。
       // FavoriteTab は id を React の key に使うので、固定値だと key も衝突する（#152）
@@ -50,109 +47,75 @@ export function useFavoritesOptimistic({
       if (locationId) pending.removes.delete(locationId);
       setFavorites((prev) => [tempFavorite, ...prev]);
 
-      try {
-        const response = await fetch('/api/favorites', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(request),
-        });
+      const result = await requestApi<Partial<FavoriteAddResponse> | null>('/api/favorites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      // 一時行を外すのは自身の取り直しの直前。早く外すと、応答を待つ間に
+      // 返った別の取り直しで一時行が一瞬消える。この後の取り直しでサーバの行に置き換わる
+      pending.adds.delete(tempId);
 
-        if (!response.ok) {
-          const errorData: FavoriteErrorResponse = await response.json();
-
-          if (response.status === 409) {
-            // サーバ上では既に登録済み。ここでロールバックすると
-            // 「登録済みなのにハートが灰色」という誤った表示に戻ってしまうので、
-            // 一覧を取り直して UI を実態に合わせる（#78）
-            pending.adds.delete(tempId);
-            await fetchFavorites();
-
-            if (!errorData.locationId) {
-              throw new Error('既にお気に入りに追加されています');
-            }
-            return errorData.locationId;
-          }
-
-          if (response.status === 404) {
-            throw new Error('釣り場が見つかりません');
-          }
-          if (response.status === 401) {
-            throw new Error('ログインが必要です');
-          }
-          if (response.status === 422) {
-            throw new Error('お気に入りに登録できる件数の上限に達しています');
-          }
-
-          throw new Error(errorData.error || 'お気に入りの追加に失敗しました');
-        }
-
-        const data: FavoriteAddResponse = await response.json();
-        // 一時行を外すのは自身の取り直しの直前。早く外すと、response.json() を待つ間に
-        // 返った別の取り直しで一時行が一瞬消える。この後の取り直しでサーバの行に置き換わる
-        pending.adds.delete(tempId);
+      const newLocationId = result.kind === 'success' ? result.data?.locationId : undefined;
+      if (typeof newLocationId === 'string' && newLocationId !== '') {
         await fetchFavorites();
-        return data.locationId;
-      } catch (err) {
-        logger.error(
-          {
-            err,
-            locationId,
-            portId: request.portId,
-            coordinates: coordinates && { lat: coordinates.lat, lng: coordinates.lng },
-          },
-          'Failed to add favorite',
-        );
-        pending.adds.delete(tempId);
-        setFavorites((prev) => prev.filter((fav) => fav.id !== tempId));
-        throw err;
+        return { kind: 'success', data: newLocationId };
       }
+
+      if (result.kind === 'failure' && result.failure.type === '/problems/already-favorited') {
+        // サーバ上では既に登録済み。ここでロールバックすると
+        // 「登録済みなのにハートが灰色」という誤った表示に戻ってしまうので、
+        // 一覧を取り直して UI を実態に合わせる（#78）
+        await fetchFavorites();
+        return result;
+      }
+
+      setFavorites((prev) => prev.filter((fav) => fav.id !== tempId));
+      if (result.kind !== 'success') return result;
+
+      // 200 でも登録した場所が分からなければ、想定外の失敗として 500 と同じ扱いにする
+      logger.error({ url: '/api/favorites' }, 'API success response had no valid locationId');
+      const { message, canRetry } = getFailureMessage({ status: 500 });
+      return { kind: 'failure', failure: { message, canRetry, errors: [] } };
     },
     [setFavorites, fetchFavorites, pending],
   );
 
   const removeFavorite = useCallback(
-    async (locationId: string) => {
+    async (locationId: string): Promise<ApiFailure | null> => {
       const removed = favorites.find((fav) => fav.locationId === locationId);
       pending.removes.add(locationId);
       setFavorites((prev) => prev.filter((fav) => fav.locationId !== locationId));
 
-      try {
-        const response = await fetch(`/api/favorites?locationId=${locationId}`, {
-          method: 'DELETE',
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-
-          if (response.status === 404) {
-            throw new Error('お気に入りが見つかりません');
-          } else if (response.status === 401) {
-            throw new Error('ログインが必要です');
-          }
-
-          throw new Error(errorData.error || 'お気に入りの削除に失敗しました');
-        }
-      } catch (err) {
-        logger.error({ err, locationId }, 'Failed to remove favorite');
-        // クリック時点の配列を丸ごと戻すと、その間に成功した別の操作まで巻き戻る。
-        // 消した1件だけを、サーバと同じ createdAt の新しい順の位置に戻す（#152）。
-        // index やクリック時点の前後の行で決めると、操作や失敗の順番で並びが入れ替わる。
-        // createdAt はどちらも toISOString() の文字列なので、文字列比較で新旧が決まる
-        if (removed) {
-          setFavorites((prev) => {
-            if (prev.some((fav) => fav.locationId === locationId)) return prev;
-            const at = prev.findIndex((fav) => fav.createdAt < removed.createdAt);
-            return at === -1
-              ? [...prev, removed]
-              : [...prev.slice(0, at), removed, ...prev.slice(at)];
-          });
-        }
-        throw err;
-      } finally {
-        pending.removes.delete(locationId);
+      const result = await requestApi(`/api/favorites?locationId=${locationId}`, {
+        method: 'DELETE',
+      });
+      pending.removes.delete(locationId);
+      // 404 は、もう登録されていない（DELETE /api/favorites が 404 を返すのはこのときだけ）。
+      // 通信が切れたあとの再試行などで起きる。削除できたものとして扱う（#583）。
+      // 同じ場所の追加があとから処理されて、登録済みになっていることもあるので、一覧を取り直して合わせる
+      if (result.kind === 'failure' && result.failure.notFound) {
+        await fetchFavorites();
+        return null;
       }
+      if (result.kind !== 'failure') return null;
+
+      // クリック時点の配列を丸ごと戻すと、その間に成功した別の操作まで巻き戻る。
+      // 消した1件だけを、サーバと同じ createdAt の新しい順の位置に戻す（#152）。
+      // index やクリック時点の前後の行で決めると、操作や失敗の順番で並びが入れ替わる。
+      // createdAt はどちらも toISOString() の文字列なので、文字列比較で新旧が決まる
+      if (removed) {
+        setFavorites((prev) => {
+          if (prev.some((fav) => fav.locationId === locationId)) return prev;
+          const at = prev.findIndex((fav) => fav.createdAt < removed.createdAt);
+          return at === -1
+            ? [...prev, removed]
+            : [...prev.slice(0, at), removed, ...prev.slice(at)];
+        });
+      }
+      return result.failure;
     },
-    [favorites, setFavorites, pending],
+    [favorites, setFavorites, fetchFavorites, pending],
   );
 
   return { addFavorite, removeFavorite };

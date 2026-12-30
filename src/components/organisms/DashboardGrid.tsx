@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion';
 import { FavoriteButton } from '@/components/atoms/FavoriteButton';
+import { ErrorNotice } from '@/components/molecules/ErrorNotice';
 import { FishingLocationMap } from '@/components/molecules/FishingLocationMap';
 import { ScoreCard } from '@/components/molecules/ScoreCard';
 import { TideCard } from '@/components/molecules/TideCard';
@@ -38,7 +39,7 @@ interface DashboardGridProps {
 }
 
 export function DashboardGrid({ data, location }: DashboardGridProps) {
-  const { isFavorite, isLoading, handleToggleFavorite } = useDashboardFavorite(location);
+  const { isFavorite, isLoading, failure, handleToggleFavorite } = useDashboardFavorite(location);
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl">
@@ -59,6 +60,15 @@ export function DashboardGrid({ data, location }: DashboardGridProps) {
             size="lg"
           />
         </div>
+        {failure && (
+          <ErrorNotice
+            variant="action"
+            className="ml-auto w-fit"
+            message={failure.message}
+            reference={failure.reference}
+            onRetry={failure.canRetry ? handleToggleFavorite : undefined}
+          />
+        )}
         <p className="text-sm text-muted-foreground">
           {DASHBOARD_LABELS.LAST_UPDATED} {formatDateTime(data.fishingScore.calculatedAt)}
         </p>

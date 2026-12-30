@@ -13,6 +13,8 @@ export type ApiFailure = {
   reference?: string;
   /** 登録済みの場所の ID。type が /problems/already-favorited で、本文の locationId が空でない文字列のときだけ入る */
   locationId?: string;
+  /** 自分たちの API が JSON で返した 404。HTML などで返った 404（ルートが無い、手前のプロキシ）では入らない */
+  notFound?: true;
   /** 項目の名前だけ。文は入れない */
   errors: { parameter: string }[];
 };
@@ -60,6 +62,7 @@ function failure(
     instance?: unknown;
     errors?: unknown;
     locationId?: string;
+    notFound?: boolean;
   } = {},
 ): ApiResult<never> {
   const { message, showReference, canRetry } = getFailureMessage({
@@ -77,6 +80,7 @@ function failure(
       ...(parts.type === ALREADY_FAVORITED &&
         parts.locationId !== undefined && { locationId: parts.locationId }),
       ...(reference !== undefined && { reference }),
+      ...(parts.notFound && { notFound: true }),
       errors: extractErrors(parts.errors),
     },
   };
@@ -115,6 +119,7 @@ function readFailure(response: Response, text: string): ApiResult<never> {
     instance: record.instance,
     errors: record.errors,
     locationId: nonEmptyString(record.locationId),
+    notFound: response.status === 404 && isRecord(body),
   });
 }
 

@@ -70,3 +70,59 @@ describe('FavoriteTab の失敗の表示 (#583)', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 });
+
+// 期待値の出どころ: ADR-015 の1節（1つの操作の失敗は、押したボタンの近く）、#583 の 39-3
+describe('削除の失敗の表示 (#583)', () => {
+  const favorites = ['A', 'B'].map((locationId) => ({
+    id: `fav-${locationId}`,
+    locationId,
+    name: `場所${locationId}`,
+    latitude: 0,
+    longitude: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }));
+
+  it('失敗した行の下に、文と番号と「再試行」を出し、押すとその行を削除し直す', () => {
+    const onRemove = vi.fn(async () => {});
+    const html = render({
+      favorites,
+      removeFailures: {
+        'fav-A': {
+          message: '一時的に利用できません。',
+          canRetry: true,
+          reference: 'trace-1',
+          errors: [],
+        },
+      },
+      onRemove,
+    });
+
+    const at = ['場所A', '一時的に利用できません。', 'trace-1', '再試行', '場所B'].map((text) =>
+      html.indexOf(text),
+    );
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    stub.notice?.onRetry?.();
+    expect(onRemove).toHaveBeenCalledWith(favorites[0]);
+  });
+
+  it('同じ場所でも、登録し直した行（id が違う）には、前の登録の失敗を出さない', () => {
+    const html = render({
+      favorites: [{ ...favorites[0], id: 'fav-A2' }],
+      removeFailures: { 'fav-A': { message: '前の失敗', canRetry: true, errors: [] } },
+    });
+
+    expect(html).toContain('場所A');
+    expect(html).not.toContain('前の失敗');
+  });
+
+  it('再試行できない失敗では「再試行」を出さない', () => {
+    const html = render({
+      favorites,
+      removeFailures: { 'fav-B': { message: 'ログインが必要です。', canRetry: false, errors: [] } },
+    });
+
+    expect(html).toContain('ログインが必要です。');
+    expect(html).not.toContain('再試行');
+  });
+});

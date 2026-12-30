@@ -55,8 +55,11 @@ function renderHook(store: ReturnType<typeof createStore>, fetchFavorites = asyn
   return result;
 }
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status });
+const jsonResponse = (status: number, body: unknown) => Response.json(body, { status });
+
+// 文の出どころ: issue #583 の「文の一覧」
+const SERVER = 'サーバーで問題が発生しました。';
+const NETWORK = '通信できませんでした。接続を確かめて、もう一度お試しください。';
 
 /** 解決を外から決められる fetch。呼ばれた順に resolve 関数を積む */
 function deferredFetch() {
@@ -73,6 +76,7 @@ function deferredFetch() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe('useFavoritesOptimistic', () => {
@@ -97,20 +101,88 @@ describe('useFavoritesOptimistic', () => {
       expect(JSON.parse(init.body as string)).toEqual(request);
     });
 
-    it('座標の追加が失敗しても、ログに name（地点名）は出さない', async () => {
-      const store = createStore([]);
-      const pending = deferredFetch();
+    // 期待値の出どころ: #583 のオーナー決定（ログを1行残し、値は入れない）
+    it.each<[string, () => Promise<Response>]>([
+      ['通信が切れた', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['200 の本文が壊れている', async () => Response.json({ name: '地点' })],
+    ])('座標の追加の失敗（%s）は、ログを1行残し、地点名と座標は出さない', async (_label, stub) => {
+      vi.stubGlobal('fetch', vi.fn(stub));
 
-      const add = renderHook(store).addFavorite({
+      await renderHook(createStore([])).addFavorite({
         coordinates: { lat: 35.1, lng: 139.2, name: '地点' },
       });
-      pending[0](jsonResponse(500, { error: 'boom' }));
-      await expect(add).rejects.toThrow('boom');
 
-      expect(vi.mocked(logger.error).mock.calls[0]?.[0]).toMatchObject({
-        coordinates: { lat: 35.1, lng: 139.2 },
-      });
-      expect(JSON.stringify(vi.mocked(logger.error).mock.calls[0]?.[0])).not.toContain('地点');
+      const logs = vi.mocked(logger.error).mock.calls;
+      expect(logs).toHaveLength(1);
+      expect(JSON.stringify(logs)).not.toMatch(/地点|35\.1|139\.2/);
+    });
+  });
+
+  // 期待値の出どころ: issue #583 の「文の一覧」、ADR-014 の3節（応答の文は画面に出さない）
+  describe('失敗は、決めた文と再試行の要否で返す (#583)', () => {
+    const TEMPORARY = '一時的に利用できません。時間をおいて、もう一度お試しください。';
+    const common: Array<[string, () => Promise<Response>, string, boolean]> = [
+      ['401', async () => jsonResponse(401, { error: '応答の文' }), 'ログインが必要です。', false],
+      ['500', async () => jsonResponse(500, { error: '応答の文' }), SERVER, false],
+      ['503', async () => jsonResponse(503, { error: '応答の文' }), TEMPORARY, true],
+      ['通信断', () => Promise.reject(new TypeError('Failed to fetch')), NETWORK, true],
+      ['200 で本文が JSON でない', async () => new Response('<html>'), SERVER, false],
+    ];
+
+    it.each([
+      ...common,
+      ['404', async () => jsonResponse(404, { error: 'x' }), '見つかりませんでした。', false],
+      ['200 で本文が空', async () => new Response(''), SERVER, false],
+      ['200 で null', async () => jsonResponse(200, null), SERVER, false],
+      ['200 で locationId が無い', async () => jsonResponse(200, { success: true }), SERVER, false],
+      ['200 で locationId が空', async () => jsonResponse(200, { locationId: '' }), SERVER, false],
+      ['200 で locationId が数値', async () => jsonResponse(200, { locationId: 1 }), SERVER, false],
+    ] as typeof common)('追加: %s。一時行は消す', async (_label, stub, message, canRetry) => {
+      vi.stubGlobal('fetch', vi.fn(stub));
+      const store = createStore([fav('X')]);
+
+      const result = await renderHook(store).addFavorite({ portId: 'port-1' });
+
+      expect(result).toMatchObject({ kind: 'failure', failure: { message, canRetry } });
+      expect(store.get()).toEqual([fav('X')]);
+      expect(store.pending.adds.size).toBe(0);
+    });
+
+    it.each([
+      ...common,
+      // 自分たちの API の答えではない 404（ルートが無い、手前のプロキシ）は、削除できたと言えない
+      [
+        'HTML の 404',
+        async () =>
+          new Response('<html>', { status: 404, headers: { 'Content-Type': 'text/html' } }),
+        '見つかりませんでした。',
+        false,
+      ],
+      [
+        '400',
+        async () => jsonResponse(400, { error: 'x' }),
+        '送信した内容を読み取れませんでした。ページを読み込み直してください。',
+        false,
+      ],
+    ] as typeof common)('削除: %s。行は元に戻す', async (_label, stub, message, canRetry) => {
+      vi.stubGlobal('fetch', vi.fn(stub));
+      const store = createStore([fav('X'), fav('Y')]);
+
+      const failure = await renderHook(store).removeFavorite('X');
+
+      expect(failure).toMatchObject({ message, canRetry });
+      expect(store.get()).toEqual([fav('X'), fav('Y')]);
+    });
+
+    it('削除: 登録が無いという 404 は、削除できたものとして扱い、行を戻さない', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => jsonResponse(404, { error: 'Favorite not found' })),
+      );
+      const store = createStore([fav('X'), fav('Y')]);
+
+      expect(await renderHook(store).removeFavorite('X')).toBeNull();
+      expect(store.get()).toEqual([fav('Y')]);
     });
   });
 
@@ -121,7 +193,9 @@ describe('useFavoritesOptimistic', () => {
     const add = renderHook(store).addFavorite({ locationId: 'L1' });
     pending[0](jsonResponse(422, { error: 'Favorites limit reached' }));
 
-    await expect(add).rejects.toThrow('お気に入りに登録できる件数の上限に達しています');
+    await expect(add).resolves.toMatchObject({
+      failure: { message: 'お気に入りに登録できる件数の上限に達しています。', canRetry: false },
+    });
     expect(store.get()).toEqual([]);
   });
 
@@ -149,7 +223,7 @@ describe('useFavoritesOptimistic', () => {
     pending[1](jsonResponse(200, { success: true }));
     await removeY;
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(removeX).rejects.toThrow('boom');
+    await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
     // X だけが元の位置に戻り、成功した Y の削除は残る
     expect(store.get().map((f) => f.locationId)).toEqual(['X', 'Z']);
@@ -165,7 +239,7 @@ describe('useFavoritesOptimistic', () => {
     pending[1](jsonResponse(200, { success: true }));
     await removeX;
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(removeY).rejects.toThrow('boom');
+    await expect(removeY).resolves.toMatchObject({ message: SERVER });
 
     expect(store.get().map((f) => f.locationId)).toEqual(['W', 'Y', 'Z']);
   });
@@ -180,7 +254,7 @@ describe('useFavoritesOptimistic', () => {
     pending[1](jsonResponse(200, { success: true }));
     await removeY;
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(removeX).rejects.toThrow('boom');
+    await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
     expect(store.get().map((f) => f.locationId)).toEqual(['W', 'X']);
   });
@@ -191,7 +265,7 @@ describe('useFavoritesOptimistic', () => {
 
     const removeUnknown = renderHook(store).removeFavorite('unknown');
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(removeUnknown).rejects.toThrow('boom');
+    await expect(removeUnknown).resolves.toMatchObject({ message: SERVER });
 
     expect(store.get()).toEqual([fav('X')]);
   });
@@ -207,9 +281,9 @@ describe('useFavoritesOptimistic', () => {
       const removeX = renderHook(store).removeFavorite('X');
 
       pending[0](jsonResponse(500, { error: 'boom' }));
-      await expect(removeY).rejects.toThrow('boom');
+      await expect(removeY).resolves.toMatchObject({ message: SERVER });
       pending[1](jsonResponse(500, { error: 'boom' }));
-      await expect(removeX).rejects.toThrow('boom');
+      await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
       expect(store.get().map((f) => f.locationId)).toEqual(ids);
     },
@@ -223,7 +297,7 @@ describe('useFavoritesOptimistic', () => {
     // 別の操作の取り直しで、サーバ上にまだある X が一覧に戻ってきた
     store.setFavorites([fav('X'), fav('Y')]);
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(removeX).rejects.toThrow('boom');
+    await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
     expect(store.get().map((f) => f.locationId)).toEqual(['X', 'Y']);
   });
@@ -242,14 +316,14 @@ describe('useFavoritesOptimistic', () => {
     expect(new Set(locationIds).size).toBe(locationIds.length);
 
     pending[0](jsonResponse(500, { error: 'boom' }));
-    await expect(addA).rejects.toThrow('boom');
+    await expect(addA).resolves.toMatchObject({ failure: { message: SERVER } });
 
     // A の一時行だけが消え、B の一時行と既存の X は残る
     expect(store.get()).toHaveLength(2);
     expect(store.get()[1].locationId).toBe('X');
 
     pending[1](jsonResponse(200, { success: true, locationId: 'B' }));
-    await expect(addB).resolves.toBe('B');
+    await expect(addB).resolves.toEqual({ kind: 'success', data: 'B' });
   });
 
   describe('取り直しで処理中の楽観操作が消えない（#217）', () => {
@@ -270,7 +344,7 @@ describe('useFavoritesOptimistic', () => {
 
       server = [fav('A'), fav('X')];
       pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
-      await expect(addA).resolves.toBe('A');
+      await expect(addA).resolves.toEqual({ kind: 'success', data: 'A' });
 
       // 修正前は ['A', 'X'] に置き換わり、B の一時行が消えていた
       expect(store.get().map((f) => f.locationId)).toEqual(['B', 'A', 'X']);
@@ -278,7 +352,7 @@ describe('useFavoritesOptimistic', () => {
 
       server = [fav('A'), fav('B'), fav('X')];
       pending[1](jsonResponse(200, { success: true, locationId: 'B' }));
-      await expect(addB).resolves.toBe('B');
+      await expect(addB).resolves.toEqual({ kind: 'success', data: 'B' });
 
       // B の一時行はサーバの行に置き換わり、一時行は残らない
       expect(store.get()).toEqual(server);
@@ -314,9 +388,9 @@ describe('useFavoritesOptimistic', () => {
       const addA = renderHook(store, refetch).addFavorite({ locationId: 'A' });
       const removeX = renderHook(store, refetch).removeFavorite('X');
       pending[0](jsonResponse(500, { error: 'boom' }));
-      await expect(addA).rejects.toThrow('boom');
+      await expect(addA).resolves.toMatchObject({ failure: { message: SERVER } });
       pending[1](jsonResponse(500, { error: 'boom' }));
-      await expect(removeX).rejects.toThrow('boom');
+      await expect(removeX).resolves.toMatchObject({ message: SERVER });
 
       await refetch();
       expect(store.get()).toEqual(server);
@@ -330,7 +404,9 @@ describe('useFavoritesOptimistic', () => {
         vi.fn(async () => Promise.reject(new TypeError('offline'))),
       );
 
-      await expect(renderHook(store).addFavorite({ locationId: 'A' })).rejects.toThrow('offline');
+      await expect(renderHook(store).addFavorite({ locationId: 'A' })).resolves.toMatchObject({
+        failure: { message: NETWORK, canRetry: true },
+      });
 
       await refetchWith(store, () => server)();
       expect(store.get()).toEqual(server);
@@ -348,7 +424,7 @@ describe('useFavoritesOptimistic', () => {
       // DELETE → POST の順にサーバで処理され、POST の応答が先に返った
       server = [fav('X'), fav('Y')];
       pending[1](jsonResponse(200, { success: true, locationId: 'X' }));
-      await expect(addX).resolves.toBe('X');
+      await expect(addX).resolves.toEqual({ kind: 'success', data: 'X' });
 
       expect(store.get().map((f) => f.locationId)).toEqual(['X', 'Y']);
 
@@ -356,27 +432,56 @@ describe('useFavoritesOptimistic', () => {
       await removeX;
     });
 
+    // 仕様: 表示はサーバの状態に合わせる（#78、#583）
+    it.each([
+      ['追加の応答が先', ['add', 'remove']],
+      ['削除の 404 が先', ['remove', 'add']],
+    ])(
+      '同じ地点を追加→削除と続けて押し、サーバが削除（404）→追加の順に処理したら、登録済みに戻る（%s）',
+      async (_label, order) => {
+        const server = [fav('A'), fav('X')];
+        const store = createStore([fav('X')]);
+        const refetch = refetchWith(store, () => server);
+        const pending = deferredFetch();
+        const add = renderHook(store, refetch).addFavorite({ locationId: 'A' });
+        const remove = renderHook(store, refetch).removeFavorite('A');
+
+        for (const op of order) {
+          if (op === 'add') {
+            pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
+            await add;
+          } else {
+            pending[1](jsonResponse(404, { error: 'Favorite not found' }));
+            expect(await remove).toBeNull();
+          }
+        }
+
+        expect(store.get()).toEqual(server);
+      },
+    );
+
     it('追加の応答の本文を読んでいる間に別の取り直しが返っても、一時行は消えない', async () => {
       const store = createStore([fav('X')]);
       const refetch = refetchWith(store, () => [fav('X')]);
       const pending = deferredFetch();
 
       const addA = renderHook(store, refetch).addFavorite({ locationId: 'A' });
-      let resolveBody!: (body: unknown) => void;
-      const slowBody = {
-        ok: true,
-        status: 200,
-        json: () => new Promise((resolve) => (resolveBody = resolve)),
-      } as unknown as Response;
-      pending[0](slowBody);
+      let body!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream({
+        start: (controller) => {
+          body = controller;
+        },
+      });
+      pending[0](new Response(stream));
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       // 先に始まっていた別の操作の取り直し（サーバにはまだ A が無い）
       await refetch();
       expect(store.get().map((f) => f.locationId)).toEqual(['A', 'X']);
 
-      resolveBody({ success: true, locationId: 'A' });
-      await expect(addA).resolves.toBe('A');
+      body.enqueue(new TextEncoder().encode('{"success":true,"locationId":"A"}'));
+      body.close();
+      await expect(addA).resolves.toEqual({ kind: 'success', data: 'A' });
     });
 
     it('港からの追加が成功した取り直しでは、自身の一時行を重ねない（locationId が仮でも）', async () => {
@@ -389,7 +494,7 @@ describe('useFavoritesOptimistic', () => {
         refetchWith(store, () => server),
       ).addFavorite({ portId: 'port-a' });
       pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
-      await expect(addA).resolves.toBe('A');
+      await expect(addA).resolves.toEqual({ kind: 'success', data: 'A' });
 
       expect(store.get()).toEqual(server);
     });
@@ -404,7 +509,13 @@ describe('useFavoritesOptimistic', () => {
         refetchWith(store, () => server),
       ).addFavorite({ portId: 'port-a' });
       pending[0](jsonResponse(409, { error: 'dup', locationId: 'A' }));
-      await expect(addA).resolves.toBe('A');
+      await expect(addA).resolves.toMatchObject({
+        failure: {
+          message: '既にお気に入りに追加されています。',
+          canRetry: false,
+          locationId: 'A',
+        },
+      });
 
       expect(store.get()).toEqual(server);
     });
