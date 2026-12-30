@@ -29,7 +29,7 @@ export type LocationData = {
 };
 
 /**
- * どの解決パターンにも当てはまらなかったときの地点。
+ * 場所を選ばずに開いたときの地点。頼まれた場所を読めないときには使わない（ADR-015 の4節）。
  *
  * source を持たせないと、お気に入りボタンを押しても「何を登録すべきか」が
  * 分からず無反応になる（#78 と同じ原因）。
@@ -45,6 +45,9 @@ export const DEFAULT_LOCATION: LocationData = {
     },
   },
 };
+
+/** 頼まれた場所を読めなかった理由。DB 障害はここに入れず、例外のまま投げる */
+export type LocationFailure = 'rate-limited' | 'unreadable';
 
 export type DashboardSearchParams = {
   locationId?: string;
@@ -62,10 +65,12 @@ export type DashboardSearchParams = {
  * 解決パターンごとに書くと、新しいパターンを足したときに付け忘れて
  * 「登録済みなのにハートが灰色」が再発する（#78）。
  */
-export async function resolveLocation(searchParams: DashboardSearchParams): Promise<LocationData> {
+export async function resolveLocation(
+  searchParams: DashboardSearchParams,
+): Promise<LocationData | LocationFailure> {
   const location = await resolveFromSearchParams(searchParams);
 
-  if (location.id) {
+  if (typeof location === 'string' || location.id) {
     return location;
   }
 
@@ -82,20 +87,22 @@ export async function resolveLocation(searchParams: DashboardSearchParams): Prom
   }
 }
 
-// パターン0〜2の catch は DB 障害を投げ直す。既定の地点に落とすと、頼んだ地点と違う
-// スコアを黙って出すことになる。page.tsx が受けて再試行の画面にする（#482）
-async function resolveFromSearchParams(searchParams: DashboardSearchParams): Promise<LocationData> {
+// パターン0〜2は、読めなければ理由を返す。既定の地点に落とすと、頼んだ地点と違う
+// スコアを黙って出すことになる。DB 障害だけは投げ直し、page.tsx が再試行の画面にする（#482、#583）
+async function resolveFromSearchParams(
+  searchParams: DashboardSearchParams,
+): Promise<LocationData | LocationFailure> {
   // パターン0: locationId指定（お気に入りから遷移した場合など）
   if (searchParams.locationId) {
     // @db.Uuid の列に UUID でない値を渡すと DB が失敗して ERROR ログになる（#340）
     if (!isValidUUID(searchParams.locationId)) {
       logger.warn({ locationId: searchParams.locationId }, 'Invalid locationId');
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     }
     // 座標の経路と同じく、回数を数える
     if (await isUserRateLimited('dashboard-location-id')) {
       logger.warn({ locationId: searchParams.locationId }, 'Location lookup rate limit exceeded');
-      return DEFAULT_LOCATION;
+      return 'rate-limited';
     }
     try {
       const location = await prisma.locations.findUnique({
@@ -105,7 +112,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
 
       if (!location) {
         logger.warn({ locationId: searchParams.locationId }, 'Location not found');
-        return DEFAULT_LOCATION;
+        return 'unreadable';
       }
 
       // portがある場合はそれを使用、ない場合は最寄りを検索
@@ -119,7 +126,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
         const nearestPort = await findNearestPort(location.latitude, location.longitude);
         if (!nearestPort) {
           logger.warn({ locationId: searchParams.locationId }, 'No nearest port found');
-          return DEFAULT_LOCATION;
+          return 'unreadable';
         }
         prefectureCode = nearestPort.prefecture_code;
         portCode = nearestPort.port_code;
@@ -144,7 +151,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
     } catch (error) {
       if (isDatabaseUnavailableError(error)) throw error;
       logger.error({ err: error, locationId: searchParams.locationId }, 'Error resolving location');
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     }
   }
 
@@ -152,7 +159,7 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
   if (searchParams.portId) {
     if (!isValidUUID(searchParams.portId)) {
       logger.warn({ portId: searchParams.portId }, 'Invalid portId');
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     }
     try {
       const port = await prisma.ports.findUnique({
@@ -161,12 +168,12 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
 
       if (!port) {
         logger.warn({ portId: searchParams.portId }, 'Port not found');
-        return DEFAULT_LOCATION;
+        return 'unreadable';
       }
 
       if (!port.latitude || !port.longitude) {
         logger.warn({ portId: searchParams.portId }, 'Port has no coordinates');
-        return DEFAULT_LOCATION;
+        return 'unreadable';
       }
 
       return {
@@ -183,15 +190,15 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
     } catch (error) {
       if (isDatabaseUnavailableError(error)) throw error;
       logger.error({ err: error, portId: searchParams.portId }, 'Error resolving port');
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     }
   }
 
-  // パターン2: lat&lng指定
-  if (searchParams.lat && searchParams.lng) {
+  // パターン2: lat&lng指定。片方だけのときも、形の違う座標として扱う
+  if (searchParams.lat || searchParams.lng) {
     try {
-      const lat = parseFloat(searchParams.lat);
-      const lng = parseFloat(searchParams.lng);
+      const lat = parseFloat(searchParams.lat ?? '');
+      const lng = parseFloat(searchParams.lng ?? '');
 
       // バリデーション
       if (
@@ -203,13 +210,13 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
         lng > 180
       ) {
         logger.warn({ lat: searchParams.lat, lng: searchParams.lng }, 'Invalid coordinates');
-        return DEFAULT_LOCATION;
+        return 'unreadable';
       }
 
       // 座標はいくらでも変えられて上流のキャッシュに当たらないので、回数を制限する
       if (await isUserRateLimited('dashboard-coordinates')) {
         logger.warn({ lat, lng }, 'Coordinate lookup rate limit exceeded');
-        return DEFAULT_LOCATION;
+        return 'rate-limited';
       }
 
       // 最寄り港を検索
@@ -229,19 +236,18 @@ async function resolveFromSearchParams(searchParams: DashboardSearchParams): Pro
         };
       }
 
-      // 最寄り港が見つからない場合はデフォルト
       logger.warn({ lat, lng }, 'No nearest port found for coordinates');
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     } catch (error) {
       if (isDatabaseUnavailableError(error)) throw error;
       logger.error(
         { err: error, lat: searchParams.lat, lng: searchParams.lng },
         'Error resolving coordinates',
       );
-      return DEFAULT_LOCATION;
+      return 'unreadable';
     }
   }
 
-  // パターン3: デフォルト
+  // パターン3: 場所を選ばずに開いた
   return DEFAULT_LOCATION;
 }

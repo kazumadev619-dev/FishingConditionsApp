@@ -1,18 +1,21 @@
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ApiUnavailable } from './UnavailableCard';
+import { UnavailableCard } from './UnavailableCard';
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
-describe('ApiUnavailable（#482）', () => {
+type Card = ReactElement<{ children: ReactElement<{ onRetry?: () => void }> }>;
+
+describe('UnavailableCard（#482、ADR-015 の2節）', () => {
   // node 環境には DOM が無いので、返す要素の onRetry を呼んで確かめる
   it('再試行で router.refresh() を呼び、サーバーの描画をやり直す', () => {
-    const element = ApiUnavailable({}) as ReactElement<{ onRetry: () => void }>;
+    const card = UnavailableCard({ message: '文', canRetry: true }) as Card;
     expect(refresh).not.toHaveBeenCalled();
 
-    element.props.onRetry();
+    card.props.children.props.onRetry?.();
 
-    expect(refresh).toHaveBeenCalled();
+    // 回数の例外（testing-policy 5節）: 1回の再試行で、上流を余計に呼ばない
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

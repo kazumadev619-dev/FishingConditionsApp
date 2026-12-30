@@ -2,7 +2,7 @@
 
 > - **状態**: 仕様（正）
 > - **対応する実装**: `src/lib/api/`、`src/lib/apiErrorUtils.ts`、`src/lib/prisma.ts`、`src/auth/callbacks/signInCallback.ts`、`src/auth/callbacks/jwtCallback.ts`、`src/auth/providers/credentials.ts`、`src/auth/utils/userRepository.ts`、`src/lib/actions.ts`、`src/lib/email.ts`、`src/lib/token.ts`、`src/app/auth/verification-error/page.tsx`、`src/app/dashboard/resolveLocation.ts`、`src/lib/locationIdentity.ts`、`src/lib/portMappingService.ts`、`src/lib/openWeatherService.ts`、`src/lib/tideService.ts`、`src/lib/googleMapsClient.ts`、`src/lib/rateLimit.ts`、`src/lib/cache/client.ts`、`src/lib/clientErrors.ts`、`src/lib/requestBody.ts`、`src/lib/validators/`、`src/app/api/`、`src/app/readyz/route.ts`、`src/app/error.tsx`、`src/app/global-error.tsx`、`src/app/ServerErrorScreen.tsx`、`src/app/dashboard/error.tsx`、`src/app/dashboard/page.tsx`、`src/app/dashboard/UnavailableCard.tsx`、`src/instrumentation-client.ts`、`src/components/molecules/FishingLocationMap.tsx`、`src/hooks/useLocationSearch.ts`、`next.config.mjs`（`proxyClientMaxBodySize`）
-> - **最終確認**: 2026-12-30（#583 で、想定外の例外を受ける3つの画面を足した）。2026-12-28（[ADR-014](../adr/014-error-response-contract.md) に合わせて、「エラーの分類と扱い」の表と、Go への中継の節を直した。決まりと今の実装が違うところは、「Go に置き換えたあと」と「今の実装」に分けて書き、「今の実装」は develop（d49a4ba）のコードで確かめた）。2026-12-24（天気の呼び出し回数の上限に届いたときの扱いと、Geocoding の `OVER_DAILY_LIMIT` の分類、`RATE_LIMITED` の画面の文言を足した。`/api/conditions/tide` と `/api/scores` が受け付ける入力の形の節を足した）。2026-12-22（`POST /api/favorites`、`POST /api/auth/verify-email`、Auth.js の `POST /api/auth/*` の本文の大きさの上限と、proxy が読む本文の大きさの上限を足した）。2026-12-06（#536 で、Fishing-api（Go）への中継の節を足した。#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した。#546 で、DB の接続とクエリのタイムアウト、`Query read timeout` と時間切れの `P2028` の判定を足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
+> - **最終確認**: 2026-12-30（#583 で、想定外の例外を受ける3つの画面を足し、`/dashboard` のページ全体の失敗を失敗のステータスに合わせた）。2026-12-28（[ADR-014](../adr/014-error-response-contract.md) に合わせて、「エラーの分類と扱い」の表と、Go への中継の節を直した。決まりと今の実装が違うところは、「Go に置き換えたあと」と「今の実装」に分けて書き、「今の実装」は develop（d49a4ba）のコードで確かめた）。2026-12-24（天気の呼び出し回数の上限に届いたときの扱いと、Geocoding の `OVER_DAILY_LIMIT` の分類、`RATE_LIMITED` の画面の文言を足した。`/api/conditions/tide` と `/api/scores` が受け付ける入力の形の節を足した）。2026-12-22（`POST /api/favorites`、`POST /api/auth/verify-email`、Auth.js の `POST /api/auth/*` の本文の大きさの上限と、proxy が読む本文の大きさの上限を足した）。2026-12-06（#536 で、Fishing-api（Go）への中継の節を足した。#551 で、上流が 200 で壊れた JSON を返したときの扱いを足した。#546 で、DB の接続とクエリのタイムアウト、`Query read timeout` と時間切れの `P2028` の判定を足した）。2026-12-05（#482 の3で、Google ログインと旧トークンの DB 障害の扱いを、一覧の 2・7〜9 と判定の対象に反映した。#482 の3で、`/dashboard` の地点の解決の DB 障害の扱いを、一覧の 10 に反映した。同じく #482 の3で、新規登録の DB 障害のログを、一覧の 5 に反映した。#482 の3で、メール確認の DB 障害の扱いを、一覧の 4 に反映した。#482 の3で、パスワードのログインの DB 障害の扱いを、一覧の 6 に反映した。同じく #482 の3で、`logDatabaseError` の切り出しと、「DB を使う入口」の一覧を足した。#482 で、自動リトライの範囲と `retryable` の意味、`/dashboard` の上流の障害の受け方を直した。#474 で、DB 障害のログの `code` と、判定の対象にしない経路を足した。#479 で、tide736 に無い港コードの扱いを足した。#488 で、`/dashboard` も同じ規則で取得することを足した）。2026-11-28（#476 で、回数制限の `warn` に載せる項目を足した。#472 で、回数制限で利用者 ID をどう確かめるかを足した）。2026-11-27（#473 で、`CLIENT_ERROR` の利用者向け文言を「一時的に利用できません。時間をおいて再度お試しください。」へ統一し、`/api/scores` の API キー未設定時 503 チェック、`/api/locations/search` の 503 の文言と `code`（`API_NOT_CONFIGURED`）を `/api/weather` に統一、`tide736` の非オブジェクト応答の 502 分類を反映）。2026-11-23（`/api/scores` が天気と潮汐を並べて呼ぶこと、両方が失敗したときの扱いを、実装に合わせて足した。仕様と実装の突き合わせで、使用例の文言、`DB_ERROR` のログの形、対応する実装を直した。#428 で、上流を呼び出す API ルートと `tideService` の `ApiError` 分類、DB 障害の 503 分類、`/readyz` の `error` ログを反映）。2026-11-22（`error-classification.md` の分類の決まりをこの文書に統合し、画面の例外の受け口の約束をこの文書に書いた。#446）。2026-11-21（#379 で、使われていない `timeout`・`retries`・`isRetryable` の記述を消した。2026-11-21 に 4xx の種別とリトライの範囲を #389 で直した。#414 で、上流の応答が不正なときの節を足した。2026-11-07 に 429 を #368 で直した。リトライの条件・ログ・`apiErrorUtils.ts` は #388 で実装と突き合わせて直した）
 
 ## 概要
 
@@ -274,7 +274,7 @@ DB 障害は「異常なエラー」なので、目標は、利用者に「一�
 | 7 | Google ログイン（`signInCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」。DB 障害でない想定外の例外も同じ | `DB_ERROR`。想定外の例外は `Google sign-in error` | そろっている（`logDatabaseError`。`AdapterError` を投げる）。「登録時の方法で」の案内（`error=AccessDenied`）は、拒否と決めた経路だけ（[authentication.md](./authentication.md#4-google-oauth認証)） |
 | 8 | Google ログイン直後の ID の照会（`jwtCallback`） | `/login?error=Configuration`「ログインに失敗しました。時間をおいて再度お試しください。」 | `DB_ERROR`（ほかに Auth.js の console の出力） | そろっている（`logDatabaseError` で残して投げ直す） |
 | 9 | ID が UUID でない旧トークンの引き直し（`jwtCallback`、セッションの読み取り） | ログアウトしない（Cookie は残る）。そのリクエストだけ、ID が無いものとして扱う。次のリクエストで引き直す | `DB_ERROR`（ほかに `Session callback: Invalid user ID in token` の `error`） | そろっている。DB に届かないのは認証の失敗ではないので、トークンを捨てない。DB 障害でない例外は、Auth.js がセッションの読み取りの失敗として扱う |
-| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、「一時的に利用できません」と「再試行」ボタンの画面（HTTP 200）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標と `locationId` の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、回数制限の判定で既定の地点が出る（コードから読んだもので、実測していない）。9 の扱いは Cookie を残すだけなので、これは直らない。対象は ID が UUID でないトークンを持つ人だけ |
+| 10 | `/dashboard` の地点の解決（`resolveLocation`） | `locationId`・`portId`・座標で指定した地点を DB 障害で解決できないときは、既定の地点に落とさず、503 の文と「再試行」ボタンの画面（HTTP 200。[ページ全体の失敗](#dashboard-のページ全体の失敗)）。地点の ID の照会（お気に入りの登録状態）だけが失敗したときは、指定の地点を出し、お気に入りが未登録に見える | `DB_ERROR`（ID の照会の失敗も同じ） | そろっている（`logDatabaseError`。`resolveLocation` が DB 障害を投げ直し、`page.tsx` が受ける）。残り: 座標と `locationId` の指定で、ID が UUID でない旧トークンの人は、セッションの読み取り（9）で ID を引き直せず、回数制限の判定で 429 の文が出る（コードから読んだもので、実測していない）。9 の扱いは Cookie を残すだけなので、これは直らない。対象は ID が UUID でないトークンを持つ人だけ |
 
 ## 上流の応答が不正なとき
 
@@ -306,7 +306,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | `/api/conditions/tide`（tide736） | HTTP 502。`error` は「サーバーで問題が発生しました。サポートに連絡してください。」、`code` は `SERVER_ERROR` |
 | `/api/locations/search`（Geocoding） | HTTP 502。`code` は上流の分類に従う（`RATE_LIMITED` / `CLIENT_ERROR` / `SERVER_ERROR`）、`error` は `getErrorMessage` の固定文言。`RATE_LIMITED` だけは、待つ時間を言い切らない「ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。」にする。検索の画面は、`RATE_LIMITED` で `error` が空でない文字列のときこの文言を出し、ほかのエラーの応答では「検索に失敗しました」（401 は「ログインが必要です」）を出す |
 | `/` | `src/proxy.ts` が `/dashboard` か `/login` へ転送するので、通常は届かない。`page.tsx` に `try/catch` は無く、描画で失敗すれば `app/error.tsx` が受ける（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」） |
-| `/dashboard` | `page.tsx` が天気・潮汐の `ApiError` を受け、`API_ERROR` のログ（`endpoint: '/dashboard'`）を残して、「一時的に利用できません」と「再試行」ボタン（サーバーの描画をやり直す）を描く。`RATE_LIMITED` のときは、画面の説明文を `getErrorMessage` の文言（数分後にお試しください）にする。HTTP は 200。`ApiError` でない例外は投げて、`dashboard/error.tsx` が受ける（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」） |
+| `/dashboard` | `page.tsx` が天気・潮汐の `ApiError` を受け、`API_ERROR` のログ（`endpoint: '/dashboard'`）を残して、失敗のステータスに合わせた文を描く（下の「[`/dashboard` のページ全体の失敗](#dashboard-のページ全体の失敗)」）。HTTP は 200。`ApiError` でない例外は投げて、`dashboard/error.tsx` が受ける（下の「[想定外の例外を受ける画面](#想定外の例外を受ける画面)」） |
 
 アプリ側の[天気の呼び出し回数の上限](./api-integration.md#天気の呼び出し回数の上限)に届いたときは、上流を呼ばずに `createApiError(429, …)` を投げる。上流が 429 を返したときと同じ `RATE_LIMITED` で、`/api/weather` と `/api/scores` は HTTP 502、`/dashboard` は上の表の画面になる。上流の 429 とは、`error` ログの `message` が `OpenWeatherMap call limit reached in this app` であることで見分ける。
 
@@ -392,7 +392,7 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 利用者ごとの回数制限は、セッションの `user.id` を数えるキーにする。`user.id` が空白以外の文字を含む文字列のときだけ数える。無い、空、空白だけ、文字列でない（真偽値など）ときは、未ログインとして扱う（`src/lib/rateLimit.ts` の `isValidUserId`。#472）。
 
 - `withUserRateLimit`（API ルート）: 401 `{"error":"Unauthorized"}` を返し、ハンドラを呼ばない
-- `isUserRateLimited`（`/dashboard` の座標指定と `locationId` 指定）: 上限を超えたときと同じく、既定の場所を返す
+- `isUserRateLimited`（`/dashboard` の座標指定と `locationId` 指定）: 上限を超えたときと同じく、429 の文を出す
 
 境目の判断:
 
@@ -413,6 +413,22 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 - ブラウザ側: 1 回のページ表示で 5 件まで。URL はパスだけ送る（クエリとハッシュにはトークンが載りうる）
 - `digest` があるものは、サーバーの描画で起きた例外で、Next.js がサーバーのログにも出している。`digest` をキーにすると、両方のログを突き合わせられる
 - 送った値（`message`、`stack`）は利用者が自由に作れる。ログを読む側と通知の条件に使う側は、信頼できる値として扱わない
+
+### `/dashboard` のページ全体の失敗
+
+`page.tsx` が受けた失敗は、ページ全体に文を1つ出す。文と「再試行」は ADR-015（画面でのエラーの扱い）の2節の表のとおりで、どの行の文を使うかは次で決める（`src/app/dashboard/page.tsx`）。画面の HTTP は 200 のまま。応答の `instance` が無いので、お問い合わせ番号は出さない。
+
+| 失敗 | 使う文 | 再試行 |
+|---|---|---|
+| 天気・潮汐の時間切れ、通信の失敗、上流の 5xx と 408、回数の上限（アプリ側の天気の上限も） | 502〜504 | 出す |
+| 天気・潮汐の上流の、408 と 429 以外の 4xx（API キーや送り方を断られた）、天気の API キーの設定なし | 500 | |
+| 天気・潮汐の JSON に項目が無い・型が違う（`ApiError` で弾いたもの） | 502〜504（決まりは 500。[決まりと今の実装の違い](#決まりと今の実装の違い)） | 出す |
+| 頼んだ場所: DB につながらない | 503 | 出す |
+| 頼んだ場所: 回数の上限 | 429（秒数なし） | |
+| 頼んだ場所: ほか（場所が無い、ID や座標の形が違う、`lat` と `lng` の片方だけ、近い港が無い、想定外の失敗） | 「この場所を表示できませんでした。」 | |
+
+- 天気と潮汐の両方が失敗したら、天気に合わせる
+- 頼んだ場所を読めないときは、既定の地点の結果を出さず、天気も潮汐も取りに行かない。場所を選ばずに開いたときだけ、既定の地点（東京湾（芝浦））を出す
 
 ### 想定外の例外を受ける画面
 
@@ -439,8 +455,8 @@ Google Maps Geocoding API は、`ZERO_RESULTS` を 0 件の正常応答（`[]`�
 | お気に入りに登録済み | 409 `/problems/already-favorited`。登録済みの場所の `locationId` を付ける | 409 `{"error":"Already added to favorites","locationId":...}`。`locationId` は今も付いている（`addFavorite.ts`）。`type` は無い |
 | お気に入りの件数の上限 | 422 で `type` は `/problems/favorites-limit`。画面は `type` で見分ける | 422 `{"error":"Favorites limit reached"}`。画面は「422 なら件数の上限」と判定する（`src/hooks/useFavoritesOptimistic.ts`） |
 | `Retry-After`・`Allow` | 429・503 のうち待つ時間が分かるものに `Retry-After`、405 に `Allow` を付ける | `Retry-After` を付けるのは、このアプリの回数制限の 429 だけ（`src/lib/rateLimit.ts`）。503 には付けない。405 を返すコードは `src/app/api/` に無い（Next.js の既定の応答は、この文書では確かめていない） |
-| 外部サービスに API キーや送り方を断られた | 500（③） | 上流の 4xx は 502（`CLIENT_ERROR`）。`createApiErrorResponse` が 4xx も 502 にする |
-| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。[上流の応答が不正なとき](#上流の応答が不正なとき) |
+| 外部サービスに API キーや送り方を断られた | 500（③） | 上流の 4xx は 502（`CLIENT_ERROR`）。`createApiErrorResponse` が 4xx も 502 にする。`/dashboard` の画面だけは、決まりに合わせて 500 の文にする |
+| 外部サービスの JSON に項目が無い・型が違う | 500（③） | 502（`SERVER_ERROR`、`retryable: true`。自動リトライはしない）。`/dashboard` の画面も 502 の文と「再試行」になる。[上流の応答が不正なとき](#上流の応答が不正なとき) |
 | 外部サービスの回数の上限 | 503（②） | 上流の 429 と、Geocoding の `OVER_QUERY_LIMIT`・`OVER_DAILY_LIMIT` は `RATE_LIMITED` で、利用者には 502。アプリ側の天気の呼び出し回数の上限も 502 |
 | ① のログ | INFO | 出さない。回数制限と、不正な値の繰り返しだけ `warn` |
 | 外部サービスの回数の上限の通知 | 1 件目ですぐ通知する | 率で検知する（ADR-005 の 5xx 率・外部 API エラー率）。1 件目では通知しない |

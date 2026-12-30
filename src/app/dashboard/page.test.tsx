@@ -233,10 +233,22 @@ describe('DashboardPage 天気と潮汐の取得（#488）', () => {
   });
 });
 
+// 期待値の出どころは ADR-015 の2節の表（文と再試行）
+const TEMPORARY = '一時的に利用できません。時間をおいて、もう一度お試しください。';
+const SERVER = 'サーバーで問題が発生しました。';
+
+function expectScreen(html: string, message: string, { retry }: { retry: boolean }) {
+  expect(html).toContain(`>${message}</span>`);
+  expect(html.includes('>再試行</button>')).toBe(retry);
+  // 番号は、応答の instance があるときだけ出す（ADR-015 の2節）。この画面には無い
+  expect(html).not.toContain('お問い合わせ番号');
+}
+
 describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handling.md）', () => {
   // 仕様: 天気・潮汐の ApiError は異常なエラー。page.tsx で受けて API_ERROR を error ログに残し、
-  // 例外を投げずに（dashboard/error.tsx に届けずに）再試行の画面を描く
+  // 例外を投げずに（dashboard/error.tsx に届けずに）ステータスに合わせた画面を描く
   const weatherError = new ApiError('weather upstream', ApiErrorType.SERVER_ERROR, 503, true);
+  const weatherDenied = new ApiError('invalid key', ApiErrorType.CLIENT_ERROR, 401, false);
   const tideError = new ApiError('tide upstream', ApiErrorType.TIMEOUT, 408, true);
 
   beforeEach(() => {
@@ -244,21 +256,18 @@ describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handlin
   });
 
   it.each([
-    ['天気のみ', weatherError, null, weatherError],
-    ['潮汐のみ', null, tideError, tideError],
-    ['両方（天気を理由にする）', weatherError, tideError, weatherError],
-  ])('%s の失敗は、API_ERROR のログと再試行の画面になる', async (_label, weather, tide, logged) => {
+    ['天気のみ', weatherError, null, weatherError, TEMPORARY, true],
+    ['潮汐のみ', null, tideError, tideError, TEMPORARY, true],
+    ['両方（天気の 503 に合わせる）', weatherError, tideError, weatherError, TEMPORARY, true],
+    ['両方（天気の 500 に合わせる）', weatherDenied, tideError, weatherDenied, SERVER, false],
+  ])('%s の失敗は、API_ERROR のログと、ステータスに合わせた画面になる', async (...row) => {
+    const [, weather, tide, logged, message, retry] = row;
     if (weather) getCurrentWeatherStub.mockRejectedValue(weather);
     if (tide) getTideDataStub.mockRejectedValue(tide);
 
     const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain('一時的に利用できません');
-    expect(html).toContain(
-      'データの取得に失敗しました。サーバー側の一時的な問題の可能性があります。',
-    );
-    expect(html).toContain('しばらく待ってから再試行してください。');
-    expect(html).toContain('>再試行</button>');
+    expectScreen(html, message, { retry });
     // 上流の message は画面に出さない
     expect(html).not.toContain(logged.message);
     // 回数の例外（testing-policy 5節）: 1回の障害につき error ログは 1 行（通知の対象になる）
@@ -272,20 +281,28 @@ describe('DashboardPage 上流の障害（#482, docs/reference/api-error-handlin
     });
   });
 
-  // 仕様: RATE_LIMITED は、待てば使えることが分かる getErrorMessage の文言にする
-  it('天気が上限に届いたら、点数を出さず、数分後に使えると分かる画面になる', async () => {
-    getCurrentWeatherStub.mockRejectedValue(
-      new ApiError('call limit', ApiErrorType.RATE_LIMITED, 429, false),
-    );
+  // 仕様: ADR-014 の4節の表。500 は待っても直らないので再試行を出さない。上流の 408 は 502 とする
+  // （docs/reference/api-error-handling.md の「`/dashboard` のページ全体の失敗」）
+  it.each([
+    ['時間切れ', ApiErrorType.TIMEOUT, undefined, TEMPORARY, true],
+    ['通信の失敗', ApiErrorType.NETWORK_ERROR, undefined, TEMPORARY, true],
+    ['上流の 500', ApiErrorType.SERVER_ERROR, 500, TEMPORARY, true],
+    ['回数の上限', ApiErrorType.RATE_LIMITED, 429, TEMPORARY, true],
+    ['上流の 408', ApiErrorType.CLIENT_ERROR, 408, TEMPORARY, true],
+    ['API キーを断られた', ApiErrorType.CLIENT_ERROR, 401, SERVER, false],
+    ['送り方を断られた', ApiErrorType.CLIENT_ERROR, 400, SERVER, false],
+    ['API キーの設定なし', ApiErrorType.CLIENT_ERROR, undefined, SERVER, false],
+  ])(
+    '%s の画面は、決まりのステータスに合わせる',
+    async (_label, type, statusCode, message, retry) => {
+      getCurrentWeatherStub.mockRejectedValue(new ApiError('upstream text', type, statusCode));
 
-    const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
+      const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain('一時的に利用できません');
-    expect(html).toContain('API の使用制限に達しました。数分後にお試しください。');
-    expect(html).not.toContain('データの取得に失敗しました');
-    expect(html).toContain('>再試行</button>');
-    expect(loggerMock.error.mock.calls[0]?.[0]).toMatchObject({ errorType: 'RATE_LIMITED' });
-  });
+      expectScreen(html, message, { retry });
+      expect(html).not.toContain('upstream text');
+    },
+  );
 
   // #479: UnknownPortError は想定外。error.tsx に任せる
   it('ApiError でない失敗は、API_ERROR を残さずにそのまま投げる', async () => {
@@ -321,8 +338,7 @@ describe('DashboardPage 地点の解決の DB 障害', () => {
 
     const html = renderToStaticMarkup(await render());
 
-    expect(html).toContain('一時的に利用できません');
-    expect(html).toContain('>再試行</button>');
+    expectScreen(html, TEMPORARY, { retry: true });
     expect(html).not.toContain('db-host');
     // 回数の例外（testing-policy 5節）: 1回の障害につき error ログは 1 行（通知の対象になる）
     expect(loggerMock.error).toHaveBeenCalledTimes(1);
@@ -339,5 +355,24 @@ describe('DashboardPage 地点の解決の DB 障害', () => {
 
     await expect(render()).rejects.toBe(unexpected);
     expect(loggerMock.error).not.toHaveBeenCalled();
+  });
+});
+
+// 仕様（ADR-015 の4節）: 頼まれた場所を読めなかったら、別の場所の結果は出さない
+describe('DashboardPage 頼まれた場所を読めないとき', () => {
+  it.each([
+    ['rate-limited', '回数が多すぎます。しばらく時間をおいて、もう一度お試しください。'],
+    ['unreadable', 'この場所を表示できませんでした。'],
+  ])('%s なら、文だけを出し、天気も潮汐も取りに行かない', async (failure, message) => {
+    resolveLocationStub.mockResolvedValue(failure);
+
+    const html = renderToStaticMarkup(
+      await DashboardPage({ searchParams: Promise.resolve({ portId: 'any' }) }),
+    );
+
+    expectScreen(html, message, { retry: false });
+    // 回数の例外（testing-policy 5節）: 天気の呼び出しには回数の上限がある。出さない結果のために使わない
+    expect(getCurrentWeatherStub).not.toHaveBeenCalled();
+    expect(getTideDataStub).not.toHaveBeenCalled();
   });
 });
