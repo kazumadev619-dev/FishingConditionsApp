@@ -75,6 +75,13 @@ describe('検索の失敗は、決めた文と、再試行の要否で渡す (#5
       false,
     ],
     ['JSON でない 200', async () => new Response('<html>', { status: 200 }), SERVER, false],
+    // 場所の一覧が無い 200 は、0件ではなく 500 と同じ失敗にする（PR #659 のレビュー）
+    ['本文が空の 200', async () => new Response(''), SERVER, false],
+    ['null の 200', async () => Response.json(null), SERVER, false],
+    ['{} の 200', async () => Response.json({}), SERVER, false],
+    ['data が null の 200', async () => Response.json({ data: null }), SERVER, false],
+    ['data が文字列の 200', async () => Response.json({ data: '東京' }), SERVER, false],
+    ['data がオブジェクトの 200', async () => Response.json({ data: {} }), SERVER, false],
   ])('%s', async (_label, fetchStub, message, canRetry) => {
     const shown = await searchWith(fetchStub);
 

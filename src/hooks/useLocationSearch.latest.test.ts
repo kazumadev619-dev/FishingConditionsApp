@@ -130,6 +130,22 @@ describe('場所の検索は、最後に頼んだものだけを反映する', (
   });
 });
 
+// 期待値の出どころ: PR #659 のレビュー（前の言葉の失敗と「再試行」は、打ち直したらすぐ隠す）
+describe('失敗を出すのは、打ってある言葉の答えのときだけ', () => {
+  it('打ち直したら、次の検索を待たずに隠し、同じ言葉へ戻したら出す', async () => {
+    const { view, search } = createSearcher();
+    const pending = deferredFetch();
+
+    const first = search('東京');
+    pending[0](failed());
+    await first;
+    expect(view('横浜')).toEqual(nothing);
+    expect(view('東京 ')).toEqual(nothing);
+
+    expect(view('東京')).toEqual({ ...nothing, error: 'サーバーで問題が発生しました。' });
+  });
+});
+
 describe('1文字以下にしたあとは、前の答えを出さない', () => {
   it.each([
     ['結果', () => ok('東京')],

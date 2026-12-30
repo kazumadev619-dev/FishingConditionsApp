@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from 'react';
 import { type ApiFailure, requestApi } from '@/lib/api/apiRequest';
+import { logger } from '@/lib/logger';
+import { getFailureMessage } from '@/lib/utils/failureMessage';
 
 export interface SearchResult {
   place_id: string;
@@ -16,7 +18,7 @@ interface SearcherSetters {
   setResults: (results: SearchResult[]) => void;
   setIsLoading: (isLoading: boolean) => void;
   setError: (error: ApiFailure | null) => void;
-  /** 表示中の答えがどの言葉のものか。検索中とエラーのときは null */
+  /** 届いた答え（失敗を含む）がどの言葉のものか。検索中は null */
   setAnsweredQuery: (query: string | null) => void;
 }
 
@@ -35,7 +37,21 @@ export function visibleSearch(
   { results, isLoading, error, answeredQuery }: SearchState,
 ) {
   if (isTooShort(query)) return { results: [], isLoading: false, error: null, isEmpty: false };
-  return { results, isLoading, error, isEmpty: query === answeredQuery && results.length === 0 };
+  // 失敗と0件は、打ってある言葉の答えのときだけ出す（打ち直したら、次の検索を待たずに隠す）
+  const isAnswer = query === answeredQuery;
+  return {
+    results,
+    isLoading,
+    error: isAnswer ? error : null,
+    isEmpty: isAnswer && !error && results.length === 0,
+  };
+}
+
+/** 200 でも場所の一覧が無い応答は、0件ではなく 500 と同じ失敗にする */
+function brokenAnswer(): ApiFailure {
+  logger.error({ url: '/api/locations/search' }, 'Location search response had no list');
+  const { message, canRetry } = getFailureMessage({ status: 500 });
+  return { message, canRetry, errors: [] };
 }
 
 /** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
@@ -58,19 +74,20 @@ export function createLocationSearcher({
       return;
     }
 
-    const result = await requestApi<{ data?: SearchResult[] }>(
+    const result = await requestApi<{ data?: SearchResult[] } | null | undefined>(
       `/api/locations/search?${new URLSearchParams({ q: query })}`,
     );
     if (seq !== latest || result.kind === 'aborted') return;
 
     setIsLoading(false);
-    if (result.kind === 'failure') {
-      setError(result.failure);
-      setResults([]);
+    setAnsweredQuery(query);
+    const places = result.kind === 'success' ? result.data?.data : undefined;
+    if (Array.isArray(places)) {
+      setResults(places);
       return;
     }
-    setResults(result.data?.data ?? []);
-    setAnsweredQuery(query);
+    setResults([]);
+    setError(result.kind === 'failure' ? result.failure : brokenAnswer());
   };
 }
 
