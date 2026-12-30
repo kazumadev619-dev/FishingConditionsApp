@@ -2,8 +2,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ApiErrorType } from '@/lib/api/types';
-import { logger } from '@/lib/logger';
+import { type ApiFailure, requestApi } from '@/lib/api/apiRequest';
 
 export interface SearchResult {
   place_id: string;
@@ -13,18 +12,10 @@ export interface SearchResult {
   longitude: number;
 }
 
-/** 失敗した応答から、画面に出す文言を決める */
-export async function searchErrorMessage(response: Response): Promise<string> {
-  if (response.status === 401) return 'ログインが必要です';
-  const body = await response.json().catch(() => null);
-  const hasMessage = typeof body?.error === 'string' && body.error.trim() !== '';
-  return body?.code === ApiErrorType.RATE_LIMITED && hasMessage ? body.error : '検索に失敗しました';
-}
-
 interface SearcherSetters {
   setResults: (results: SearchResult[]) => void;
   setIsLoading: (isLoading: boolean) => void;
-  setError: (error: string | null) => void;
+  setError: (error: ApiFailure | null) => void;
   /** 表示中の答えがどの言葉のものか。検索中とエラーのときは null */
   setAnsweredQuery: (query: string | null) => void;
 }
@@ -34,7 +25,7 @@ const isTooShort = (query: string) => query.trim().length < 2;
 interface SearchState {
   results: SearchResult[];
   isLoading: boolean;
-  error: string | null;
+  error: ApiFailure | null;
   answeredQuery: string | null;
 }
 
@@ -67,32 +58,26 @@ export function createLocationSearcher({
       return;
     }
 
-    try {
-      const response = await fetch(`/api/locations/search?q=${encodeURIComponent(query)}`);
+    const result = await requestApi<{ data?: SearchResult[] }>(
+      `/api/locations/search?${new URLSearchParams({ q: query })}`,
+    );
+    if (seq !== latest || result.kind === 'aborted') return;
 
-      if (!response.ok) {
-        throw new Error(await searchErrorMessage(response));
-      }
-
-      const data = await response.json();
-      if (seq !== latest) return;
-      setResults(data.data || []);
-      setAnsweredQuery(query);
-    } catch (err) {
-      logger.error({ err }, 'Location search error');
-      if (seq !== latest) return;
-      setError(err instanceof Error ? err.message : '検索中にエラーが発生しました');
+    setIsLoading(false);
+    if (result.kind === 'failure') {
+      setError(result.failure);
       setResults([]);
-    } finally {
-      if (seq === latest) setIsLoading(false);
+      return;
     }
+    setResults(result.data?.data ?? []);
+    setAnsweredQuery(query);
   };
 }
 
 export function useLocationSearch(query: string) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiFailure | null>(null);
   const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [search] = useState(() =>
@@ -113,5 +98,8 @@ export function useLocationSearch(query: string) {
     search(debouncedQuery);
   }, [debouncedQuery, search]);
 
-  return visibleSearch(query, { results, isLoading, error, answeredQuery });
+  return {
+    ...visibleSearch(query, { results, isLoading, error, answeredQuery }),
+    retry: () => search(debouncedQuery),
+  };
 }

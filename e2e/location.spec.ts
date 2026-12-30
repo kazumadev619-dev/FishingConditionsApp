@@ -41,15 +41,13 @@ test.describe('場所選択（#439）', () => {
     await expectDashboard(page);
   });
 
-  test('E2E-LOC-03 「自由検索」が上限に届いたとき、上限の案内が表示される（docs/reference/api-error-handling.md）', async ({
+  test('E2E-LOC-03 「自由検索」が 502 のとき、応答の文ではなく決めた文と「再試行」が出る（ADR-014 の3節、#583 の文の一覧）', async ({
     authenticatedPage: page,
   }) => {
-    const message =
-      'ただいま場所の検索を利用できません。検索できる回数の上限に達した可能性があります。時間をおいてお試しください。今日は使えないこともあります。';
     await page.route('**/api/locations/search?*', (route) =>
       route.fulfill({
         status: 502,
-        json: { error: message, code: 'RATE_LIMITED', retryable: false },
+        json: { error: '応答の文', code: 'RATE_LIMITED', retryable: false },
       }),
     );
     await page.goto('/dashboard');
@@ -58,8 +56,49 @@ test.describe('場所選択（#439）', () => {
     await page.getByRole('tab', { name: '検索' }).click();
     await page.getByRole('textbox', { name: '場所を検索' }).fill('東京');
 
-    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('一時的に利用できません。時間をおいて、もう一度お試しください。', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: '再試行' })).toBeVisible();
+    await expect(page.getByText('応答の文')).toHaveCount(0);
     await expect(page.getByText('検索結果が見つかりませんでした')).toHaveCount(0);
+  });
+
+  test('E2E-LOC-05 「自由検索」で通信が切れたら、「再試行」で同じ言葉をもう一度検索できる（#583 の文の一覧）', async ({
+    authenticatedPage: page,
+  }) => {
+    let connected = false;
+    await page.route('**/api/locations/search?*', (route) => {
+      if (!connected) return route.abort();
+      const query = new URL(route.request().url()).searchParams.get('q');
+      const place = {
+        place_id: 'retried',
+        name: `${query}の釣り場`,
+        formatted_address: '日本',
+        latitude: 35.6,
+        longitude: 139.7,
+      };
+      return route.fulfill({ json: { status: 200, data: [place] } });
+    });
+    await page.goto('/dashboard');
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '検索' }).click();
+    await page.getByRole('textbox', { name: '場所を検索' }).fill('東京');
+
+    const message = page.getByText(
+      '通信できませんでした。接続を確かめて、もう一度お試しください。',
+      { exact: true },
+    );
+    await expect(message).toBeVisible();
+
+    connected = true;
+    await page.getByRole('button', { name: '再試行' }).click();
+
+    await expect(page.getByRole('button', { name: /東京の釣り場/ })).toBeVisible();
+    await expect(message).toHaveCount(0);
   });
 
   test('E2E-LOC-04 「自由検索」で打ち直すと、最後に打った言葉の結果だけが表示される', async ({
