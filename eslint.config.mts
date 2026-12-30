@@ -4,6 +4,9 @@ import eslintPluginReactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import vitest from '@vitest/eslint-plugin';
 
+const NO_DIRECT_FETCH_MESSAGE =
+  'fetch を直接呼ばない。画面から自分たちの API を呼ぶときは requestApi（src/lib/api/apiRequest.ts）を使う';
+
 export default [
   // グローバルignore設定
   {
@@ -131,8 +134,7 @@ export default [
         'error',
         {
           name: 'fetch',
-          message:
-            'fetch を直接呼ばない。画面から自分たちの API を呼ぶときは requestApi（src/lib/api/apiRequest.ts）を使う',
+          message: NO_DIRECT_FETCH_MESSAGE,
         },
       ],
       'no-restricted-properties': [
@@ -140,8 +142,7 @@ export default [
         ...['window', 'globalThis', 'self'].map((object) => ({
           object,
           property: 'fetch',
-          message:
-            'fetch を直接呼ばない。画面から自分たちの API を呼ぶときは requestApi（src/lib/api/apiRequest.ts）を使う',
+          message: NO_DIRECT_FETCH_MESSAGE,
         })),
       ],
     },

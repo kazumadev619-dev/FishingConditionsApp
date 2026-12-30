@@ -153,7 +153,8 @@ describe('画面のコードで fetch の直接呼び出しを禁止する ESLin
     'src/app/auth/verification-success/page.tsx',
     'src/app/auth/verify-email/page.tsx',
   ])('%s は対象にしない', async (filePath) => {
-    const code = "export const f = () => [fetch('/api/ports'), window.fetch('/api/ports')];\n";
+    const callees = ['fetch', 'window.fetch', 'globalThis.fetch', 'self.fetch'];
+    const code = `export const f = () => [${callees.map((c) => `${c}('/api/ports')`).join(', ')}];\n`;
     expect(await lint(filePath, code)).toEqual([]);
   });
 
