@@ -549,6 +549,18 @@ describe('useFavoritesOptimistic', () => {
       expect(store.get()[0].isPending).toBeUndefined();
     });
 
+    it('答えより先に、別の取り直しがその場所を載せてきても、二重に出さない', async () => {
+      const store = createStore([fav('X')]);
+      const pending = deferredFetch();
+      const add = renderHook(store).addFavorite({ portId: 'port-a' });
+
+      store.list.replace([fav('A'), fav('X')]);
+      pending[0](jsonResponse(200, { success: true, locationId: 'A' }));
+      await add;
+
+      expect(store.get()).toEqual([fav('A'), fav('X')]);
+    });
+
     it.each([[['add', 'remove']], [['remove', 'add']]])(
       '追加してすぐ削除し、両方とも失敗したら、仮の行を残さない（答えの順: %j）',
       async (order) => {
