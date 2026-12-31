@@ -3,15 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 STATE=.e2e/state.env
+# state.env が無くても、途中までしか書かれていなくても、プロジェクト名はパスから決まるので、コンテナは片付けられる
+PROJECT=fishing-e2e-$(printf %s "$PWD" | shasum | cut -c1-8)
+COMPOSE=1
 if [ -f "$STATE" ]; then
   set -a
   # shellcheck disable=SC1090
   . "$STATE"
   set +a
-else
-  # state.env を失っていても、プロジェクト名はパスから決まるので、コンテナは片付けられる
-  PROJECT=fishing-e2e-$(printf %s "$PWD" | shasum | cut -c1-8)
-  COMPOSE=1
 fi
 
 for pid in "${APP_PID:-}" "${STUB_PID:-}"; do
@@ -29,8 +28,8 @@ fi
 
 # up.sh の /migrate が、作成と開始の間で中断されて残したコンテナ。普段は無い
 docker rm -f "$PROJECT-migrate" > /dev/null 2>&1 || true
-if [ "${COMPOSE:-0}" = 1 ]; then
+if [ "$COMPOSE" = 1 ]; then
   docker compose -p "$PROJECT" -f scripts/e2e/docker-compose.yml down -v --remove-orphans
 fi
 rm -rf .e2e
-echo "片付けた: ${PROJECT:-}"
+echo "片付けた: $PROJECT"

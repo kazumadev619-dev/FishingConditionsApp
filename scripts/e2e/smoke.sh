@@ -25,20 +25,20 @@ login() {
 E2E_USERS_JSON=$(node -e 'import("./scripts/e2e/users.mjs").then((m) => console.log(JSON.stringify(m.E2E_USERS)))')
 field() { echo "$E2E_USERS_JSON" | node -pe "JSON.parse(require('fs').readFileSync(0)).$1"; }
 
-counts=$(node -e '
+db=$(node -e '
   const pg = require("pg");
-  const p = new pg.Pool({ connectionString: process.argv[1] });
-  p.query("SELECT (SELECT count(*) FROM users WHERE email LIKE '"'"'e2e-%@example.test'"'"') AS u, (SELECT count(*) FROM ports) AS p")
-    .then((r) => console.log(r.rows[0].u + " " + r.rows[0].p)).finally(() => p.end());' "$DATABASE_URL")
-check "E2E ユーザー2人が DB にいる" "${counts% *}" 2
-check "港が seed されている（736件）" "${counts#* }" 736
-
-tables=$(node -e '
-  const pg = require("pg");
-  const p = new pg.Pool({ connectionString: process.argv[1] });
-  p.query("SELECT to_regclass('"'"'goose_db_version'"'"') IS NOT NULL AS g, to_regclass('"'"'_prisma_migrations'"'"') IS NOT NULL AS p")
-    .then((r) => console.log(r.rows[0].g + " " + r.rows[0].p)).finally(() => p.end());' "$DATABASE_URL")
-check "表は goose で作られている（Prisma の記録は無い）" "$tables" "true false"
+  const [url, ...args] = process.argv.slice(1);
+  const p = new pg.Pool({ connectionString: url });
+  p.query(`SELECT (SELECT count(*) FROM users WHERE email LIKE $1) AS users,
+                  (SELECT count(*) FROM ports) AS ports,
+                  to_regclass($2) IS NOT NULL AS goose,
+                  to_regclass($3) IS NOT NULL AS prisma`, args)
+    .then(({ rows: [r] }) => console.log(r.users, r.ports, r.goose, r.prisma)).finally(() => p.end());
+' "$DATABASE_URL" 'e2e-%@example.test' goose_db_version _prisma_migrations)
+read -r users ports goose prisma <<< "$db"
+check "E2E ユーザー2人が DB にいる" "$users" 2
+check "港が seed されている（736件）" "$ports" 736
+check "表は goose で作られている（Prisma の記録は無い）" "$goose $prisma" "true false"
 
 # 間に npx などが挟まると、down の kill が next-server に届かない（#629）。next-server は自分の argv を
 # 「next-server (v…)」に書き換えるので、Linux でも macOS でも args の先頭の語で見分けられる
