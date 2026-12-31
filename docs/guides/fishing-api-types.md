@@ -4,7 +4,7 @@ Go のバックエンド（Fishing-api）の応答の型は、Fishing-api の `a
 
 | ファイル | 中身 |
 |---|---|
-| `openapi/fishing-api.lock` | 固定する Fishing-api のコミット（40 桁の SHA） |
+| `openapi/fishing-api.lock` | 固定する Fishing-api のコミット（40 桁の SHA）。E2E の DB の表を作る Go の版も、これで決まる（[e2e-env.md](./e2e-env.md)） |
 | `openapi/fishing-api.yaml` | そのコミットから取得した仕様。手で書き換えない |
 | `src/lib/api/fishing-api.gen.ts` | 仕様から生成した型。手で書き換えない |
 

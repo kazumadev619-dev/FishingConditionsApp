@@ -5,7 +5,7 @@ E2E（画面を通した確認）を、毎回同じ条件で流すための環�
 ## 立てる・片付ける
 
 ```bash
-npm run e2e:up      # 立てる → migrate → seed → E2E ユーザー → ビルド → アプリ起動 → /healthz を待つ
+npm run e2e:up      # Go のイメージを作る → 立てる → goose で表を作る → seed → E2E ユーザー → ビルド → アプリ起動 → /healthz を待つ
 npm run e2e:smoke   # 立ち上がった環境が正しいかを確かめる
 npm run e2e:down    # 片付ける（アプリ・スタブを止め、コンテナとボリュームを消す）
 ```
@@ -27,11 +27,12 @@ DATABASE_URL_DIRECT=postgresql://x@localhost/x npx prisma generate
 | もの | 中身 |
 | --- | --- |
 | Postgres・Redis | `scripts/e2e/docker-compose.yml`。この環境専用の空のコンテナ |
+| DB の表 | Go（Fishing-api）のイメージの `/migrate`（goose）で作る。`prisma migrate deploy` は使わない。イメージは `openapi/fishing-api.lock` のコミットのソースから、本番と同じ Dockerfile で作る。初回は1〜2分かかり、2回目からはキャッシュが効く。`down` はイメージを消さない |
 | 上流スタブ | `scripts/perf/stub.mjs`（OpenWeatherMap・tide736・Google Geocoding・Resend の代わり）。ホストのプロセス |
 | アプリ | `next build` + `next start`。`scripts/perf/redirect-upstream.mjs` で、上の4つ宛ての `fetch` だけをスタブへ向ける |
 | E2E ユーザー | `scripts/e2e/users.mjs` の2人（確認済み・未確認）に加え、`e2e/fixtures.ts` の `testUserPage` が DB を書き換えるテストごとに乱数 UUID の確認済みユーザーを作り、終了時に削除する（`user_favorites` は `ON DELETE CASCADE` で自動削除）。新規登録テスト（`E2E-AUTH-03`）は `cleanupUserByEmail()` で `verification_tokens` と `users` を削除する |
 
-接続先・ポート・PID は `.e2e/state.env`（git 管理外）に書く。ログは `.e2e/app.log`・`.e2e/stub.log`・`.e2e/build.log`。
+接続先・ポート・PID は `.e2e/state.env`（git 管理外）に書く。ログは `.e2e/app.log`・`.e2e/stub.log`・`.e2e/build.log`・`.e2e/api-image.log`・`.e2e/migrate.log`。
 
 ## 複数の worktree で同時に使う
 
@@ -96,7 +97,7 @@ npm run e2e:up        # キーが空のビルドに戻す（ほかのテスト�
 
 ## CI
 
-`.github/workflows/ci.yml` の `e2e-env` ジョブが、Postgres・Redis を service container で用意し、同じ `up.sh` / `smoke.sh` に続けて Playwright（Chromium）の `npm run test:e2e` を流す。`E2E_DATABASE_URL` と `E2E_REDIS_URL` が両方あると、`up.sh` は compose を使わずそのサービスに接続する。使い捨てで、`localhost` か `127.0.0.1` のものだけを受け付ける。2つの URL を1つずつ判定し、クエリの `host` / `hostaddr` も同じ判定にかける（pg は URL のホストよりクエリを優先する）。どちらかが別のホストなら、`.e2e/` も作らずに終了コード 2 で止まる。`seed-users.mjs` も、`DATABASE_URL` が別のホストなら入れない。
+`.github/workflows/ci.yml` の `e2e-env` ジョブが、Postgres・Redis を service container で用意し、同じ `up.sh` / `smoke.sh` に続けて Playwright（Chromium）の `npm run test:e2e` を流す。`E2E_DATABASE_URL` と `E2E_REDIS_URL` が両方あると、`up.sh` は compose を使わずそのサービスに接続する（`/migrate` は `docker run --network host` で動かすので、Linux 用。Docker Desktop の既定の設定では繋がらない）。使い捨てで、`localhost` か `127.0.0.1` のものだけを受け付ける。2つの URL を1つずつ判定し、クエリの `host` / `hostaddr` も同じ判定にかける（pg は URL のホストよりクエリを優先する）。どちらかが別のホストなら、`.e2e/` も作らずに終了コード 2 で止まる。`seed-users.mjs` も、`DATABASE_URL` が別のホストなら入れない。
 
 `main` 向け PR のときだけ、同じジョブの中で続けて、ダミーの Maps のキーで `up` し直して `E2E-MAP-02` を流す（ビルドが1回増えるため。`develop` 向け PR と `push` では飛ばす）。
 

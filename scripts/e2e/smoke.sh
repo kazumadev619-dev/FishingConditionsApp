@@ -33,6 +33,13 @@ counts=$(node -e '
 check "E2E ユーザー2人が DB にいる" "${counts% *}" 2
 check "港が seed されている（736件）" "${counts#* }" 736
 
+tables=$(node -e '
+  const pg = require("pg");
+  const p = new pg.Pool({ connectionString: process.argv[1] });
+  p.query("SELECT to_regclass('"'"'goose_db_version'"'"') IS NOT NULL AS g, to_regclass('"'"'_prisma_migrations'"'"') IS NOT NULL AS p")
+    .then((r) => console.log(r.rows[0].g + " " + r.rows[0].p)).finally(() => p.end());' "$DATABASE_URL")
+check "表は goose で作られている（Prisma の記録は無い）" "$tables" "true false"
+
 # 間に npx などが挟まると、down の kill が next-server に届かない（#629）。next-server は自分の argv を
 # 「next-server (v…)」に書き換えるので、Linux でも macOS でも args の先頭の語で見分けられる
 check "APP_PID が next-server 自身の PID" "$(ps -o args= -p "$APP_PID" | cut -d' ' -f1)" next-server
