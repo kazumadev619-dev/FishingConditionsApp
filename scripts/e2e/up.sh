@@ -48,9 +48,9 @@ PROJECT=fishing-e2e-$(printf %s "$ROOT" | shasum | cut -c1-8)
 echo "PROJECT=$PROJECT" > "$STATE"
 echo "COMPOSE=$COMPOSE" >> "$STATE"
 
-# 本番と同じ Dockerfile で作る。2回目からは Docker のキャッシュが効く。ほかの worktree も使うので、down では消さない
+# 本番と同じ Dockerfile で作る。同じ版のイメージがあれば作らない（配布元に問い合わせない）。ほかの worktree も使うので、down では消さない
 API_IMAGE=fishing-e2e-api:$API_SHA
-docker build -t "$API_IMAGE" "https://github.com/kazumadev619-dev/Fishing-api.git#$API_SHA" > .e2e/api-image.log 2>&1
+docker image inspect "$API_IMAGE" > /dev/null 2>&1 || docker build -t "$API_IMAGE" "https://github.com/kazumadev619-dev/Fishing-api.git#$API_SHA" > .e2e/api-image.log 2>&1
 
 # /migrate は localhost 以外へ TLS なしでは繋がないので、DB が localhost に見えるネットワークで動かす
 if [ "$COMPOSE" = 1 ]; then
@@ -90,7 +90,10 @@ APP_URL=http://localhost:$APP_PORT
   echo "MAPS_KEY_SET=$([ -n "${E2E_MAPS_KEY:-}" ] && [ -n "${E2E_MAPS_MAP_ID:-}" ] && echo 1 || echo 0)"
 } >> "$STATE"
 
-DATABASE_URL_DIRECT=$MIGRATE_URL docker run --rm --network "$MIGRATE_NETWORK" -e DATABASE_URL_DIRECT \
+# --rm でも、作成と開始の間で中断するとコンテナが残る。名前を付けて down.sh で消す。
+# state.env を失った残りともぶつからないよう、ここでも先に消す
+docker rm -f "$PROJECT-migrate" > /dev/null 2>&1 || true
+DATABASE_URL_DIRECT=$MIGRATE_URL docker run --rm --name "$PROJECT-migrate" --network "$MIGRATE_NETWORK" -e DATABASE_URL_DIRECT \
   --entrypoint /migrate "$API_IMAGE" > .e2e/migrate.log 2>&1
 DATABASE_URL=$DATABASE_URL node --import tsx/esm prisma/seed.ts > /dev/null
 DATABASE_URL=$DATABASE_URL node scripts/e2e/seed-users.mjs

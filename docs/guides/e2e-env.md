@@ -20,14 +20,14 @@ DATABASE_URL_DIRECT=postgresql://x@localhost/x npx prisma generate
 
 `up` は、すでに環境が残っていれば先に片付けてから立て直す。2回続けて流しても同じ状態になる。
 
-`up` が失敗したとき（ビルド失敗、`/healthz` が返らない）や Ctrl-C で止めたときは、ビルド・アプリ・スタブのログの末尾を出してから、自分で片付ける。`.e2e/state.env` を失っていても、`npm run e2e:down` はプロジェクト名（パスから決まる）でコンテナを片付ける。
+`up` が失敗したとき（ビルド失敗、`/healthz` が返らない）や Ctrl-C で止めたときは、Go のイメージ作り・`/migrate`・ビルド・アプリ・スタブのログの末尾を出してから、自分で片付ける。`.e2e/state.env` を失っていても、`npm run e2e:down` はプロジェクト名（パスから決まる）でコンテナを片付ける。
 
 ## 何が立つか
 
 | もの | 中身 |
 | --- | --- |
 | Postgres・Redis | `scripts/e2e/docker-compose.yml`。この環境専用の空のコンテナ |
-| DB の表 | Go（Fishing-api）のイメージの `/migrate`（goose）で作る。`prisma migrate deploy` は使わない。イメージは `openapi/fishing-api.lock` のコミットのソースから、本番と同じ Dockerfile で作る。初回は1〜2分かかり、2回目からはキャッシュが効く。`down` はイメージを消さない |
+| DB の表 | Go（Fishing-api）のイメージの `/migrate`（goose）で作る。`prisma migrate deploy` は使わない。イメージは `openapi/fishing-api.lock` のコミットのソースから、本番と同じ Dockerfile で作る。初回は1〜2分かかり、同じコミットのイメージが手元にあれば作らない。`down` はイメージを消さない |
 | 上流スタブ | `scripts/perf/stub.mjs`（OpenWeatherMap・tide736・Google Geocoding・Resend の代わり）。ホストのプロセス |
 | アプリ | `next build` + `next start`。`scripts/perf/redirect-upstream.mjs` で、上の4つ宛ての `fetch` だけをスタブへ向ける |
 | E2E ユーザー | `scripts/e2e/users.mjs` の2人（確認済み・未確認）に加え、`e2e/fixtures.ts` の `testUserPage` が DB を書き換えるテストごとに乱数 UUID の確認済みユーザーを作り、終了時に削除する（`user_favorites` は `ON DELETE CASCADE` で自動削除）。新規登録テスト（`E2E-AUTH-03`）は `cleanupUserByEmail()` で `verification_tokens` と `users` を削除する |
@@ -72,7 +72,7 @@ Playwright からは `scripts/e2e/session-cookie.mjs` の `sessionCookie()` を 
 - アプリは空の環境変数から起動し、必要な値だけを明示して渡す。シェルにある本物のキーは混ざらない
 - `npm run e2e:smoke` が、スタブに呼び出しが届くことと、想定外のホストへの `fetch` が止まることを確かめる。あわせて、画面と同じ credentials のログインで転送先が `APP_URL` と同じホストになること、未確認ユーザーのログインで確認メールがスタブに届くこと、proxy が読む本文の上限が [api-error-handling.md](../reference/api-error-handling.md) のとおり 128KB であること、`state.env` の `APP_PID` が `next-server` 自身の PID であることも確かめる
 - スタブは `127.0.0.1` だけで待ち受ける（`/__mails` の確認リンクが同じ LAN から見えないように）
-- ここでいう「外部に出ない」は実行時の話。`next build` は `next/font/google` でフォントを取りに行くため、ビルドのときだけ Google Fonts に出る（課金のある API ではない）
+- ここでいう「外部に出ない」は実行時の話。`up` は、`next build` が `next/font/google` でフォントを取りに行くため Google Fonts に出る。Go のイメージを作るときは、GitHub、元になるイメージの配布元（Docker Hub と gcr.io）、Go のモジュールの配布元にも出る。どれも課金のある API ではない
 - Resend に送られた内容は `$STUB_URL/__mails` で読める（登録の流れで確認リンクを取り出すときに使う）。上流の呼び出し回数は `$STUB_URL/__stats`
 - `scripts/e2e/session-cookie.mjs` の `sessionCookie()` は、`users.mjs` の固定ユーザー名だけでなく `{ id, email }` も受け取る。`testUserPage` fixture はテストごとに作成したユーザーで Cookie を発行し、`finally` で `users` 行を削除して他のテストと状態を共有しない
 - `scripts/perf/stub.mjs` は通常 200 の固定応答を返す（Geocoding は `スタブ地点0`〜`9` の 10 件）。ただし `E2E-ERR-01` 用に、他テストや perf で使わない専用の港（`pc=0, hc=24`: 千島列島・伽藍埼）への `tide736` 要求に限り HTTP 503（本文マーカー `STUB_UPSTREAM_ERROR_BODY_DO_NOT_LEAK`）を返す（状態を持たず Redis キャッシュも汚さないため、テストの実行順に依存しない）

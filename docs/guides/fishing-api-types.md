@@ -23,6 +23,8 @@ Fishing-api の main で仕様が変わったら、次の順に行う。
 3. `npm run type-check` を流す。`src/lib/api/fishing-api.test-d.ts` が落ちたら、Go の応答の形と Next の型がずれている。どちらがずれているかを Fishing-api の issue に書く。
 4. lock、仕様、型の3つをまとめてコミットする。
 
+本番を goose に切り替えるまでは（#538）、`00002` 以降の migration に頼るコードを main に入れない。E2E の DB にはその変更が入るが、本番の DB には入らないため。
+
 ## 一致の確認
 
 | 確かめること | 方法 | いつ流れるか |

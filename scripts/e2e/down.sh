@@ -27,6 +27,8 @@ if [ -n "${APP_PORT:-}" ]; then
   done
 fi
 
+# up.sh の /migrate が、作成と開始の間で中断されて残したコンテナ。普段は無い
+docker rm -f "$PROJECT-migrate" > /dev/null 2>&1 || true
 if [ "${COMPOSE:-0}" = 1 ]; then
   docker compose -p "$PROJECT" -f scripts/e2e/docker-compose.yml down -v --remove-orphans
 fi
