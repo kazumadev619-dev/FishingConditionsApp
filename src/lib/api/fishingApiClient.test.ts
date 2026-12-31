@@ -31,7 +31,7 @@ describe('Go を呼ぶクライアントの baseUrl は FISHING_API_BASE_URL か
     expect(() => createFishingApiClient()).toThrow('FISHING_API_BASE_URL');
   });
 
-  // 中継は、この型の例外だけを設定の誤り（502）として扱う（#536）
+  // 中継は、この型の例外だけを設定の誤り（500）として扱う（#536）
   it.each(['', 'http://fishing-api.test?x=1'])(
     '使えない値（%j）は FishingApiConfigError にする',
     (value) => {
