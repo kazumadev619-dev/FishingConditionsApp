@@ -4,6 +4,7 @@
 import { Loader2, MapPin, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
+import { ErrorNotice } from '@/components/molecules/ErrorNotice';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { SearchResult } from '@/hooks/useLocationSearch';
@@ -17,7 +18,7 @@ interface FreeSearchTabProps {
 export function FreeSearchTab({ onLocationSelect }: FreeSearchTabProps) {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const { results, isLoading, error, isEmpty } = useLocationSearch(query);
+  const { results, isLoading, error, isEmpty, retry } = useLocationSearch(query);
 
   const handleSelectLocation = useCallback(
     (result: SearchResult) => {
@@ -59,9 +60,12 @@ export function FreeSearchTab({ onLocationSelect }: FreeSearchTabProps) {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-destructive/10 p-2 text-xs text-destructive wrap-break-word">
-          {error}
-        </div>
+        <ErrorNotice
+          variant="section"
+          message={error.message}
+          reference={error.reference}
+          onRetry={error.canRetry ? retry : undefined}
+        />
       )}
 
       {results.length > 0 && (

@@ -2,8 +2,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ApiErrorType } from '@/lib/api/types';
+import { type ApiFailure, requestApi } from '@/lib/api/apiRequest';
 import { logger } from '@/lib/logger';
+import { getFailureMessage } from '@/lib/utils/failureMessage';
 
 export interface SearchResult {
   place_id: string;
@@ -13,19 +14,11 @@ export interface SearchResult {
   longitude: number;
 }
 
-/** 失敗した応答から、画面に出す文言を決める */
-export async function searchErrorMessage(response: Response): Promise<string> {
-  if (response.status === 401) return 'ログインが必要です';
-  const body = await response.json().catch(() => null);
-  const hasMessage = typeof body?.error === 'string' && body.error.trim() !== '';
-  return body?.code === ApiErrorType.RATE_LIMITED && hasMessage ? body.error : '検索に失敗しました';
-}
-
 interface SearcherSetters {
   setResults: (results: SearchResult[]) => void;
   setIsLoading: (isLoading: boolean) => void;
-  setError: (error: string | null) => void;
-  /** 表示中の答えがどの言葉のものか。検索中とエラーのときは null */
+  setError: (error: ApiFailure | null) => void;
+  /** 届いた答え（失敗を含む）がどの言葉のものか。検索中は null */
   setAnsweredQuery: (query: string | null) => void;
 }
 
@@ -34,7 +27,7 @@ const isTooShort = (query: string) => query.trim().length < 2;
 interface SearchState {
   results: SearchResult[];
   isLoading: boolean;
-  error: string | null;
+  error: ApiFailure | null;
   answeredQuery: string | null;
 }
 
@@ -44,7 +37,21 @@ export function visibleSearch(
   { results, isLoading, error, answeredQuery }: SearchState,
 ) {
   if (isTooShort(query)) return { results: [], isLoading: false, error: null, isEmpty: false };
-  return { results, isLoading, error, isEmpty: query === answeredQuery && results.length === 0 };
+  // 失敗と0件は、打ってある言葉の答えのときだけ出す（打ち直したら、次の検索を待たずに隠す）
+  const isAnswer = query === answeredQuery;
+  return {
+    results,
+    isLoading,
+    error: isAnswer ? error : null,
+    isEmpty: isAnswer && !error && results.length === 0,
+  };
+}
+
+/** 200 でも場所の一覧が無い応答は、0件ではなく 500 と同じ失敗にする */
+function brokenAnswer(): ApiFailure {
+  logger.error({ url: '/api/locations/search' }, 'Location search response had no list');
+  const { message, canRetry } = getFailureMessage({ status: 500 });
+  return { message, canRetry, errors: [] };
 }
 
 /** React の外に出してあるのはテストのため（createFavoritesFetcher と同じ形） */
@@ -67,32 +74,27 @@ export function createLocationSearcher({
       return;
     }
 
-    try {
-      const response = await fetch(`/api/locations/search?q=${encodeURIComponent(query)}`);
+    const result = await requestApi<{ data?: SearchResult[] } | null | undefined>(
+      `/api/locations/search?${new URLSearchParams({ q: query })}`,
+    );
+    if (seq !== latest || result.kind === 'aborted') return;
 
-      if (!response.ok) {
-        throw new Error(await searchErrorMessage(response));
-      }
-
-      const data = await response.json();
-      if (seq !== latest) return;
-      setResults(data.data || []);
-      setAnsweredQuery(query);
-    } catch (err) {
-      logger.error({ err }, 'Location search error');
-      if (seq !== latest) return;
-      setError(err instanceof Error ? err.message : '検索中にエラーが発生しました');
-      setResults([]);
-    } finally {
-      if (seq === latest) setIsLoading(false);
+    setIsLoading(false);
+    setAnsweredQuery(query);
+    const places = result.kind === 'success' ? result.data?.data : undefined;
+    if (Array.isArray(places)) {
+      setResults(places);
+      return;
     }
+    setResults([]);
+    setError(result.kind === 'failure' ? result.failure : brokenAnswer());
   };
 }
 
 export function useLocationSearch(query: string) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiFailure | null>(null);
   const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [search] = useState(() =>
@@ -113,5 +115,8 @@ export function useLocationSearch(query: string) {
     search(debouncedQuery);
   }, [debouncedQuery, search]);
 
-  return visibleSearch(query, { results, isLoading, error, answeredQuery });
+  return {
+    ...visibleSearch(query, { results, isLoading, error, answeredQuery }),
+    retry: () => search(debouncedQuery),
+  };
 }

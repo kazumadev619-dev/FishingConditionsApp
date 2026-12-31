@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ApiFailure } from '@/lib/api/apiRequest';
 import { createLocationSearcher, type SearchResult, visibleSearch } from './useLocationSearch';
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
@@ -16,7 +17,7 @@ function createSearcher() {
   const state = {
     results: [] as SearchResult[],
     isLoading: false,
-    error: null as string | null,
+    error: null as ApiFailure | null,
     answeredQuery: null as string | null,
   };
   const search = createLocationSearcher({
@@ -34,13 +35,14 @@ function createSearcher() {
     },
   });
   const view = (query: string) => {
-    const { results, ...rest } = visibleSearch(query, state);
-    return { names: results.map((r) => r.name), ...rest };
+    const { results, error, ...rest } = visibleSearch(query, state);
+    return { names: results.map((r) => r.name), error: error?.message ?? null, ...rest };
   };
   return { view, search };
 }
 
 const ok = (...names: string[]) => Response.json({ data: names.map(place) });
+// 500 の文の出どころ: issue #583 の「文の一覧」
 const failed = () => new Response('{}', { status: 500 });
 
 /** 解決を外から決められる fetch。呼ばれた順に resolve 関数を積む */
@@ -112,7 +114,7 @@ describe('場所の検索は、最後に頼んだものだけを反映する', (
 
     pending[1](failed());
     await second;
-    expect(view('横浜')).toEqual({ ...nothing, error: '検索に失敗しました' });
+    expect(view('横浜')).toEqual({ ...nothing, error: 'サーバーで問題が発生しました。' });
   });
 
   it('次の検索を始めたら、前のエラーを消す', async () => {
@@ -125,6 +127,22 @@ describe('場所の検索は、最後に頼んだものだけを反映する', (
     search('横浜');
 
     expect(view('横浜')).toEqual({ ...nothing, isLoading: true });
+  });
+});
+
+// 期待値の出どころ: PR #659 のレビュー（前の言葉の失敗と「再試行」は、打ち直したらすぐ隠す）
+describe('失敗を出すのは、打ってある言葉の答えのときだけ', () => {
+  it('打ち直したら、次の検索を待たずに隠し、同じ言葉へ戻したら出す', async () => {
+    const { view, search } = createSearcher();
+    const pending = deferredFetch();
+
+    const first = search('東京');
+    pending[0](failed());
+    await first;
+    expect(view('横浜')).toEqual(nothing);
+    expect(view('東京 ')).toEqual(nothing);
+
+    expect(view('東京')).toEqual({ ...nothing, error: 'サーバーで問題が発生しました。' });
   });
 });
 
@@ -223,7 +241,7 @@ describe('「見つかりませんでした」を出すのは、打ってある�
     expect(view('横浜').isEmpty).toBe(false);
     pending[1](failed());
     await second;
-    expect(view('横浜')).toEqual({ ...nothing, error: '検索に失敗しました' });
+    expect(view('横浜')).toEqual({ ...nothing, error: 'サーバーで問題が発生しました。' });
   });
 
   it('0件だった言葉をもう一度検索しているあいだも出さない', async () => {
