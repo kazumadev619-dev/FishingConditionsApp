@@ -44,6 +44,7 @@ Fishing Conditions App のドキュメント一覧。目的から探せるよう
 | 外部 API の仕様を知りたい | [reference/api-integration.md](./reference/api-integration.md) ／ [Google Maps](./reference/google-maps-api.md) |
 | API エラーの扱い方と、エラーを正常・異常・想定外に分けた扱い（HTTP・ログ・リトライ・通知）を知りたい | [reference/api-error-handling.md](./reference/api-error-handling.md) |
 | エラーの応答の決まり（3分類、RFC 9457、`type`、やり直し）を決めた理由を知りたい | [adr/014-error-response-contract.md](./adr/014-error-response-contract.md) |
+| 画面でエラーをどこに、何と出すかを決めた理由を知りたい | [adr/015-screen-error-handling.md](./adr/015-screen-error-handling.md) |
 | 主要 API の応答時間の実測と、測り方を知りたい | [perf/2026-11-22-api-baseline.md](./perf/2026-11-22-api-baseline.md)（記録の決まりは [perf/README.md](./perf/README.md)） |
 | `/api/scores` の並列化・同時要求の相乗りの、直す前後の数値を知りたい | [perf/2026-11-22-scores-parallel-and-dedupe.md](./perf/2026-11-22-scores-parallel-and-dedupe.md) |
 | 性能計測（Server-Timing）の対象を増やしたい／読み方を知りたい | [src/lib/serverTiming.ts](../src/lib/serverTiming.ts)（JSDoc） |
