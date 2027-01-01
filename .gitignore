@@ -226,6 +226,7 @@ k8s/**/*secret*.y*ml
 # Stryker mutation testing
 .stryker-tmp/
 reports/mutation/
+reports/stryker-incremental.json
 # Claude Code のサブエージェントが isolation: worktree で作る作業用ツリー。
 # .worktrees/ とはパスが違うので別途無視する。無視しないと `git add .` で
 # ネストしたリポジトリごとコミットされる

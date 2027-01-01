@@ -1,0 +1,73 @@
+name: Mutation Report
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# PR 変更ファイル限定の非ブロッキング実行（Phase 1: 生存変異の可視化のみ。閾値で CI は落とさない）。
+# StrykerJS 公式: https://stryker-mutator.io/docs/stryker-js/vitest-runner/
+jobs:
+  mutation-report:
+    name: Mutation Report (PR diff)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          cache: 'npm'
+
+      - name: Install dependencies and generate Prisma client
+        run: |
+          npm ci
+          cp .env.example .env
+          npx prisma generate
+
+      - name: Run Stryker on changed source files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          mapfile -t CHANGED < <(
+            git diff --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- \
+              'src/**/*.ts' 'src/**/*.tsx' \
+              ':!src/**/*.test.*' ':!src/**/*.stories.*' ':!src/generated/**'
+          )
+
+          if [ "${#CHANGED[@]}" -eq 0 ]; then
+            echo "## Mutation Report (StrykerJS)" >> "$GITHUB_STEP_SUMMARY"
+            echo "変更された対象実装ファイル（\`src/**/*.{ts,tsx}\`）はありませんでした。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          MUTATE_LIST=$(IFS=,; echo "${CHANGED[*]}")
+          echo "Target files: ${MUTATE_LIST}"
+
+          set +e
+          npx stryker run --concurrency 2 --mutate "${MUTATE_LIST}" | tee stryker.log
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          {
+            echo "## Mutation Report (StrykerJS)"
+            echo ""
+            echo "- 対象ファイル: \`${MUTATE_LIST}\`"
+            echo "- 終了コード: \`${RC}\`（非ブロッキング Phase 1）"
+            echo ""
+            echo '```text'
+            tail -n 120 stryker.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
