@@ -14,6 +14,8 @@ import { UnavailableCard } from './UnavailableCard';
 
 export const dynamic = 'force-dynamic';
 
+const UNREADABLE_PLACE_MESSAGE = 'この場所を表示できませんでした。';
+
 type PageProps = {
   searchParams: Promise<DashboardSearchParams>;
 };
@@ -24,16 +26,19 @@ function failureScreen(status: number) {
   return <UnavailableCard message={message} canRetry={canRetry} />;
 }
 
+// 上流の失敗を、画面に使うステータスにする。キーや送り方を断られた 4xx は 500（ADR-014 の4節）。
+// 上流の 408 は、自動でやり直す失敗なので除く。キーの設定なしは ADR-014 の表に無いが、
+// 待っても直らないので 500 にする。ほかは 502〜504 で、画面はどれも同じなので 502 にまとめる
+function toFailureStatus(error: ApiError): 500 | 502 {
+  return error.type === ApiErrorType.CLIENT_ERROR && error.statusCode !== 408 ? 500 : 502;
+}
+
 // 上流の障害（異常）はここで API_ERROR にする。本番の error.tsx には例外の型が届かず、
 // 想定外と見分けられない（#482）。それ以外は投げて error.tsx に任せる
 function handleUpstreamFailure(reason: unknown) {
   if (!(reason instanceof ApiError)) throw reason;
   logApiError(reason, { endpoint: '/dashboard' });
-  // キーや送り方を断られた 4xx は 500（ADR-014 の4節）。上流の 408 は、自動でやり直す失敗なので除く。
-  // キーの設定なしは ADR-014 の表に無い。待っても直らないので 500 と同じ画面にする（オーナーに確かめる）。
-  // ほかは 502〜504 で、画面はどれも同じなので 502 にまとめる
-  const needsDeveloper = reason.type === ApiErrorType.CLIENT_ERROR && reason.statusCode !== 408;
-  return failureScreen(needsDeveloper ? 500 : 502);
+  return failureScreen(toFailureStatus(reason));
 }
 
 export default async function DashboardPage({ searchParams }: PageProps) {
@@ -52,7 +57,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   // 頼まれた場所を読めなければ、別の場所の結果は出さない（ADR-015 の4節）
   if (location === 'rate-limited') return failureScreen(429);
   if (location === 'unreadable') {
-    return <UnavailableCard message="この場所を表示できませんでした。" canRetry={false} />;
+    return <UnavailableCard message={UNREADABLE_PLACE_MESSAGE} canRetry={false} />;
   }
   logger.info(
     { prefectureCode: location.prefectureCode, portCode: location.portCode },

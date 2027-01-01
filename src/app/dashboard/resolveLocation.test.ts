@@ -82,7 +82,8 @@ async function resolvePlace(params: DashboardSearchParams): Promise<LocationData
 type NearestPort = Awaited<ReturnType<typeof findNearestPort>>;
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  // clearAllMocks は Once の使い残しを消さず、次のテストに移る。テストの順番は毎回変わる
+  vi.resetAllMocks();
   prismaMock.locations.findUnique.mockResolvedValue(null);
   givenLocations();
   // 港の座標を渡されたときだけ、その港を返す
@@ -142,11 +143,25 @@ describe('resolveLocation（?portId=）', () => {
     expect(await resolveLocation({ portId: UNKNOWN_ID })).toBe('unreadable');
   });
 
-  it('港に座標が無ければ、読めなかったことを返す（ADR-015 の4節）', async () => {
-    givenById(prismaMock.ports.findUnique, { ...TSUKIJI_PORT, latitude: null, longitude: null });
+  it.each([
+    ['緯度と経度', { latitude: null, longitude: null }],
+    ['緯度だけ', { latitude: null }],
+    ['経度だけ', { longitude: null }],
+  ])('港に座標が無ければ（%s）、読めなかったことを返す（ADR-015 の4節）', async (_, missing) => {
+    givenById(prismaMock.ports.findUnique, { ...TSUKIJI_PORT, ...missing });
 
     expect(await resolveLocation({ portId: PORT_ID })).toBe('unreadable');
   });
+
+  // 座標が無い港は null で入る（prisma/schema.prisma）。0 は有効な座標
+  it.each([{ latitude: 0 }, { longitude: 0 }])(
+    '港の座標の 0 は座標として読む（%o）',
+    async (zero) => {
+      givenById(prismaMock.ports.findUnique, { ...TSUKIJI_PORT, ...zero });
+
+      expect(await resolveLocation({ portId: PORT_ID })).toMatchObject({ name: '築地', ...zero });
+    },
+  );
 });
 
 describe('resolveLocation（?lat=&lng=）', () => {
@@ -182,7 +197,10 @@ describe('resolveLocation（?lat=&lng=）', () => {
   });
 
   it.each([
-    ['範囲外', { lat: '999', lng: '139.767' }],
+    ['緯度が -90 より小さい', { lat: '-90.1', lng: '139.767' }],
+    ['緯度が 90 より大きい', { lat: '90.1', lng: '139.767' }],
+    ['経度が -180 より小さい', { lat: '35.6667', lng: '-180.1' }],
+    ['経度が 180 より大きい', { lat: '35.6667', lng: '180.1' }],
     ['数でない', { lat: 'abc', lng: '139.767' }],
     // 前の部分だけを読むと、違う地点になる
     ['数のあとに文字', { lat: '35abc', lng: '139.767' }],
@@ -191,28 +209,48 @@ describe('resolveLocation（?lat=&lng=）', () => {
     // 0 と読むと、違う地点になる
     ['lat が空', { lat: '', lng: '139.767' }],
     ['lng が空白だけ', { lat: '35.6667', lng: ' ' }],
+    // 十進数だけを読む
+    ['16進数', { lat: '0x10', lng: '139.767' }],
+    ['2進数', { lat: '0b10', lng: '139.767' }],
+    ['8進数', { lat: '0o10', lng: '139.767' }],
+    ['指数', { lat: '1e2', lng: '139.767' }],
+    ['指数（範囲の中）', { lat: '35.6667', lng: '1e2' }],
+    ['Infinity', { lat: 'Infinity', lng: '139.767' }],
     ['lat だけ', { lat: '35.6667' }],
     ['lng だけ', { lng: '139.767' }],
-  ])('座標の形が違えば（%s）、読めなかったことを返す（ADR-015 の4節）', async (_, params) => {
-    expect(await resolveLocation(params)).toBe('unreadable');
-    expect(findNearestPort).not.toHaveBeenCalled();
+    ['lat が2回', { lat: ['35.6667', '35.3005'], lng: '139.767' }],
+  ])(
+    '座標の形が違えば（%s）、warn を残して読めなかったことを返す（ADR-015 の4節）',
+    async (_, params) => {
+      expect(await resolveLocation(params)).toBe('unreadable');
+      expect(findNearestPort).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['0', { lat: '0', lng: '0' }, { latitude: 0, longitude: 0 }],
+    ['下の端', { lat: '-90', lng: '-180' }, { latitude: -90, longitude: -180 }],
+    ['上の端', { lat: '90', lng: '180' }, { latitude: 90, longitude: 180 }],
+    // URL の「+35」は、空白になって届く
+    ['前後が空白', { lat: ' 35.5', lng: '139.5 ' }, { latitude: 35.5, longitude: 139.5 }],
+    ['符号と小数点', { lat: '+.5', lng: '-5.' }, { latitude: 0.5, longitude: -5 }],
+  ])('十進数の座標を読む（%s）', async (_, params, expected) => {
+    vi.mocked(findNearestPort).mockResolvedValue(ENOSHIMA_PORT as unknown as NearestPort);
+
+    expect(await resolveLocation(params)).toMatchObject({ ...expected, portCode: '19' });
   });
 
-  it('同じ名前の座標が2回ある URL は、読めなかったことを返し、error は残さない', async () => {
-    const params = { lat: ['35.6667', '35.3005'], lng: '139.767' } as unknown;
+  it.each([
+    ['無い', undefined],
+    ['空', ''],
+    ['2回ある', ['江ノ島', '築地']],
+  ])('name が%s URL は、座標を名前にする', async (_, name) => {
+    const location = await resolvePlace({ lat: '35.6667', lng: '139.767', name });
 
-    expect(await resolveLocation(params as DashboardSearchParams)).toBe('unreadable');
-    expect(logger.error).not.toHaveBeenCalled();
-  });
-
-  it('0 は座標として読む', async () => {
-    vi.mocked(findNearestPort).mockResolvedValueOnce(ENOSHIMA_PORT as unknown as NearestPort);
-
-    expect(await resolveLocation({ lat: '0', lng: '0' })).toMatchObject({
-      latitude: 0,
-      longitude: 0,
-      portCode: '19',
-    });
+    expect(location.name).toBe('指定地点 (35.6667, 139.7670)');
+    expect(location.source?.coordinates?.name).toBe('指定地点 (35.6667, 139.7670)');
   });
 
   it('近い港が無ければ、読めなかったことを返す（ADR-015 の4節）', async () => {
@@ -287,6 +325,69 @@ describe('resolveLocation（?locationId=）', () => {
   });
 });
 
+// 優先順位は locationId > portId > 座標。上の指定を読めなくても、下の指定の結果は出さない（ADR-015 の4節）
+describe('resolveLocation（読めない指定と、読める下の順位の指定が同時に来たとき）', () => {
+  const bug = new Error('bug');
+
+  it.each([
+    { label: 'UUID でない locationId', params: { locationId: 'not-a-uuid' } },
+    { label: '無い locationId', params: { locationId: UNKNOWN_ID } },
+    {
+      label: '想定外の失敗をした locationId',
+      params: { locationId: LOCATION_ID },
+      given: () => prismaMock.locations.findUnique.mockRejectedValue(bug),
+    },
+    {
+      label: '回数の上限に届いた locationId',
+      params: { locationId: LOCATION_ID },
+      given: () => vi.mocked(isUserRateLimited).mockResolvedValueOnce(true),
+      failure: 'rate-limited',
+    },
+    { label: 'UUID でない portId', params: { portId: 'not-a-uuid' } },
+    { label: '無い portId', params: { portId: UNKNOWN_ID } },
+    {
+      label: '座標の無い portId',
+      params: {},
+      given: () => givenById(prismaMock.ports.findUnique, { ...TSUKIJI_PORT, latitude: null }),
+    },
+    {
+      label: '想定外の失敗をした portId',
+      params: {},
+      given: () => prismaMock.ports.findUnique.mockRejectedValue(bug),
+    },
+  ])(
+    '$label なら、下の順位に進まず、お気に入りの ID も引かない',
+    async ({ params, given, failure = 'unreadable' }) => {
+      givenById(prismaMock.ports.findUnique, TSUKIJI_PORT);
+      given?.();
+
+      const location = await resolveLocation({
+        portId: PORT_ID,
+        lat: '35.3005',
+        lng: '139.4803',
+        ...params,
+      });
+
+      expect(location).toBe(failure);
+      // 回数の例外（testing-policy 5節）: 出さない結果のために DB を引かない
+      expect(prismaMock.locations.findFirst).not.toHaveBeenCalled();
+    },
+  );
+});
+
+// 「場所を読めない」失敗ではない。dashboard/error.tsx に任せる（docs/reference/api-error-handling.md）
+describe('resolveLocation（回数の確認が失敗したとき）', () => {
+  it.each([
+    ['locationId', { locationId: LOCATION_ID }],
+    ['座標', { lat: '35.6667', lng: '139.767' }],
+  ])('%s の回数の確認で起きた例外は、そのまま投げる', async (_, params) => {
+    const authError = new Error('auth failed');
+    vi.mocked(isUserRateLimited).mockRejectedValueOnce(authError);
+
+    await expect(resolveLocation(params)).rejects.toBe(authError);
+  });
+});
+
 // 仕様（#482 の3、docs/reference/api-error-handling.md の DB を使う入口 10）
 describe('resolveLocation（DB 障害時）', () => {
   const dbDown = new Prisma.PrismaClientKnownRequestError('unreachable', {
@@ -358,8 +459,10 @@ describe('resolveLocation（UUID でない id）', () => {
   it.each([
     ['locationId', { locationId: 'not-a-uuid' }],
     ['portId', { portId: 'not-a-uuid' }],
+    ['2回ある locationId', { locationId: [LOCATION_ID, UNKNOWN_ID] }],
+    ['2回ある portId', { portId: [PORT_ID, UNKNOWN_ID] }],
   ])(
-    '%s が UUID でなければ DB に問い合わせず、warn を残して読めなかったことを返す',
+    '%s が1つの UUID でなければ DB に問い合わせず、warn を残して読めなかったことを返す',
     async (_, params) => {
       const location = await resolveLocation(params);
 

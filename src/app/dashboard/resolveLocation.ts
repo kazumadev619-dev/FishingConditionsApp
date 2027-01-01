@@ -49,12 +49,19 @@ export const DEFAULT_LOCATION: LocationData = {
 /** 頼まれた場所を読めなかった理由。DB 障害はここに入れず、例外のまま投げる */
 export type LocationFailure = 'rate-limited' | 'unreadable';
 
+function isLocationFailure(result: LocationData | LocationFailure): result is LocationFailure {
+  return typeof result === 'string';
+}
+
+// 同じ名前が2回ある URL では、値が配列で届く
+type SearchParamValue = string | string[] | undefined;
+
 export type DashboardSearchParams = {
-  locationId?: string;
-  portId?: string;
-  lat?: string;
-  lng?: string;
-  name?: string;
+  locationId?: SearchParamValue;
+  portId?: SearchParamValue;
+  lat?: SearchParamValue;
+  lng?: SearchParamValue;
+  name?: SearchParamValue;
 };
 
 /**
@@ -70,7 +77,7 @@ export async function resolveLocation(
 ): Promise<LocationData | LocationFailure> {
   const location = await resolveFromSearchParams(searchParams);
 
-  if (typeof location === 'string' || location.id) {
+  if (isLocationFailure(location) || location.id) {
     return location;
   }
 
@@ -87,10 +94,12 @@ export async function resolveLocation(
   }
 }
 
-// 文字列の全体を数として読む。parseFloat は「35,68」を 35 と読み、違う地点になる。
-// Number は空と空白だけの値を 0 と読むので、先に弾く。同じ名前が2回ある URL では、値が配列で届く
-function parseCoordinate(value: unknown): number {
-  return typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// 文字列の全体が十進数のときだけ読む。parseFloat は「35,68」を 35 と、Number は空を 0、「0x10」を 16 と読み、
+// 違う地点になる。URL の「+35」は「 35」で届くので、前後の空白は許す
+function parseCoordinate(value: SearchParamValue): number {
+  return typeof value === 'string' && DECIMAL.test(value.trim()) ? Number(value) : Number.NaN;
 }
 
 // パターン0〜2は、読めなければ理由を返す。既定の地点に落とすと、頼んだ地点と違う
@@ -101,7 +110,7 @@ async function resolveFromSearchParams(
   // パターン0: locationId指定（お気に入りから遷移した場合など）
   if (searchParams.locationId) {
     // @db.Uuid の列に UUID でない値を渡すと DB が失敗して ERROR ログになる（#340）
-    if (!isValidUUID(searchParams.locationId)) {
+    if (typeof searchParams.locationId !== 'string' || !isValidUUID(searchParams.locationId)) {
       logger.warn({ locationId: searchParams.locationId }, 'Invalid locationId');
       return 'unreadable';
     }
@@ -163,7 +172,7 @@ async function resolveFromSearchParams(
 
   // パターン1: portId指定
   if (searchParams.portId) {
-    if (!isValidUUID(searchParams.portId)) {
+    if (typeof searchParams.portId !== 'string' || !isValidUUID(searchParams.portId)) {
       logger.warn({ portId: searchParams.portId }, 'Invalid portId');
       return 'unreadable';
     }
@@ -177,7 +186,7 @@ async function resolveFromSearchParams(
         return 'unreadable';
       }
 
-      if (!port.latitude || !port.longitude) {
+      if (port.latitude == null || port.longitude == null) {
         logger.warn({ portId: searchParams.portId }, 'Port has no coordinates');
         return 'unreadable';
       }
@@ -202,33 +211,36 @@ async function resolveFromSearchParams(
 
   // パターン2: lat&lng指定。片方だけのときも、形の違う座標として扱う
   if (searchParams.lat || searchParams.lng) {
+    const lat = parseCoordinate(searchParams.lat);
+    const lng = parseCoordinate(searchParams.lng);
+
+    // バリデーション
+    if (
+      Number.isNaN(lat) ||
+      Number.isNaN(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      logger.warn({ lat: searchParams.lat, lng: searchParams.lng }, 'Invalid coordinates');
+      return 'unreadable';
+    }
+
+    // 座標はいくらでも変えられて上流のキャッシュに当たらないので、回数を制限する
+    if (await isUserRateLimited('dashboard-coordinates')) {
+      logger.warn({ lat, lng }, 'Coordinate lookup rate limit exceeded');
+      return 'rate-limited';
+    }
+
     try {
-      const lat = parseCoordinate(searchParams.lat);
-      const lng = parseCoordinate(searchParams.lng);
-
-      // バリデーション
-      if (
-        Number.isNaN(lat) ||
-        Number.isNaN(lng) ||
-        lat < -90 ||
-        lat > 90 ||
-        lng < -180 ||
-        lng > 180
-      ) {
-        logger.warn({ lat: searchParams.lat, lng: searchParams.lng }, 'Invalid coordinates');
-        return 'unreadable';
-      }
-
-      // 座標はいくらでも変えられて上流のキャッシュに当たらないので、回数を制限する
-      if (await isUserRateLimited('dashboard-coordinates')) {
-        logger.warn({ lat, lng }, 'Coordinate lookup rate limit exceeded');
-        return 'rate-limited';
-      }
-
       // 最寄り港を検索
       const nearestPort = await findNearestPort(lat, lng);
       if (nearestPort) {
-        const locationName = searchParams.name || `指定地点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        const locationName =
+          typeof searchParams.name === 'string' && searchParams.name
+            ? searchParams.name
+            : `指定地点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
         return {
           name: locationName,
           latitude: lat,
