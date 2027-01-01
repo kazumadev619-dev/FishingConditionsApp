@@ -6,6 +6,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -123,6 +124,33 @@ class PostEditCheckTest(unittest.TestCase):
         stderr_text = "".join(call.args[0] for call in stderr_buf.write.call_args_list)
         self.assertEqual(json.loads(stdout_text), {})
         self.assertIn("oxlint warning", stderr_text)
+
+    def test_warns_when_clear_all_mocks_and_mock_once_coexist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = Path(tmp) / "sample.test.ts"
+            test_file.write_text(
+                "beforeEach(() => { vi.clearAllMocks(); });\nfn.mockResolvedValueOnce(true);\n",
+                encoding="utf-8",
+            )
+            warning = post_edit_check.check_test_pitfalls(str(test_file))
+            self.assertIn("test-pitfall", warning)
+            self.assertIn("vi.resetAllMocks()", warning)
+
+    def test_no_warning_when_reset_all_mocks_used_or_non_test_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_test = Path(tmp) / "ok.test.ts"
+            ok_test.write_text(
+                "beforeEach(() => { vi.resetAllMocks(); });\nfn.mockResolvedValueOnce(true);\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(post_edit_check.check_test_pitfalls(str(ok_test)), "")
+
+            non_test = Path(tmp) / "sample.ts"
+            non_test.write_text(
+                "vi.clearAllMocks();\nfn.mockResolvedValueOnce(true);\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(post_edit_check.check_test_pitfalls(str(non_test)), "")
 
 
 if __name__ == "__main__":
