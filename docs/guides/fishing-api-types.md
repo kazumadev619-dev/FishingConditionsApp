@@ -4,7 +4,7 @@ Go のバックエンド（Fishing-api）の応答の型は、Fishing-api の `a
 
 | ファイル | 中身 |
 |---|---|
-| `openapi/fishing-api.lock` | 固定する Fishing-api のコミット（40 桁の SHA） |
+| `openapi/fishing-api.lock` | 固定する Fishing-api のコミット（40 桁の SHA）。E2E の DB の表を作る Go の版も、これで決まる（[e2e-env.md](./e2e-env.md)） |
 | `openapi/fishing-api.yaml` | そのコミットから取得した仕様。手で書き換えない |
 | `src/lib/api/fishing-api.gen.ts` | 仕様から生成した型。手で書き換えない |
 
@@ -22,6 +22,8 @@ Fishing-api の main で仕様が変わったら、次の順に行う。
 
 3. `npm run type-check` を流す。`src/lib/api/fishing-api.test-d.ts` が落ちたら、Go の応答の形と Next の型がずれている。どちらがずれているかを Fishing-api の issue に書く。
 4. lock、仕様、型の3つをまとめてコミットする。
+
+本番を goose に切り替えるまでは（#538）、`00002` 以降の migration に頼るコードを main に入れない。E2E の DB にはその変更が入るが、本番の DB には入らないため。
 
 ## 一致の確認
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # E2E 用の環境を、この worktree の中に立てる（docs/guides/e2e-env.md）。
-#   npm run e2e:up      立てる → migrate → seed → E2E ユーザー → ビルド → アプリ起動 → 待つ
+#   npm run e2e:up      Go のイメージを作る → 立てる → goose で表を作る → seed → E2E ユーザー → ビルド → アプリ起動 → 待つ
 #   npm run e2e:down    片付ける
 #
 # 接続先・ポート・PID は .e2e/state.env に書く（git 管理外）。worktree ごとに別のプロジェクト名と
@@ -22,6 +22,11 @@ else
   COMPOSE=1
 fi
 
+# 表を作る Go（Fishing-api）の版。型の生成と同じ固定コミットを使う（docs/guides/fishing-api-types.md）。
+# ブランチ名でも docker build は通ってしまい、中身があとから変わるので、先に形を確かめる
+API_SHA=$(cat openapi/fishing-api.lock)
+[[ $API_SHA =~ ^[0-9a-f]{40}$ ]] || { echo "openapi/fishing-api.lock には 40 桁のコミット SHA を 1 つだけ書く" >&2; exit 1; }
+
 [ -f "$STATE" ] && bash scripts/e2e/down.sh
 mkdir -p .e2e
 
@@ -30,7 +35,7 @@ READY=0
 cleanup() {
   [ "$READY" = 1 ] && return
   echo "up に失敗した。ログの末尾を出してから片付ける" >&2
-  for f in build app stub; do
+  for f in api-image migrate build app stub; do
     [ -f ".e2e/$f.log" ] && { echo "=== .e2e/$f.log ===" >&2; tail -n 30 ".e2e/$f.log" >&2; }
   done
   bash scripts/e2e/down.sh
@@ -43,14 +48,23 @@ PROJECT=fishing-e2e-$(printf %s "$ROOT" | shasum | cut -c1-8)
 echo "PROJECT=$PROJECT" > "$STATE"
 echo "COMPOSE=$COMPOSE" >> "$STATE"
 
+# 本番と同じ Dockerfile で作る。同じ版のイメージがあれば作らない（配布元に問い合わせない）。ほかの worktree も使うので、down では消さない
+API_IMAGE=fishing-e2e-api:$API_SHA
+docker image inspect "$API_IMAGE" > /dev/null 2>&1 || docker build -t "$API_IMAGE" "https://github.com/kazumadev619-dev/Fishing-api.git#$API_SHA" > .e2e/api-image.log 2>&1
+
+# /migrate は localhost 以外へ TLS なしでは繋がないので、DB が localhost に見えるネットワークで動かす
 if [ "$COMPOSE" = 1 ]; then
   C=(docker compose -p "$PROJECT" -f scripts/e2e/docker-compose.yml)
   "${C[@]}" up -d --wait
   DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:$("${C[@]}" port postgres 5432 | sed 's/.*://')/e2e
   REDIS_URL=redis://127.0.0.1:$("${C[@]}" port redis 6379 | sed 's/.*://')
+  MIGRATE_NETWORK=container:$("${C[@]}" ps -q postgres)
+  MIGRATE_URL=postgresql://e2e:e2e@127.0.0.1:5432/e2e
 else
   DATABASE_URL=$E2E_DATABASE_URL
   REDIS_URL=$E2E_REDIS_URL
+  MIGRATE_NETWORK=host
+  MIGRATE_URL=$DATABASE_URL
 fi
 
 # 空きポートを OS に選ばせる（アプリとスタブ）
@@ -76,7 +90,11 @@ APP_URL=http://localhost:$APP_PORT
   echo "MAPS_KEY_SET=$([ -n "${E2E_MAPS_KEY:-}" ] && [ -n "${E2E_MAPS_MAP_ID:-}" ] && echo 1 || echo 0)"
 } >> "$STATE"
 
-DATABASE_URL_DIRECT=$DATABASE_URL npx --no-install prisma migrate deploy > /dev/null
+# --rm でも、作成と開始の間で中断するとコンテナが残る。名前を付けて down.sh で消す。
+# state.env を失った残りともぶつからないよう、ここでも先に消す
+docker rm -f "$PROJECT-migrate" > /dev/null 2>&1 || true
+DATABASE_URL_DIRECT=$MIGRATE_URL docker run --rm --name "$PROJECT-migrate" --network "$MIGRATE_NETWORK" -e DATABASE_URL_DIRECT \
+  --entrypoint /migrate "$API_IMAGE" > .e2e/migrate.log 2>&1
 DATABASE_URL=$DATABASE_URL node --import tsx/esm prisma/seed.ts > /dev/null
 DATABASE_URL=$DATABASE_URL node scripts/e2e/seed-users.mjs
 

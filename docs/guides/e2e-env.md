@@ -5,7 +5,7 @@ E2E（画面を通した確認）を、毎回同じ条件で流すための環�
 ## 立てる・片付ける
 
 ```bash
-npm run e2e:up      # 立てる → migrate → seed → E2E ユーザー → ビルド → アプリ起動 → /healthz を待つ
+npm run e2e:up      # Go のイメージを作る → 立てる → goose で表を作る → seed → E2E ユーザー → ビルド → アプリ起動 → /healthz を待つ
 npm run e2e:smoke   # 立ち上がった環境が正しいかを確かめる
 npm run e2e:down    # 片付ける（アプリ・スタブを止め、コンテナとボリュームを消す）
 ```
@@ -20,18 +20,19 @@ DATABASE_URL_DIRECT=postgresql://x@localhost/x npx prisma generate
 
 `up` は、すでに環境が残っていれば先に片付けてから立て直す。2回続けて流しても同じ状態になる。
 
-`up` が失敗したとき（ビルド失敗、`/healthz` が返らない）や Ctrl-C で止めたときは、ビルド・アプリ・スタブのログの末尾を出してから、自分で片付ける。`.e2e/state.env` を失っていても、`npm run e2e:down` はプロジェクト名（パスから決まる）でコンテナを片付ける。
+`up` が失敗したとき（ビルド失敗、`/healthz` が返らない）や Ctrl-C で止めたときは、Go のイメージ作り・`/migrate`・ビルド・アプリ・スタブのログの末尾を出してから、自分で片付ける。`.e2e/state.env` を失っていても、`npm run e2e:down` はプロジェクト名（パスから決まる）でコンテナを片付ける。
 
 ## 何が立つか
 
 | もの | 中身 |
 | --- | --- |
 | Postgres・Redis | `scripts/e2e/docker-compose.yml`。この環境専用の空のコンテナ |
+| DB の表 | Go（Fishing-api）のイメージの `/migrate`（goose）で作る。`prisma migrate deploy` は使わない。イメージは `openapi/fishing-api.lock` のコミットのソースから、本番と同じ Dockerfile で作る。初回は1〜2分かかり、同じコミットのイメージが手元にあれば作らない。`down` はイメージを消さない |
 | 上流スタブ | `scripts/perf/stub.mjs`（OpenWeatherMap・tide736・Google Geocoding・Resend の代わり）。ホストのプロセス |
 | アプリ | `next build` + `next start`。`scripts/perf/redirect-upstream.mjs` で、上の4つ宛ての `fetch` だけをスタブへ向ける |
 | E2E ユーザー | `scripts/e2e/users.mjs` の2人（確認済み・未確認）に加え、`e2e/fixtures.ts` の `testUserPage` が DB を書き換えるテストごとに乱数 UUID の確認済みユーザーを作り、終了時に削除する（`user_favorites` は `ON DELETE CASCADE` で自動削除）。新規登録テスト（`E2E-AUTH-03`）は `cleanupUserByEmail()` で `verification_tokens` と `users` を削除する |
 
-接続先・ポート・PID は `.e2e/state.env`（git 管理外）に書く。ログは `.e2e/app.log`・`.e2e/stub.log`・`.e2e/build.log`。
+接続先・ポート・PID は `.e2e/state.env`（git 管理外）に書く。ログは `.e2e/app.log`・`.e2e/stub.log`・`.e2e/build.log`・`.e2e/api-image.log`・`.e2e/migrate.log`。
 
 ## 複数の worktree で同時に使う
 
@@ -71,7 +72,7 @@ Playwright からは `scripts/e2e/session-cookie.mjs` の `sessionCookie()` を 
 - アプリは空の環境変数から起動し、必要な値だけを明示して渡す。シェルにある本物のキーは混ざらない
 - `npm run e2e:smoke` が、スタブに呼び出しが届くことと、想定外のホストへの `fetch` が止まることを確かめる。あわせて、画面と同じ credentials のログインで転送先が `APP_URL` と同じホストになること、未確認ユーザーのログインで確認メールがスタブに届くこと、proxy が読む本文の上限が [api-error-handling.md](../reference/api-error-handling.md) のとおり 128KB であること、`state.env` の `APP_PID` が `next-server` 自身の PID であることも確かめる
 - スタブは `127.0.0.1` だけで待ち受ける（`/__mails` の確認リンクが同じ LAN から見えないように）
-- ここでいう「外部に出ない」は実行時の話。`next build` は `next/font/google` でフォントを取りに行くため、ビルドのときだけ Google Fonts に出る（課金のある API ではない）
+- ここでいう「外部に出ない」は実行時の話。`up` は、`next build` が `next/font/google` でフォントを取りに行くため Google Fonts に出る。Go のイメージを作るときは、GitHub、元になるイメージの配布元（Docker Hub と gcr.io）、Go のモジュールの配布元にも出る。どれも課金のある API ではない
 - Resend に送られた内容は `$STUB_URL/__mails` で読める（登録の流れで確認リンクを取り出すときに使う）。上流の呼び出し回数は `$STUB_URL/__stats`
 - `scripts/e2e/session-cookie.mjs` の `sessionCookie()` は、`users.mjs` の固定ユーザー名だけでなく `{ id, email }` も受け取る。`testUserPage` fixture はテストごとに作成したユーザーで Cookie を発行し、`finally` で `users` 行を削除して他のテストと状態を共有しない
 - `scripts/perf/stub.mjs` は通常 200 の固定応答を返す（Geocoding は `スタブ地点0`〜`9` の 10 件）。ただし `E2E-ERR-01` 用に、他テストや perf で使わない専用の港（`pc=0, hc=24`: 千島列島・伽藍埼）への `tide736` 要求に限り HTTP 503（本文マーカー `STUB_UPSTREAM_ERROR_BODY_DO_NOT_LEAK`）を返す（状態を持たず Redis キャッシュも汚さないため、テストの実行順に依存しない）。`E2E-ERR-02` 用の港（`pc=0, hc=22` の床丹島と `hc=23` の吉野浜）には、日ごとの潮汐が空の応答を返す。アプリはこれを想定外の例外にする
@@ -96,7 +97,7 @@ npm run e2e:up        # キーが空のビルドに戻す（ほかのテスト�
 
 ## CI
 
-`.github/workflows/ci.yml` の `e2e-env` ジョブが、Postgres・Redis を service container で用意し、同じ `up.sh` / `smoke.sh` に続けて Playwright（Chromium）の `npm run test:e2e` を流す。`E2E_DATABASE_URL` と `E2E_REDIS_URL` が両方あると、`up.sh` は compose を使わずそのサービスに接続する。使い捨てで、`localhost` か `127.0.0.1` のものだけを受け付ける。2つの URL を1つずつ判定し、クエリの `host` / `hostaddr` も同じ判定にかける（pg は URL のホストよりクエリを優先する）。どちらかが別のホストなら、`.e2e/` も作らずに終了コード 2 で止まる。`seed-users.mjs` も、`DATABASE_URL` が別のホストなら入れない。
+`.github/workflows/ci.yml` の `e2e-env` ジョブが、Postgres・Redis を service container で用意し、同じ `up.sh` / `smoke.sh` に続けて Playwright（Chromium）の `npm run test:e2e` を流す。`E2E_DATABASE_URL` と `E2E_REDIS_URL` が両方あると、`up.sh` は compose を使わずそのサービスに接続する（`/migrate` は `docker run --network host` で動かすので、Linux 用。Docker Desktop の既定の設定では繋がらない）。使い捨てで、`localhost` か `127.0.0.1` のものだけを受け付ける。2つの URL を1つずつ判定し、クエリの `host` / `hostaddr` も同じ判定にかける（pg は URL のホストよりクエリを優先する）。どちらかが別のホストなら、`.e2e/` も作らずに終了コード 2 で止まる。`seed-users.mjs` も、`DATABASE_URL` が別のホストなら入れない。
 
 `main` 向け PR のときだけ、同じジョブの中で続けて、ダミーの Maps のキーで `up` し直して `E2E-MAP-02` を流す（ビルドが1回増えるため。`develop` 向け PR と `push` では飛ばす）。
 
