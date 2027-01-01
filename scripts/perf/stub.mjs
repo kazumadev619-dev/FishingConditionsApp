@@ -13,6 +13,8 @@ const calls = { openweather: 0, tide736: 0, geocode: 0, resend: 0 };
 const mails = [];
 // E2E 用: 特定の港（0,24: 千島列島・伽藍埼）だけ潮汐の上流 503 を返し、他テストや perf と干渉しない（#439）
 const FAILING_TIDE_PORT = { pc: '0', hc: '24' };
+// E2E 用: 千島列島・床丹島（0,22）と吉野浜（0,23）は、日ごとの潮汐が空の応答を返す。アプリは想定外の例外にする（#583）
+const EMPTY_TIDE_PORTS = { pc: '0', hc: ['22', '23'] };
 const UPSTREAM_ERROR_MARKER = 'STUB_UPSTREAM_ERROR_BODY_DO_NOT_LEAK';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -157,6 +159,12 @@ createServer((req, res) => {
       }, delayMs);
     }
     body = tideResponse(url.searchParams);
+    if (
+      url.searchParams.get('pc') === EMPTY_TIDE_PORTS.pc &&
+      EMPTY_TIDE_PORTS.hc.includes(url.searchParams.get('hc'))
+    ) {
+      body.tide.chart = {};
+    }
   } else if (url.pathname === '/maps.googleapis.com/maps/api/geocode/json') {
     calls.geocode++;
     body = geocodeResponse();

@@ -52,6 +52,17 @@ describe('ErrorNotice', () => {
     },
   );
 
+  // ADR-015 の5節: Next.js の digest は「お問い合わせ番号」ではなく「エラーID」として出す
+  it.each(['エラーID', '追跡ID'])(
+    'referenceLabel %s を渡すと、番号の呼び名が替わる',
+    (referenceLabel) => {
+      const html = render({ variant: 'page', reference: 'abc-123', referenceLabel });
+
+      expect(html).toContain(`${referenceLabel}: <code class="font-mono">abc-123</code>`);
+      expect(html).not.toContain('お問い合わせ番号');
+    },
+  );
+
   it.each(variants)('%s: 再試行の処理があるときだけ、「再試行」のボタンが出る', (variant) => {
     const html = render({ variant, onRetry: () => {} });
 
