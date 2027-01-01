@@ -6,13 +6,14 @@ test.describe('上流 API エラー時の表示（docs/reference/api-error-handl
   }) => {
     // scripts/perf/stub.mjs で 0,24（千島列島・伽藍埼）だけ潮汐の上流 503 を返す
     const failingPortId = await getPortId('0', '24');
+    const errorMessage = page
+      .getByRole('main')
+      .getByText('一時的に利用できません。時間をおいて、もう一度お試しください。', { exact: true });
 
     await page.goto(`/dashboard?portId=${failingPortId}`);
 
     // ApiClient は 503 に対し指数バックオフ（100ms + 200ms + 400ms）で最大 3 回リトライする
-    await expect(page.getByRole('heading', { name: '一時的に利用できません' })).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(errorMessage).toBeVisible({ timeout: 15_000 });
     const retryButton = page.getByRole('button', { name: '再試行' });
     await expect(retryButton).toBeVisible();
 
@@ -37,9 +38,7 @@ test.describe('上流 API エラー時の表示（docs/reference/api-error-handl
     await retryButton.click();
     await retryResponsePromise;
 
-    await expect(page.getByRole('heading', { name: '一時的に利用できません' })).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(errorMessage).toBeVisible({ timeout: 15_000 });
     await expect(retryButton).toBeVisible();
     await assertNoLeakedErrorDetails();
   });
@@ -90,5 +89,28 @@ test.describe('上流 API エラー時の表示（docs/reference/api-error-handl
     await expect(errorMessage).toHaveCount(0);
     await expectDashboard(page);
     expect(reports).toBe(3);
+  });
+
+  test('E2E-ERR-03 無い港を指定すると場所を表示できないことだけを伝え、別の地点を選ぶと切り替わる（docs/reference/api-error-handling.md, #583）', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto('/dashboard?portId=99999999-9999-4999-8999-999999999999');
+
+    const main = page.getByRole('main');
+    const errorMessage = main.getByText('この場所を表示できませんでした。', { exact: true });
+    await expect(errorMessage).toBeVisible();
+    await expect(main.getByRole('button', { name: '再試行' })).toHaveCount(0);
+    await expect(main.getByText('東京湾（芝浦）')).toHaveCount(0);
+
+    await page.getByRole('button', { name: '釣り場' }).click();
+    await page.getByRole('tab', { name: '港' }).click();
+    await page.getByRole('combobox', { name: '都道府県' }).click();
+    await page.getByRole('option', { name: '神奈川県' }).click();
+    await page.getByRole('combobox', { name: '港' }).click();
+    await page.getByRole('option', { name: '江ノ島', exact: true }).click();
+
+    await expect(page.getByRole('heading', { name: '江ノ島 の釣り条件' })).toBeVisible();
+    await expect(errorMessage).toHaveCount(0);
+    await expectDashboard(page);
   });
 });

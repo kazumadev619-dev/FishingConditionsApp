@@ -45,7 +45,8 @@ describe('反証: /dashboard が実物のサービスを通して天気の上限
   it('天気を呼ばず、点数を出さず、天気をキャッシュに入れず、上限の画面とログを出す', async () => {
     const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain('API の使用制限に達しました。数分後にお試しください。');
+    // 外部サービスの回数の上限は 503（ADR-014 の4節）。文は ADR-015 の2節
+    expect(html).toContain('一時的に利用できません。時間をおいて、もう一度お試しください。');
     expect(html).not.toContain('SCORE_RENDERED');
     // 回数の例外（testing-policy 5節）: 上限に届いたら送らず、キャッシュに入れず、error ログを 1 行残す仕様
     expect(fetchMock.mock.calls.filter(([url]) => url.includes('openweathermap'))).toEqual([]);
