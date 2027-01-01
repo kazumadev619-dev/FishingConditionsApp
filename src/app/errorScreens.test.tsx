@@ -53,6 +53,13 @@ describe.each(screens)('%s（ADR-015 の5節）', (_name, Screen) => {
     expect(render(new Error('boom'))).not.toContain('エラーID');
   });
 
+  it('digest が空文字なら、無いものとして、エラーIDの行を出さない', () => {
+    const html = render(Object.assign(new Error('boom'), { digest: '' }));
+
+    expect(html).toContain('サーバーで問題が発生しました。');
+    expect(html).not.toContain('エラーID');
+  });
+
   it.each([undefined, 'd1'])('例外の文を出さない（digest: %s）', (digest) => {
     const html = render(Object.assign(new Error('Raw query failed. Code: 53000'), { digest }));
 
