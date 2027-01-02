@@ -739,12 +739,12 @@ describe('呼び出し側の誤りは、そのまま投げる（#536）', () => 
 });
 
 // #537 の Route Handler は withUserRateLimit の中から返す。型が合わなければ type-check が落ちる
-export const routeShape = (limit: typeof withUserRateLimit) =>
+void ((limit: typeof withUserRateLimit) =>
   limit('weather', (userId) =>
     relayToFishingApi({ userId, endpoint: '/api/weather' }, (go) =>
       go.GET('/api/weather', { params: { query: { lat: 35, lon: 139 } } }),
     ),
-  );
+  ));
 
 describe('期限のタイマーは残さない（#536）', () => {
   it.each([
