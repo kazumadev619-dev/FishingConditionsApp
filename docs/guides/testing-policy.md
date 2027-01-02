@@ -144,7 +144,7 @@ CI（`scripts/check-pr.mjs`）は、上の表のパスを変えた PR の本文�
 
 網羅率は、コードが実行されたかどうかを示すだけで、結果を確かめたかどうかを示さない。このリポジトリでは、閾値を置かず、計測のツールも入れない。薄い箇所を探す目安として使いたいときは、手元で `vitest run --coverage` を試してよい（依存を足さないと動かない）。テストが退行を検知できるかは、網羅率ではなく、次の組み合わせで確かめる（#667）。
 
-- **機械的ミューテーションテスト（`npm run test:mutate -- <変更ファイル>` / [StrykerJS](https://stryker-mutator.io/docs/stryker-js/vitest-runner/)）**: 論理演算子（`||` ↔ `&&`）、比較演算子（`<` / `>` / `<=` / `>=`）、条件削除を機械的に網羅し、実装者バイアスによる境界値・条件の抜けを炙り出す。PR では `.github/workflows/mutation-report.yml` が変更ファイル限定・非ブロッキングで Job Summary に生存変異を出力する（一律のスコア閾値で落とさず、生存変異をテスト追加か理由付き等価変異かに仕分ける）。
+- **機械的ミューテーションテスト（`npm run test:mutate -- <変更ファイル>` / [StrykerJS](https://stryker-mutator.io/docs/stryker-js/vitest-runner/)）**: 論理演算子（`||` ↔ `&&`）、比較演算子（`<` / `>` / `<=` / `>=`）、条件削除を機械的に網羅し、実装者バイアスによる境界値・条件の抜けを炙り出す。PR では `.github/workflows/mutation-report.yml` が変更ファイル限定・非ブロッキングで Job Summary に生存変異を出力する（一律のスコア閾値で落とさず、生存変異をテスト追加か理由付き等価変異かに仕分け、残す変異は理由を PR 本文に書く）。
 - **意図的な変異テスト（[`mutation-test`](../../.agents/skills/mutation-test/SKILL.md) / `mutate.py`）**: CI ガード（ワークフローの `run:`）や、設計レベルの重要な退行シナリオをピンポイントで確かめる。
 - **独立した検証専用エージェント（`.agents/agents/test-evaluator.md` / [`test-review`](../../.agents/skills/test-review/SKILL.md)）**: 実装とは別コンテキストで、仕様から定めた期待結果とテストを突合する。検証 AI の出力も AI の生成物として人間による確認の対象とし、**人間が確認すべき事項を絞り込む**ために用いる。
 
