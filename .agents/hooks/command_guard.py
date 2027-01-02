@@ -2,10 +2,10 @@
 """このリポジトリで実行しないと決めたコマンドを止める PreToolUse hook。
 
 - `ocr review`（API キーが要る既定モード。レビューは `ocr delegate`）
-- pr-verifier の実行中の、コミット・push・GitHub への書き込み・kubectl
-- pr-verifier が本体の作業ツリーにいるときの、checkout・npm ci・変異の注入
+- pr-verifier・test-evaluator の実行中の、コミット・push・GitHub への書き込み・kubectl
+- pr-verifier・test-evaluator が本体の作業ツリーにいるときの、checkout・npm ci・変異の注入
 
-secret_guard.py と同じく、うっかりを防ぐ網であって境界ではない。pr-verifier の判定は、
+secret_guard.py と同じく、うっかりを防ぐ網であって境界ではない。この2つの判定は、
 Claude Code が hook の入力に載せる agent_type による（汎用エージェントに代役をさせた場合と
 Antigravity には効かない）。
 
@@ -20,6 +20,8 @@ from typing import List, Optional
 
 import secret_guard
 
+# 読むだけの検証役。agent_type がこれらのときに書き込みを止める
+VERIFIERS = ("pr-verifier", "test-evaluator")
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
 GH_VALUE_FLAGS = {"-R", "--repo"}
 GH_API_BODY_LONG = {"--field", "--raw-field", "--input"}
@@ -72,18 +74,18 @@ def runs_mutation(name: str, rest: List[str]) -> bool:
     return bool(args) and secret_guard.program(args[0]) == "mutate.py" and args[1:2] == ["run"]
 
 
-def verifier_reason(name: str, rest: List[str], cwd: Optional[str]) -> Optional[str]:
+def verifier_reason(agent: str, name: str, rest: List[str], cwd: Optional[str]) -> Optional[str]:
     words = secret_guard.non_flag_words(rest, GIT_VALUE_FLAGS)
     if name == "git" and words[:1] in (["commit"], ["push"]):
-        return f"pr-verifier はコミットも push もしない（`git {words[0]}`）"
+        return f"{agent} はコミットも push もしない（`git {words[0]}`）"
     if name == "gh":
         gh_words = secret_guard.non_flag_words(rest, GH_VALUE_FLAGS)
         if gh_words[1:2] and gh_words[1] in GH_WRITES.get(gh_words[0], set()):
-            return f"pr-verifier は GitHub へ書き込まない（`gh {gh_words[0]} {gh_words[1]}`）"
+            return f"{agent} は GitHub へ書き込まない（`gh {gh_words[0]} {gh_words[1]}`）"
         if gh_words[:1] == ["api"] and gh_api_writes(rest):
-            return "pr-verifier は GitHub へ書き込まない（`gh api` の GET 以外・本文つき）"
+            return f"{agent} は GitHub へ書き込まない（`gh api` の GET 以外・本文つき）"
     if name == "kubectl":
-        return "pr-verifier は本番クラスタに kubectl を向けない"
+        return f"{agent} は本番クラスタに kubectl を向けない"
     changes_files = (
         (name == "git" and words[:1] in (["checkout"], ["switch"], ["reset"], ["restore"], ["clean"]))
         or (name == "npm" and words[:1] in (["ci"], ["install"], ["i"]))
@@ -123,8 +125,8 @@ def check(command: str, agent_type: Optional[str] = None, cwd: Optional[str] = N
                         if reason:
                             return reason
                         break
-            if agent_type == "pr-verifier":
-                reason = verifier_reason(name, rest, cwd)
+            if agent_type in VERIFIERS:
+                reason = verifier_reason(agent_type, name, rest, cwd)
                 if reason:
                     return reason
     return None

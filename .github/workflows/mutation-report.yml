@@ -1,0 +1,89 @@
+name: Mutation Report
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# PR 変更ファイル限定の非ブロッキング実行（Phase 1: 生存変異の可視化のみ。閾値で CI は落とさない）。
+# StrykerJS 公式: https://stryker-mutator.io/docs/stryker-js/vitest-runner/
+jobs:
+  mutation-report:
+    name: Mutation Report (PR diff)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          cache: 'npm'
+
+      - name: Install dependencies and generate Prisma client
+        run: |
+          npm ci
+          cp .env.example .env
+          npx prisma generate
+
+      - name: Run Stryker on changed source files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # :(glob) が無いと src/**/ は src 直下（proxy.ts など）に一致しない
+          mapfile -d '' -t CHANGED < <(
+            git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- \
+              ':(glob)src/**/*.ts' ':(glob)src/**/*.tsx' \
+              ':!src/**/*.test.*' ':!src/**/*.stories.*' ':!src/generated/**'
+          )
+
+          if [ "${#CHANGED[@]}" -eq 0 ]; then
+            echo "## Mutation Report (StrykerJS)" >> "$GITHUB_STEP_SUMMARY"
+            echo "変更された対象実装ファイル（\`src/**/*.{ts,tsx}\`）はありませんでした。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "Target files: ${CHANGED[*]}"
+
+          # ジョブの timeout-minutes より先に打ち切り、「終わらなかった」と Summary に残す
+          set +e
+          timeout -k 30s "${STRYKER_TIMEOUT:-11m}" \
+            node scripts/stryker-mutate.mjs --concurrency=2 "${CHANGED[@]}" | tee stryker.log
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          # 点数の下限（thresholds.break）を置いていないので、生き残りがあっても 0。0 以外は道具の失敗
+          case "$RC" in
+            0) TITLE="Mutation Report (StrykerJS)" ;;
+            124 | 137) TITLE="Mutation Report (StrykerJS): 変異テストは時間内に終わりませんでした" ;;
+            *) TITLE="Mutation Report (StrykerJS): 変異テストは実行できませんでした" ;;
+          esac
+          if [ "$RC" -ne 0 ]; then
+            echo "::warning::${TITLE}（終了コード ${RC}）"
+          fi
+
+          {
+            echo "## ${TITLE}"
+            echo ""
+            echo "- 対象ファイル: \`${CHANGED[*]}\`"
+            echo "- 終了コード: \`${RC}\`（非ブロッキング Phase 1）"
+            if [ "$RC" -eq 0 ]; then
+              echo "- 生き残り: Survived $(grep -c '^\[Survived\]' stryker.log) 件、NoCoverage $(grep -c '^\[NoCoverage\]' stryker.log) 件"
+            fi
+            echo ""
+            echo '```text'
+            # Job Summary は 1 MiB まで。超えるときは末尾を残し、全文は step のログで見る
+            tail -c 900000 stryker.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
