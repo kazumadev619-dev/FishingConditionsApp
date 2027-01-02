@@ -69,19 +69,20 @@ def run_checks(file_path: str, project_dir: str) -> str:
         text=True,
         check=False,
     )
-    if oxlint.stdout:
+    # 指摘が無いときは何も返さない（返すと編集のたびにエージェントへ届く）
+    if oxlint.stdout and (oxlint.returncode != 0 or '"diagnostics": []' not in oxlint.stdout):
         lines = oxlint.stdout.splitlines()[:MAX_OXLINT_LINES]
         outputs.append("\n".join(lines))
 
     biome = subprocess.run(
-        ["npx", "biome", "check", "--write", file_path],
+        ["npx", "biome", "check", "--write", "--no-errors-on-unmatched", file_path],
         cwd=project_dir,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         check=False,
     )
-    if biome.stdout:
+    if biome.stdout and (biome.returncode != 0 or "Found " in biome.stdout):
         outputs.append(biome.stdout.rstrip("\n"))
 
     pitfall = check_test_pitfalls(file_path)
@@ -114,7 +115,13 @@ def main() -> int:
             print(output, file=sys.stderr)
         print("{}")
     elif output:
-        print(output)
+        # Claude Code は PostToolUse の終了コード 0 の標準出力をエージェントに渡さない
+        print(
+            json.dumps(
+                {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": output}},
+                ensure_ascii=False,
+            )
+        )
     return 0
 
 

@@ -3,6 +3,7 @@
 実行: python3 -m unittest discover -s .agents/hooks
 """
 
+import io
 import json
 import subprocess
 import sys
@@ -151,6 +152,46 @@ class PostEditCheckTest(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(post_edit_check.check_test_pitfalls(str(non_test)), "")
+
+    def run_checks_with_clean_linters(self, name: str, content: str) -> str:
+        clean = {"oxlint": '{ "diagnostics": [],\n}', "biome": "Checked 1 file in 2ms. No fixes applied.\n"}
+
+        def fake_run(args, **_):
+            return subprocess.CompletedProcess(args, 0, stdout=clean[args[1]])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = Path(tmp) / name
+            test_file.write_text(content, encoding="utf-8")
+            with mock.patch.object(post_edit_check.subprocess, "run", fake_run):
+                return post_edit_check.run_checks(str(test_file), tmp)
+
+    def test_run_checks_includes_test_pitfall_and_is_silent_without_findings(self):
+        pitfall = "vi.clearAllMocks();\nfn.mockResolvedValueOnce(true);\n"
+        self.assertTrue(self.run_checks_with_clean_linters("a.test.ts", pitfall).startswith("[test-pitfall]"))
+        self.assertEqual(self.run_checks_with_clean_linters("a.test.ts", "vi.resetAllMocks();\n"), "")
+
+    def test_run_checks_keeps_linter_findings(self):
+        found = {"oxlint": '{ "diagnostics": [{"code": "x"}] }', "biome": "Found 1 warning.\n"}
+
+        def fake_run(args, **_):
+            return subprocess.CompletedProcess(args, 0, stdout=found[args[1]])
+
+        with mock.patch.object(post_edit_check.subprocess, "run", fake_run):
+            output = post_edit_check.run_checks("a.ts", ".")
+        self.assertIn('"code": "x"', output)
+        self.assertIn("Found 1 warning.", output)
+
+    def test_claude_code_receives_warnings_as_additional_context(self):
+        payload = {"tool_name": "Edit", "tool_input": {"file_path": "src/a.ts"}}
+        stdout_buf = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            with mock.patch.object(post_edit_check, "run_checks", return_value="警告"):
+                with mock.patch("sys.stdout", stdout_buf):
+                    self.assertEqual(post_edit_check.main(), 0)
+        self.assertEqual(
+            json.loads(stdout_buf.getvalue()),
+            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "警告"}},
+        )
 
 
 if __name__ == "__main__":

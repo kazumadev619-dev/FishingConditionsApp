@@ -66,6 +66,13 @@ class VerifierTest(unittest.TestCase):
         "gh api -X GET repos/o/r -X DELETE",
     ]
 
+    def test_test_evaluator_is_read_only_too(self):
+        for command in self.WRITES:
+            with self.subTest(command=command):
+                reason = command_guard.check(command, agent_type="test-evaluator")
+                self.assertIsNotNone(reason)
+                self.assertNotIn("pr-verifier", reason)
+
     def test_block_writes_by_verifier(self):
         for command in self.WRITES:
             with self.subTest(command=command):
