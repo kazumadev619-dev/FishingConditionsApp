@@ -159,6 +159,14 @@ Code Quality Check、Build、Manifests、Docker Images、Repository Rules、E2E 
 - 条件を戻す commit を、同じ PR に入れます。
 - PR 本文に、確かめた run の URL を書きます。
 
+### 変異テストの報告 ([.github/workflows/mutation-report.yml](../../.github/workflows/mutation-report.yml))
+
+すべての `pull_request` で、変更した `src/**/*.{ts,tsx}`（テスト・stories・`src/generated/` を除く）に StrykerJS を流し、結果を Job Summary に出す（#667）。**CI は止めない**（点数の下限を置かず、`CI Summary` の集約にも含めない）。
+
+- 生き残った変異は、テストを足すか、残す理由を PR 本文に書く
+- 道具が失敗したとき（起動や試走の失敗、11分の時間切れ）は、`::warning::` と Summary の見出し「変異テストは実行できませんでした」「変異テストは時間内に終わりませんでした」で分かる
+- 手元では `npm run test:mutate -- <実装ファイル...>`。CI と同じ `scripts/stryker-mutate.mjs` を通る
+
 ### 2. ブランチ保護
 
 `develop` と `main` のどちらも、**`CI Summary` を必須のステータスチェック**にしています（`strict: false`）。CI が落ちた PR は通常マージできません（`enforce_admins` が無効なので、管理者は飛ばせます）。レビュー承認も必須にしていません。

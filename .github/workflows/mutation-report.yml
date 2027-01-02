@@ -41,9 +41,10 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          mapfile -t CHANGED < <(
-            git diff --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- \
-              'src/**/*.ts' 'src/**/*.tsx' \
+          # :(glob) が無いと src/**/ は src 直下（proxy.ts など）に一致しない
+          mapfile -d '' -t CHANGED < <(
+            git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- \
+              ':(glob)src/**/*.ts' ':(glob)src/**/*.tsx' \
               ':!src/**/*.test.*' ':!src/**/*.stories.*' ':!src/generated/**'
           )
 
@@ -53,21 +54,36 @@ jobs:
             exit 0
           fi
 
-          MUTATE_LIST=$(IFS=,; echo "${CHANGED[*]}")
-          echo "Target files: ${MUTATE_LIST}"
+          echo "Target files: ${CHANGED[*]}"
 
+          # ジョブの timeout-minutes より先に打ち切り、「終わらなかった」と Summary に残す
           set +e
-          npx stryker run --concurrency 2 --mutate "${MUTATE_LIST}" | tee stryker.log
+          timeout -k 30s "${STRYKER_TIMEOUT:-11m}" \
+            node scripts/stryker-mutate.mjs --concurrency=2 "${CHANGED[@]}" | tee stryker.log
           RC=${PIPESTATUS[0]}
           set -e
 
+          # 点数の下限（thresholds.break）を置いていないので、生き残りがあっても 0。0 以外は道具の失敗
+          case "$RC" in
+            0) TITLE="Mutation Report (StrykerJS)" ;;
+            124 | 137) TITLE="Mutation Report (StrykerJS): 変異テストは時間内に終わりませんでした" ;;
+            *) TITLE="Mutation Report (StrykerJS): 変異テストは実行できませんでした" ;;
+          esac
+          if [ "$RC" -ne 0 ]; then
+            echo "::warning::${TITLE}（終了コード ${RC}）"
+          fi
+
           {
-            echo "## Mutation Report (StrykerJS)"
+            echo "## ${TITLE}"
             echo ""
-            echo "- 対象ファイル: \`${MUTATE_LIST}\`"
+            echo "- 対象ファイル: \`${CHANGED[*]}\`"
             echo "- 終了コード: \`${RC}\`（非ブロッキング Phase 1）"
+            if [ "$RC" -eq 0 ]; then
+              echo "- 生き残り: Survived $(grep -c '^\[Survived\]' stryker.log) 件、NoCoverage $(grep -c '^\[NoCoverage\]' stryker.log) 件"
+            fi
             echo ""
             echo '```text'
-            tail -n 120 stryker.log
+            # Job Summary は 1 MiB まで。超えるときは末尾を残し、全文は step のログで見る
+            tail -c 900000 stryker.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

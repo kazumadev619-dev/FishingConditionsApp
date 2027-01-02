@@ -19,6 +19,7 @@ export default [
       '**/.next/',
       '**/node_modules/',
       '**/.claude/worktrees/',
+      '**/.stryker-tmp/',
     ],
   },
 

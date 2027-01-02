@@ -9,19 +9,23 @@
  * @type {import('@stryker-mutator/api/core').PartialStrykerOptions}
  */
 const config = {
-  // 変更ファイル限定で実行する前提（npm run test:mutate -- src/path/to/file.ts）
+  // 変更ファイル限定で実行する前提（npm run test:mutate -- src/path/to/file.ts。scripts/stryker-mutate.mjs が引数を整える）
   testRunner: 'vitest',
   vitest: {
     configFile: 'vitest.config.ts',
     // 変更ファイルに関連するテストだけを実行して高速化する
     related: true,
+    // runner の既定の threads では TZ の変更が Date に反映されず、JST を前提にするテストが
+    // 変異前の試走で落ちる（worker thread は process の TZ を持たない）。npm test（forks）と揃える
+    pool: 'forks',
   },
   coverageAnalysis: 'perTest',
-  // モジュールトップレベルの静的変異は実行コストが大きいため既定でスキップする（必要時は --ignoreStatic false）
-  ignoreStatic: true,
   // 前回の結果を reports/stryker-incremental.json に保存し、再実行を高速化する
   incremental: true,
   reporters: ['clear-text', 'progress'],
+  // CI は出力を Job Summary に載せる。生き残りが切れないよう、テスト一覧と色を出さない
+  clearTextReporter: { reportTests: false, allowColor: false },
+  allowConsoleColors: false,
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always',
   // 型チェックは npm run type-check に任せ、ミューテーション実行を高速に保つ

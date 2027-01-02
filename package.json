@@ -21,7 +21,7 @@
     "pretest": "node scripts/require-node-modules.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:mutate": "stryker run --mutate",
+    "test:mutate": "node scripts/stryker-mutate.mjs",
     "test:e2e": "playwright test",
     "lint-and-format": "npm run lint:fix && npm run format",
     "precheck-code": "node scripts/require-node-modules.mjs",
